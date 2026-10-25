@@ -26,6 +26,8 @@ export type TransactionData = {
   kind: 'expense' | 'income' | 'transfer' | 'refund' | 'fee'
   categoryId: Id | null
   accountId: Id | null
+  /** The statement import this row came from, if any. */
+  statementId: Id | null
   notes: string
 }
 
@@ -109,7 +111,7 @@ export async function loadWalletData(payload: Payload): Promise<WalletData> {
     payload.find({ collection: 'financial-accounts', sort: 'nickname', ...all }),
     payload.find({ collection: 'expense-categories', sort: 'name', ...all }),
     payload.find({ collection: 'transactions', sort: '-date', ...all }),
-    payload.find({ collection: 'statements', sort: '-createdAt', limit: 10, depth: 0, overrideAccess: true }),
+    payload.find({ collection: 'statements', sort: '-createdAt', limit: 50, depth: 0, overrideAccess: true }),
     payload.find({ collection: 'liability-accounts', sort: 'nickname', ...all }),
     payload.find({ collection: 'liability-snapshots', sort: 'snapshotDate', ...all }),
     payload.find({ collection: 'asset-snapshots', sort: 'snapshotDate', ...all }),
@@ -131,6 +133,7 @@ export async function loadWalletData(payload: Payload): Promise<WalletData> {
       kind: doc.kind,
       categoryId: relationId(doc.category),
       accountId,
+      statementId: relationId(doc.statement),
       notes: doc.notes ?? '',
     }
   })

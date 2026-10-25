@@ -5,6 +5,7 @@ import { headers } from 'next/headers'
 import { getPayload } from 'payload'
 import { applyChoice, isValidChoice } from '@/lib/categorize'
 import { parseStatementCSV } from '@/lib/statement-import'
+import { relationId } from '@/lib/wallet-data'
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string }
 
@@ -175,6 +176,82 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
     const parts = [`Imported ${imported} transaction${imported === 1 ? '' : 's'}`]
     if (duplicates) parts.push(`skipped ${duplicates} already imported`)
     return { ok: true, message: `${parts.join(', ')}.` }
+  })
+}
+
+// ---------- Correcting an import ----------
+
+/** Moves every transaction from one statement import to a different account. */
+export async function moveStatement(statementId: number, accountId: number): Promise<ActionResult> {
+  return run(async () => {
+    const payload = await signedIn()
+    const statement = await payload.findByID({ collection: 'statements', id: statementId, depth: 0, overrideAccess: true })
+    if (relationId(statement.account) === accountId) return { ok: true }
+    const target = await payload.findByID({ collection: 'financial-accounts', id: accountId, depth: 0, overrideAccess: true })
+
+    const rows = await payload.find({
+      collection: 'transactions',
+      where: { statement: { equals: statementId } },
+      depth: 0,
+      pagination: false,
+      overrideAccess: true,
+    })
+    const existing = await payload.find({
+      collection: 'transactions',
+      where: { account: { equals: accountId } },
+      select: { externalId: true },
+      depth: 0,
+      pagination: false,
+      overrideAccess: true,
+    })
+    const taken = new Set(existing.docs.map(doc => doc.externalId).filter(Boolean))
+
+    let moved = 0
+    let merged = 0
+    for (const row of rows.docs) {
+      // The duplicate-detection key starts with the account id, so it moves with the row.
+      const externalId = row.externalId ? `${accountId}|${row.externalId.split('|').slice(1).join('|')}` : null
+      if (externalId && taken.has(externalId)) {
+        // Already in the target account (e.g. imported there separately): keep that copy only.
+        await payload.delete({ collection: 'transactions', id: row.id, overrideAccess: true })
+        merged += 1
+        continue
+      }
+      await payload.update({ overrideAccess: true, collection: 'transactions', id: row.id, data: { account: accountId, externalId } })
+      if (externalId) taken.add(externalId)
+      moved += 1
+    }
+    await payload.update({ overrideAccess: true, collection: 'statements', id: statementId, data: { account: accountId } })
+
+    const parts = [`Moved ${moved} transaction${moved === 1 ? '' : 's'} to ${target.nickname}`]
+    if (merged) parts.push(`${merged} already there ${merged === 1 ? 'was' : 'were'} merged`)
+    return { ok: true, message: `${parts.join('; ')}.` }
+  })
+}
+
+/** Deletes a statement import: its transactions, the statement record and the saved CSV file. */
+export async function undoStatement(statementId: number): Promise<ActionResult> {
+  return run(async () => {
+    const payload = await signedIn()
+    const statement = await payload.findByID({ collection: 'statements', id: statementId, depth: 0, overrideAccess: true })
+    const rows = await payload.find({
+      collection: 'transactions',
+      where: { statement: { equals: statementId } },
+      depth: 0,
+      pagination: false,
+      overrideAccess: true,
+    })
+    for (const row of rows.docs) await payload.delete({ collection: 'transactions', id: row.id, overrideAccess: true })
+    await payload.delete({ collection: 'statements', id: statementId, overrideAccess: true })
+    const fileId = relationId(statement.file)
+    if (fileId !== null) {
+      try {
+        await payload.delete({ collection: 'media', id: fileId, overrideAccess: true })
+      } catch {
+        // The file may already be gone; the import itself has been removed.
+      }
+    }
+    return { ok: true, message: `Removed ${statement.displayName} and its ${rows.docs.length} transaction${rows.docs.length === 1 ? '' : 's'}.` }
   })
 }
 

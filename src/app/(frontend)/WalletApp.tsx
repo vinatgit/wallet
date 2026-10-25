@@ -2,15 +2,18 @@
 
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import type { AccountData, LiabilityData, TransactionData, WalletData } from '@/lib/wallet-data'
+import type { AccountData, LiabilityData, StatementData, TransactionData, WalletData } from '@/lib/wallet-data'
 import {
   createCategory,
   renameCategory,
   saveLiability,
   saveRecord,
   categorizeTransactions,
+  moveStatement,
+  undoStatement,
   type ActionResult,
 } from './actions'
+import Dropdown, { type DropdownOption } from './Dropdown'
 import ImportDialog from './ImportDialog'
 import SimilarTransactionsDialog from './SimilarTransactionsDialog'
 import { findSimilar, type SimilarMatch } from '@/lib/similar'
@@ -138,6 +141,11 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const categoriesById = useMemo(() => new Map(data.categories.map(category => [category.id, category])), [data.categories])
   const accountsById = useMemo(() => new Map(data.accounts.map(account => [account.id, account])), [data.accounts])
   const categoryOf = (id: number | null) => (id === null ? UNCATEGORIZED : categoriesById.get(id) ?? UNCATEGORIZED)
+  const categoryOptions: DropdownOption[] = [
+    { value: '', label: 'Uncategorized', color: UNCATEGORIZED.color },
+    ...data.categories.map(category => ({ value: String(category.id), label: category.name, color: category.color })),
+    ...NON_SPENDING_CATEGORIES.map(item => ({ value: item.value, label: item.name, color: item.color, group: 'Not spending' })),
+  ]
   /** The category a row shows: Transfer / Income for money that isn't spending, otherwise its spending category. */
   const labelOf = (t: Pick<TransactionData, 'kind' | 'categoryId'>) =>
     NON_SPENDING_CATEGORIES.find(item => item.kind === t.kind) ?? categoryOf(t.categoryId)
@@ -160,8 +168,9 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     setYear(latestTransaction ? yearOf(latestTransaction.date) : years[years.length - 1])
     if (latestTransaction) setSelectedMonth(monthOf(latestTransaction.date))
   }
-  const [categoryFilter, setCategoryFilter] = useState('all')
-  const [accountFilter, setAccountFilter] = useState('all')
+  // Empty means "all".
+  const [categoryFilter, setCategoryFilter] = useState<string[]>([])
+  const [accountFilter, setAccountFilter] = useState<string[]>([])
   const [search, setSearch] = useState('')
   const [transactionPage, setTransactionPage] = useState(1)
   const [overrides, setOverrides] = useState<Record<number, Pick<TransactionData, 'kind' | 'categoryId'>>>({})
@@ -169,6 +178,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
   // Import flow
   const [importOpen, setImportOpen] = useState(false)
+  const [importAction, setImportAction] = useState<{ statement: StatementData; mode: 'move' | 'undo' } | null>(null)
+  const [moveTarget, setMoveTarget] = useState('')
 
   // Categories
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false)
@@ -204,8 +215,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     [data.transactions, overrides],
   )
   const matchesFilters = (t: TransactionData) =>
-    (accountFilter === 'all' || String(t.accountId) === accountFilter) &&
-    (categoryFilter === 'all' || (categoryFilter === 'none' ? isSpendingKind(t.kind) && t.categoryId === null : choiceOf(t) === categoryFilter))
+    (accountFilter.length === 0 || accountFilter.includes(String(t.accountId))) &&
+    (categoryFilter.length === 0 || categoryFilter.some(filter => (filter === 'none' ? isSpendingKind(t.kind) && t.categoryId === null : choiceOf(t) === filter)))
   const inPeriod = (t: TransactionData) => yearOf(t.date) === year && (period === 'year' || monthOf(t.date) === selectedMonth)
 
   const filteredSpending = transactions.filter(t => spendValue(t) !== 0 && matchesFilters(t))
@@ -374,6 +385,28 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
   // ---------- Modals ----------
 
+  const rowsPerStatement = useMemo(() => {
+    const counts = new Map<number, number>()
+    for (const t of data.transactions) if (t.statementId !== null) counts.set(t.statementId, (counts.get(t.statementId) ?? 0) + 1)
+    return counts
+  }, [data.transactions])
+
+  function openImportAction(statement: StatementData, mode: 'move' | 'undo') {
+    setMoveTarget(String(data.accounts.find(account => account.id !== statement.accountId)?.id ?? ''))
+    setImportAction({ statement, mode })
+  }
+
+  function confirmImportAction() {
+    if (!importAction) return
+    const { statement, mode } = importAction
+    if (mode === 'move') {
+      if (!moveTarget) return
+      act(() => moveStatement(statement.id, Number(moveTarget)), () => setImportAction(null))
+    } else {
+      act(() => undoStatement(statement.id), () => setImportAction(null))
+    }
+  }
+
   function openImport() {
     setImportOpen(true)
   }
@@ -476,20 +509,37 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             <button className={period === 'year' ? 'active' : ''} onClick={() => setPeriod('year')}>Year</button>
             <button className={period === 'month' ? 'active' : ''} onClick={() => setPeriod('month')}>Month</button>
           </div>
-          <label className="select-wrap"><Icon name="calendar"/><select value={year} onChange={e => { setYear(Number(e.target.value)); setTransactionPage(1) }}>{years.map(y => <option key={y} value={y}>{y}</option>)}</select><Icon name="chevron" size={15}/></label>
-          {period === 'month' && <label className="select-wrap month-select"><select value={selectedMonth} onChange={e => { setSelectedMonth(Number(e.target.value)); setTransactionPage(1) }}>{monthNames.map((month, index) => <option value={index} key={month}>{month}</option>)}</select><Icon name="chevron" size={15}/></label>}
-          <label className="select-wrap"><select value={categoryFilter} onChange={e => { setCategoryFilter(e.target.value); setTransactionPage(1) }} aria-label="Filter by category">
-            <option value="all">All categories</option>
-            <option value="none">Uncategorized</option>
-            {data.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
-            <optgroup label="Not spending">
-              {NON_SPENDING_CATEGORIES.map(item => <option key={item.value} value={item.value}>{item.name}</option>)}
-            </optgroup>
-          </select><Icon name="chevron" size={15}/></label>
-          <label className="select-wrap"><select value={accountFilter} onChange={e => { setAccountFilter(e.target.value); setTransactionPage(1) }} aria-label="Filter by account">
-            <option value="all">All accounts</option>
-            {data.accounts.map(account => <option key={account.id} value={account.id}>{account.nickname}</option>)}
-          </select><Icon name="chevron" size={15}/></label>
+          <Dropdown
+            ariaLabel="Year"
+            icon={<Icon name="calendar"/>}
+            options={[...years].reverse().map(y => ({ value: String(y), label: String(y) }))}
+            value={String(year)}
+            onChange={value => { setYear(Number(value)); setTransactionPage(1) }}
+          />
+          {period === 'month' && <Dropdown
+            ariaLabel="Month"
+            options={fullMonthNames.map((month, index) => ({ value: String(index), label: month }))}
+            value={String(selectedMonth)}
+            onChange={value => { setSelectedMonth(Number(value)); setTransactionPage(1) }}
+          />}
+          <Dropdown
+            multiple
+            ariaLabel="Filter by category"
+            allLabel="All categories"
+            noun="categories"
+            options={categoryOptions.map(option => (option.value === '' ? { ...option, value: 'none' } : option))}
+            value={categoryFilter}
+            onChange={value => { setCategoryFilter(value); setTransactionPage(1) }}
+          />
+          <Dropdown
+            multiple
+            ariaLabel="Filter by account"
+            allLabel="All accounts"
+            noun="accounts"
+            options={data.accounts.map(account => ({ value: String(account.id), label: account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname }))}
+            value={accountFilter}
+            onChange={value => { setAccountFilter(value); setTransactionPage(1) }}
+          />
           {latestTransaction && <div className="updated"><span></span>Latest transaction {formatDay(latestTransaction.date)}</div>}
         </section>}
 
@@ -601,19 +651,14 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
                     <td>{formatDay(t.date)}</td>
                     <td><strong>{t.merchant || t.description}</strong><span>{t.notes || (t.merchant ? t.description : KIND_LABELS[t.kind])}</span></td>
                     <td>
-                      <select
-                        className="category-select"
+                      <Dropdown
+                        variant="pill"
+                        color={category.color}
+                        ariaLabel={`Category for ${t.merchant || t.description}`}
+                        options={categoryOptions}
                         value={choiceOf(t)}
-                        onChange={event => changeCategory(t, event.target.value)}
-                        aria-label={`Category for ${t.merchant || t.description}`}
-                        style={{ backgroundColor: `${category.color}18`, borderColor: `${category.color}45`, color: category.color }}
-                      >
-                        <option value="">Uncategorized</option>
-                        {data.categories.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
-                        <optgroup label="Not spending">
-                          {NON_SPENDING_CATEGORIES.map(item => <option key={item.value} value={item.value}>{item.name}</option>)}
-                        </optgroup>
-                      </select>
+                        onChange={value => changeCategory(t, value)}
+                      />
                     </td>
                     <td><strong>{account?.nickname ?? '—'}</strong><span>{account ? `${ACCOUNT_TYPE_LABELS[account.accountType]}${account.lastFour ? ` •• ${account.lastFour}` : ''}` : ''}</span></td>
                     <td className={`amount ${t.direction === 'credit' ? 'wallet-credit' : ''}`}><strong>{t.direction === 'credit' ? '+' : ''}{usdExact.format(t.amount)}</strong></td>
@@ -684,8 +729,12 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
                 <span className="file-badge">CSV</span>
                 <div><strong>{statement.displayName}</strong><span>{account?.nickname ?? 'Unknown account'} · {formatDay(statement.periodStart)} – {formatDay(statement.periodEnd)}</span></div>
                 <span className={statement.status === 'imported' ? 'import-success' : 'import-error'}>
-                  {statement.status === 'imported' ? `Imported ${statement.importedCount} transactions` : statement.status === 'failed' ? `Failed after ${statement.importedCount}` : 'Incomplete'}
+                  {statement.status === 'imported' ? `${rowsPerStatement.get(statement.id) ?? 0} transactions` : statement.status === 'failed' ? `Failed after ${statement.importedCount}` : 'Incomplete'}
                 </span>
+                <div className="wallet-import-actions">
+                  {data.accounts.length > 1 && <button className="text-button" onClick={() => openImportAction(statement, 'move')}>Move</button>}
+                  <button className="text-button wallet-danger-text" onClick={() => openImportAction(statement, 'undo')}>Undo</button>
+                </div>
               </div>
             })}
           </section>
@@ -729,7 +778,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <section className="panel tax-panel">
             <div className="panel-heading">
               <div><p className="section-label">{taxYear} CASH FLOW & TAX</p><h3>Income and taxes</h3></div>
-              <label className="select-wrap"><Icon name="calendar"/><select value={taxYear} onChange={e => setTaxYear(Number(e.target.value))}>{taxYears.map(y => <option key={y} value={y}>{y}</option>)}</select><Icon name="chevron" size={15}/></label>
+              <Dropdown ariaLabel="Tax year" icon={<Icon name="calendar"/>} options={taxYears.map(y => ({ value: String(y), label: String(y) }))} value={String(taxYear)} onChange={value => setTaxYear(Number(value))}/>
             </div>
             <div className="tax-metrics">
               <div><span>Gross income</span><strong>{usd.format(grossIncome)}</strong><small>Salary, interest & dividends</small></div>
@@ -767,6 +816,41 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         onApply={applySimilar}
         onClose={() => setSimilarPrompt(null)}
       />}
+
+      {importAction && (() => {
+        const { statement, mode } = importAction
+        const count = rowsPerStatement.get(statement.id) ?? 0
+        const from = statement.accountId !== null ? accountsById.get(statement.accountId)?.nickname : undefined
+        return <div className="modal-backdrop" onMouseDown={() => !pending && setImportAction(null)}>
+          <section className="import-modal" onMouseDown={event => event.stopPropagation()}>
+            <button className="modal-close" onClick={() => setImportAction(null)} aria-label="Close" disabled={pending}><Icon name="x"/></button>
+            <p className="section-label">{mode === 'move' ? 'MOVE IMPORT' : 'UNDO IMPORT'}</p>
+            <h2>{mode === 'move' ? 'Move to another account' : 'Undo this import?'}</h2>
+            <p>
+              <strong>{statement.displayName}</strong> · {formatDay(statement.periodStart)} – {formatDay(statement.periodEnd)} · {count} transaction{count === 1 ? '' : 's'}{from ? ` in ${from}` : ''}
+            </p>
+            {mode === 'move' ? <>
+              <div className="liability-form">
+                <label className="wide"><span>Move to</span>
+                  <Dropdown
+                    ariaLabel="Account to move to"
+                    options={data.accounts.filter(account => account.id !== statement.accountId).map(account => ({ value: String(account.id), label: account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname }))}
+                    value={moveTarget}
+                    onChange={setMoveTarget}
+                  />
+                </label>
+              </div>
+              <p className="wallet-import-footnote">Categories you&apos;ve set are kept. Any of these rows already in the other account are merged instead of duplicated.</p>
+            </> : <p className="wallet-import-footnote">This permanently deletes the {count} transaction{count === 1 ? '' : 's'} from this file, including any categories you set on them, and removes the saved CSV from your uploads folder. The account itself and your categories stay. You can import the file again afterwards.</p>}
+            <div className="modal-actions">
+              <button className="btn secondary" onClick={() => setImportAction(null)} disabled={pending}>Cancel</button>
+              <button className={`btn ${mode === 'undo' ? 'wallet-danger' : 'primary'}`} disabled={pending || (mode === 'move' && !moveTarget)} onClick={confirmImportAction}>
+                {pending ? (mode === 'move' ? 'Moving…' : 'Removing…') : mode === 'move' ? `Move ${count} transaction${count === 1 ? '' : 's'}` : `Delete ${count} transaction${count === 1 ? '' : 's'}`}
+              </button>
+            </div>
+          </section>
+        </div>
+      })()}
 
       {importOpen && <ImportDialog
         accounts={data.accounts}

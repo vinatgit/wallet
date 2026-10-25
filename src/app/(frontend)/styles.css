@@ -624,3 +624,190 @@ td.amount.wallet-credit strong {
   accent-color: #31515d;
   cursor: pointer;
 }
+
+/* Custom dropdowns (replace the browser's native select menus) */
+.wallet-dropdown-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.wallet-dropdown-trigger.filter {
+  height: 38px;
+  min-width: 134px;
+  justify-content: space-between;
+  border: 1px solid #d8d7d1;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .65);
+  padding: 0 11px;
+  color: #405158;
+  font-size: 12px;
+}
+
+.wallet-dropdown-trigger.filter .wallet-dropdown-label {
+  font-weight: 600;
+  margin-right: auto;
+}
+
+.wallet-dropdown-trigger.filter:hover,
+.wallet-dropdown-trigger.filter.open {
+  border-color: #b9bcb5;
+  background: #fff;
+}
+
+.wallet-dropdown-trigger.filter.has-value {
+  border-color: #31515d;
+  color: #26343a;
+}
+
+.wallet-dropdown-trigger.pill {
+  max-width: 160px;
+  border: 1px solid #d8d7d1;
+  border-radius: 14px;
+  padding: 4px 8px;
+  font-size: 10px;
+  font-weight: 600;
+  background: #fff;
+  color: #587774;
+}
+
+.wallet-dropdown-trigger.pill .wallet-dropdown-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wallet-dropdown-trigger:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(109, 140, 144, .18);
+}
+
+.wallet-dropdown-trigger.open svg {
+  transform: rotate(180deg);
+}
+
+.wallet-dropdown-menu {
+  position: fixed;
+  z-index: 80;
+  overflow-y: auto;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid #deddd7;
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(24, 40, 46, .16);
+  font-size: 12px;
+}
+
+.wallet-dropdown-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #33474e;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wallet-dropdown-option:hover,
+.wallet-dropdown-option:focus-visible {
+  background: #f3f1eb;
+  outline: none;
+}
+
+.wallet-dropdown-option.selected {
+  color: #26343a;
+  font-weight: 600;
+}
+
+.wallet-dropdown-check {
+  width: 12px;
+  color: #d68753;
+  font-weight: 700;
+}
+
+.wallet-dropdown-box {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid #c4c6bf;
+  border-radius: 4px;
+  font-size: 10px;
+  color: #fff;
+  flex: 0 0 auto;
+}
+
+.wallet-dropdown-box.on {
+  background: #31515d;
+  border-color: #31515d;
+}
+
+.wallet-dropdown-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.wallet-dropdown-group {
+  margin: 6px 8px 2px;
+  padding-top: 6px;
+  border-top: 1px solid #efeee9;
+  color: #8b9699;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.wallet-dropdown-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 4px;
+  padding: 8px 8px 2px;
+  border-top: 1px solid #efeee9;
+  color: #8b9699;
+  font-size: 11px;
+}
+
+@media (max-width: 760px) {
+  .wallet-dropdown-trigger.filter {
+    flex: 1;
+    min-width: 120px;
+  }
+}
+
+/* Recent imports: move / undo */
+.import-row {
+  grid-template-columns: auto 1fr auto auto;
+}
+
+.wallet-import-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.wallet-danger-text {
+  color: #a1502f;
+}
+
+.btn.wallet-danger {
+  background: #a1502f;
+  color: #fff;
+}
+
+.btn.wallet-danger:hover {
+  background: #b25b37;
+}
+
+.liability-form label .wallet-dropdown-trigger.filter {
+  width: 100%;
+}
