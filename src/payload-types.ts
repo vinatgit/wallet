@@ -159,6 +159,10 @@ export interface AdminAuthOperations {
  */
 export interface Admin {
   id: number;
+  /**
+   * Shown in the Wallet dashboard.
+   */
+  name?: string | null;
   createdBy?: {
     relationTo: 'admins';
     value: number | Admin;
@@ -308,7 +312,7 @@ export interface Transaction {
   kind: 'expense' | 'income' | 'transfer' | 'refund' | 'fee';
   category?: (number | null) | ExpenseCategory;
   /**
-   * Required for transfers, including bank payments to credit cards.
+   * The other account in a transfer (for example, the card a bank payment went to), if known.
    */
   transferAccount?: (number | null) | FinancialAccount;
   /**
@@ -585,6 +589,7 @@ export interface PayloadLlmInstruction {
  * via the `definition` "admins_select".
  */
 export interface AdminsSelect<T extends boolean = true> {
+  name?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;

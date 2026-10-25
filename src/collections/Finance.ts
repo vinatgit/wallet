@@ -72,9 +72,8 @@ export const Transactions: CollectionConfig = {
   hooks: {
     beforeValidate: [
       ({ data }) => {
-        if (data?.kind === 'transfer' && !data.transferAccount) {
-          throw new Error('Transfers must identify the destination or source account.')
-        }
+        // Transfers move money between your own accounts, so they never carry a spending category.
+        // The other account is optional because an imported statement often only shows one side.
         if (data?.kind === 'transfer') data.category = null
         return data
       },
@@ -113,7 +112,7 @@ export const Transactions: CollectionConfig = {
       name: 'transferAccount',
       type: 'relationship',
       relationTo: 'financial-accounts',
-      admin: { description: 'Required for transfers, including bank payments to credit cards.' },
+      admin: { description: 'The other account in a transfer (for example, the card a bank payment went to), if known.' },
     },
     {
       name: 'transferPairKey',
