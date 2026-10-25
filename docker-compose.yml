@@ -1,0 +1,33 @@
+services:
+  wallet:
+    build:
+      context: .
+      target: runner
+    image: wallet-local
+    container_name: wallet
+    env_file: .env
+    environment:
+      DATABASE_URI: file:/app/data/wallet.db
+      NEXT_PUBLIC_SERVER_URL: http://localhost:${WALLET_PORT:-3000}
+    ports:
+      # Bound to 127.0.0.1 so the app is only reachable from this computer.
+      - "127.0.0.1:${WALLET_PORT:-3000}:3000"
+    volumes:
+      - ./data:/app/data
+      - ./uploads:/app/uploads
+    restart: unless-stopped
+
+  # One-off Payload CLI commands, e.g.
+  #   docker compose run --rm tools pnpm payload migrate:create initial
+  tools:
+    profiles: ["tools"]
+    build:
+      context: .
+      target: tools
+    image: wallet-tools
+    env_file: .env
+    environment:
+      DATABASE_URI: file:/app/data/wallet.db
+    volumes:
+      - ./src:/app/src
+      - ./data:/app/data
