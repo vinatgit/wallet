@@ -28,12 +28,12 @@ ENV PORT=3000
 # Docker sets HOSTNAME to the container ID; Next's server must listen on all interfaces.
 ENV HOSTNAME=0.0.0.0
 WORKDIR /app
-RUN groupadd --gid 1000 wallet && useradd --uid 1000 --gid wallet --create-home wallet
-COPY --from=builder --chown=wallet:wallet /app/.next/standalone ./
-COPY --from=builder --chown=wallet:wallet /app/.next/static ./.next/static
-COPY --from=builder --chown=wallet:wallet /app/public ./public
-COPY --chown=wallet:wallet docker-entrypoint.sh ./docker-entrypoint.sh
-RUN chmod +x docker-entrypoint.sh && mkdir -p data uploads && chown -R wallet:wallet data uploads
-USER wallet
+# The node image already has a non-root 'node' user (UID/GID 1000).
+COPY --from=builder --chown=node:node /app/.next/standalone ./
+COPY --from=builder --chown=node:node /app/.next/static ./.next/static
+COPY --from=builder --chown=node:node /app/public ./public
+COPY --chown=node:node docker-entrypoint.sh ./docker-entrypoint.sh
+RUN chmod +x docker-entrypoint.sh && mkdir -p data uploads && chown -R node:node data uploads
+USER node
 EXPOSE 3000
 ENTRYPOINT ["./docker-entrypoint.sh"]
