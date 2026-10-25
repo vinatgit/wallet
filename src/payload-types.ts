@@ -81,8 +81,6 @@ export interface Config {
   collections: {
     admins: Admin;
     media: Media;
-    folders: Folder;
-    tags: Tag;
     'financial-accounts': FinancialAccount;
     'expense-categories': ExpenseCategory;
     statements: Statement;
@@ -102,8 +100,6 @@ export interface Config {
   collectionsSelect: {
     admins: AdminsSelect<false> | AdminsSelect<true>;
     media: MediaSelect<false> | MediaSelect<true>;
-    folders: FoldersSelect<false> | FoldersSelect<true>;
-    tags: TagsSelect<false> | TagsSelect<true>;
     'financial-accounts': FinancialAccountsSelect<false> | FinancialAccountsSelect<true>;
     'expense-categories': ExpenseCategoriesSelect<false> | ExpenseCategoriesSelect<true>;
     statements: StatementsSelect<false> | StatementsSelect<true>;
@@ -120,12 +116,12 @@ export interface Config {
     'payload-llm-instructions': PayloadLlmInstructionsSelect<false> | PayloadLlmInstructionsSelect<true>;
   };
   db: {
-    defaultIDType: string;
+    defaultIDType: number;
   };
-  fallbackLocale: ('false' | 'none' | 'null') | false | null | 'en' | 'en'[];
+  fallbackLocale: null;
   globals: {};
   globalsSelect: {};
-  locale: 'en';
+  locale: null;
   widgets: {
     welcome: WelcomeWidget;
     collections: CollectionsWidget;
@@ -162,22 +158,33 @@ export interface AdminAuthOperations {
  * via the `definition` "admins".
  */
 export interface Admin {
-  id: string;
-  figmaHandle?: string | null;
-  figmaImageUrl?: string | null;
-  userGroups?: string[] | null;
-  makePermission?: ('view' | 'edit') | null;
-  email?: string | null;
+  id: number;
   createdBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedAt: string;
   createdAt: string;
+  email: string;
+  resetPasswordToken?: string | null;
+  resetPasswordExpiration?: string | null;
+  salt?: string | null;
+  hash?: string | null;
+  resetPasswordRequestedAt?: string | null;
+  loginAttempts?: number | null;
+  lockUntil?: string | null;
+  sessions?:
+    | {
+        id: string;
+        createdAt?: string | null;
+        expiresAt: string;
+      }[]
+    | null;
+  password?: string | null;
   collection: 'admins';
 }
 /**
@@ -185,19 +192,15 @@ export interface Admin {
  * via the `definition` "media".
  */
 export interface Media {
-  id: string;
+  id: number;
   alt: string;
-  _h_folders?: (string | null) | Folder;
-  _h_tags?: (string | Tag)[] | null;
-  prefix?: string | null;
-  _objectKey?: string | null;
   createdBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedAt: string;
   createdAt: string;
@@ -223,52 +226,10 @@ export interface Media {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "folders".
- */
-export interface Folder {
-  id: string;
-  _h_folders?: (string | null) | Folder;
-  name: string;
-  createdBy?: {
-    relationTo: 'admins';
-    value: string | Admin;
-  } | null;
-  updatedBy?: {
-    relationTo: 'admins';
-    value: string | Admin;
-  } | null;
-  updatedAt: string;
-  createdAt: string;
-  _h_slugPath?: string | null;
-  _h_titlePath?: string | null;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "tags".
- */
-export interface Tag {
-  id: string;
-  _h_tags?: (string | null) | Tag;
-  name: string;
-  createdBy?: {
-    relationTo: 'admins';
-    value: string | Admin;
-  } | null;
-  updatedBy?: {
-    relationTo: 'admins';
-    value: string | Admin;
-  } | null;
-  updatedAt: string;
-  createdAt: string;
-  _h_slugPath?: string | null;
-  _h_titlePath?: string | null;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "financial-accounts".
  */
 export interface FinancialAccount {
-  id: string;
+  id: number;
   nickname: string;
   institution: string;
   accountType: 'checking' | 'savings' | 'credit-card' | 'cash' | 'brokerage';
@@ -277,11 +238,11 @@ export interface FinancialAccount {
   active?: boolean | null;
   createdBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedAt: string;
   createdAt: string;
@@ -291,17 +252,17 @@ export interface FinancialAccount {
  * via the `definition` "expense-categories".
  */
 export interface ExpenseCategory {
-  id: string;
+  id: number;
   name: string;
   color: string;
   active?: boolean | null;
   createdBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedAt: string;
   createdAt: string;
@@ -311,10 +272,10 @@ export interface ExpenseCategory {
  * via the `definition` "statements".
  */
 export interface Statement {
-  id: string;
+  id: number;
   displayName: string;
-  account: string | FinancialAccount;
-  file: string | Media;
+  account: number | FinancialAccount;
+  file: number | Media;
   periodStart: string;
   periodEnd: string;
   status: 'pending' | 'review' | 'imported' | 'failed';
@@ -322,11 +283,11 @@ export interface Statement {
   skippedCount?: number | null;
   createdBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedAt: string;
   createdAt: string;
@@ -336,20 +297,20 @@ export interface Statement {
  * via the `definition` "transactions".
  */
 export interface Transaction {
-  id: string;
-  account: string | FinancialAccount;
-  statement?: (string | null) | Statement;
+  id: number;
+  account: number | FinancialAccount;
+  statement?: (number | null) | Statement;
   date: string;
   description: string;
   merchant?: string | null;
   amount: number;
   direction: 'debit' | 'credit';
   kind: 'expense' | 'income' | 'transfer' | 'refund' | 'fee';
-  category?: (string | null) | ExpenseCategory;
+  category?: (number | null) | ExpenseCategory;
   /**
    * Required for transfers, including bank payments to credit cards.
    */
-  transferAccount?: (string | null) | FinancialAccount;
+  transferAccount?: (number | null) | FinancialAccount;
   /**
    * Shared by both sides of a matched transfer to prevent double counting.
    */
@@ -358,11 +319,11 @@ export interface Transaction {
   notes?: string | null;
   createdBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedAt: string;
   createdAt: string;
@@ -372,7 +333,7 @@ export interface Transaction {
  * via the `definition` "liability-accounts".
  */
 export interface LiabilityAccount {
-  id: string;
+  id: number;
   nickname: string;
   lender: string;
   /**
@@ -386,11 +347,11 @@ export interface LiabilityAccount {
   status: 'active' | 'paid-off' | 'closed';
   createdBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedAt: string;
   createdAt: string;
@@ -400,19 +361,19 @@ export interface LiabilityAccount {
  * via the `definition` "liability-snapshots".
  */
 export interface LiabilitySnapshot {
-  id: string;
-  liability: string | LiabilityAccount;
+  id: number;
+  liability: number | LiabilityAccount;
   snapshotDate: string;
   remainingPrincipal: number;
-  sourceStatement?: (string | null) | Media;
+  sourceStatement?: (number | null) | Media;
   notes?: string | null;
   createdBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedAt: string;
   createdAt: string;
@@ -422,7 +383,7 @@ export interface LiabilitySnapshot {
  * via the `definition` "asset-snapshots".
  */
 export interface AssetSnapshot {
-  id: string;
+  id: number;
   name: string;
   assetType: 'cash' | 'property' | 'retirement' | 'investment' | 'vehicle' | 'other';
   snapshotDate: string;
@@ -430,11 +391,11 @@ export interface AssetSnapshot {
   notes?: string | null;
   createdBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedAt: string;
   createdAt: string;
@@ -444,21 +405,21 @@ export interface AssetSnapshot {
  * via the `definition` "income-tax-records".
  */
 export interface IncomeTaxRecord {
-  id: string;
+  id: number;
   description: string;
   date: string;
   recordType:
     'employment-income' | 'interest' | 'dividend' | 'tax-withholding' | 'estimated-tax-payment' | 'other-income';
   amount: number;
   taxWithheld?: number | null;
-  transaction?: (string | null) | Transaction;
+  transaction?: (number | null) | Transaction;
   createdBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedAt: string;
   createdAt: string;
@@ -468,21 +429,21 @@ export interface IncomeTaxRecord {
  * via the `definition` "capital-gain-records".
  */
 export interface CapitalGainRecord {
-  id: string;
+  id: number;
   assetName: string;
   saleDate: string;
   proceeds: number;
   costBasis: number;
   gainType: 'short-term' | 'long-term';
   taxPaid?: number | null;
-  brokerageStatement?: (string | null) | Media;
+  brokerageStatement?: (number | null) | Media;
   createdBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedAt: string;
   createdAt: string;
@@ -492,7 +453,7 @@ export interface CapitalGainRecord {
  * via the `definition` "payload-kv".
  */
 export interface PayloadKv {
-  id: string;
+  id: number;
   key: string;
   data:
     | {
@@ -509,64 +470,56 @@ export interface PayloadKv {
  * via the `definition` "payload-locked-documents".
  */
 export interface PayloadLockedDocument {
-  id: string;
+  id: number;
   document?:
     | ({
         relationTo: 'admins';
-        value: string | Admin;
+        value: number | Admin;
       } | null)
     | ({
         relationTo: 'media';
-        value: string | Media;
-      } | null)
-    | ({
-        relationTo: 'folders';
-        value: string | Folder;
-      } | null)
-    | ({
-        relationTo: 'tags';
-        value: string | Tag;
+        value: number | Media;
       } | null)
     | ({
         relationTo: 'financial-accounts';
-        value: string | FinancialAccount;
+        value: number | FinancialAccount;
       } | null)
     | ({
         relationTo: 'expense-categories';
-        value: string | ExpenseCategory;
+        value: number | ExpenseCategory;
       } | null)
     | ({
         relationTo: 'statements';
-        value: string | Statement;
+        value: number | Statement;
       } | null)
     | ({
         relationTo: 'transactions';
-        value: string | Transaction;
+        value: number | Transaction;
       } | null)
     | ({
         relationTo: 'liability-accounts';
-        value: string | LiabilityAccount;
+        value: number | LiabilityAccount;
       } | null)
     | ({
         relationTo: 'liability-snapshots';
-        value: string | LiabilitySnapshot;
+        value: number | LiabilitySnapshot;
       } | null)
     | ({
         relationTo: 'asset-snapshots';
-        value: string | AssetSnapshot;
+        value: number | AssetSnapshot;
       } | null)
     | ({
         relationTo: 'income-tax-records';
-        value: string | IncomeTaxRecord;
+        value: number | IncomeTaxRecord;
       } | null)
     | ({
         relationTo: 'capital-gain-records';
-        value: string | CapitalGainRecord;
+        value: number | CapitalGainRecord;
       } | null);
   globalSlug?: string | null;
   user: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   };
   updatedAt: string;
   createdAt: string;
@@ -576,10 +529,10 @@ export interface PayloadLockedDocument {
  * via the `definition` "payload-preferences".
  */
 export interface PayloadPreference {
-  id: string;
+  id: number;
   user: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   };
   key?: string | null;
   value?:
@@ -599,7 +552,7 @@ export interface PayloadPreference {
  * via the `definition` "payload-migrations".
  */
 export interface PayloadMigration {
-  id: string;
+  id: number;
   name?: string | null;
   batch?: number | null;
   updatedAt: string;
@@ -618,11 +571,11 @@ export interface PayloadLlmInstruction {
   systemInstructions?: LexicalRichText<LexicalNodes_3DE324E4> | null;
   createdBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedBy?: {
     relationTo: 'admins';
-    value: string | Admin;
+    value: number | Admin;
   } | null;
   updatedAt: string;
   createdAt: string;
@@ -632,15 +585,25 @@ export interface PayloadLlmInstruction {
  * via the `definition` "admins_select".
  */
 export interface AdminsSelect<T extends boolean = true> {
-  figmaHandle?: T;
-  figmaImageUrl?: T;
-  userGroups?: T;
-  makePermission?: T;
-  email?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
   createdAt?: T;
+  email?: T;
+  resetPasswordToken?: T;
+  resetPasswordExpiration?: T;
+  salt?: T;
+  hash?: T;
+  resetPasswordRequestedAt?: T;
+  loginAttempts?: T;
+  lockUntil?: T;
+  sessions?:
+    | T
+    | {
+        id?: T;
+        createdAt?: T;
+        expiresAt?: T;
+      };
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -648,10 +611,6 @@ export interface AdminsSelect<T extends boolean = true> {
  */
 export interface MediaSelect<T extends boolean = true> {
   alt?: T;
-  _h_folders?: T;
-  _h_tags?: T;
-  prefix?: T;
-  _objectKey?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
@@ -677,34 +636,6 @@ export interface MediaSelect<T extends boolean = true> {
       };
   focalX?: T;
   focalY?: T;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "folders_select".
- */
-export interface FoldersSelect<T extends boolean = true> {
-  _h_folders?: T;
-  name?: T;
-  createdBy?: T;
-  updatedBy?: T;
-  updatedAt?: T;
-  createdAt?: T;
-  _h_slugPath?: T;
-  _h_titlePath?: T;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "tags_select".
- */
-export interface TagsSelect<T extends boolean = true> {
-  _h_tags?: T;
-  name?: T;
-  createdBy?: T;
-  updatedBy?: T;
-  updatedAt?: T;
-  createdAt?: T;
-  _h_slugPath?: T;
-  _h_titlePath?: T;
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
@@ -943,8 +874,6 @@ export interface CollectionQueryWidget {
     relatedCollection:
       | 'admins'
       | 'media'
-      | 'folders'
-      | 'tags'
       | 'financial-accounts'
       | 'expense-categories'
       | 'statements'
@@ -979,8 +908,6 @@ export interface ActivityWidget {
       | (
           | 'admins'
           | 'media'
-          | 'folders'
-          | 'tags'
           | 'financial-accounts'
           | 'expense-categories'
           | 'statements'

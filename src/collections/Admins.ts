@@ -1,22 +1,14 @@
-import type { Access, CollectionConfig } from 'payload'
-
-const isPayloadAdmin: Access = ({ req }) => req.user?.collection === 'admins'
+import type { CollectionConfig } from 'payload'
 
 export const Admins: CollectionConfig = {
   slug: 'admins',
-  access: {
-    create: () => false,
-    delete: isPayloadAdmin,
-    read: isPayloadAdmin,
-    update: isPayloadAdmin,
-  },
-  admin: {
-    useAsTitle: 'email',
-  },
   auth: true,
-  fields: [
-    // Email added by default
-    // Add more fields as needed
-  ],
-  versions: false,
+  admin: { useAsTitle: 'email' },
+  access: {
+    create: async ({ req }) => Boolean(req.user) || (await req.payload.count({ collection: 'admins' })).totalDocs === 0,
+    delete: ({ req }) => Boolean(req.user),
+    read: ({ req }) => Boolean(req.user),
+    update: ({ req }) => Boolean(req.user),
+  },
+  fields: [],
 }

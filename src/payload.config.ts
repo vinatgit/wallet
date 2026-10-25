@@ -1,12 +1,10 @@
 import path from 'path'
-import { buildFigmaConfig } from '@payloadcms/figma'
-import { mcpPlugin } from '@payloadcms/plugin-mcp'
-import { en as adminLanguage } from '@payloadcms/translations/languages/en'
 import { fileURLToPath } from 'url'
+import { sqliteAdapter } from '@payloadcms/db-sqlite'
+import { lexicalEditor } from '@payloadcms/richtext-lexical'
+import { buildConfig } from 'payload'
 import { Admins } from './collections/Admins'
 import { Media } from './collections/Media'
-import { Folders } from './collections/Folders'
-import { Tags } from './collections/Tags'
 import {
   AssetSnapshots,
   CapitalGainRecords,
@@ -18,34 +16,19 @@ import {
   Statements,
   Transactions,
 } from './collections/Finance'
+import { migrations } from './migrations'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
 
-export default buildFigmaConfig({
+export default buildConfig({
   admin: {
     user: Admins.slug,
-    constrainWidth: true,
-    dashboard: {
-      widgets: [],
-      defaultLayout: [
-        { widgetSlug: 'activity', width: 'full' },
-        { widgetSlug: 'collections', width: 'full' },
-      ],
-    },
-    importMap: {
-      baseDir: path.resolve(dirname),
-    },
-  },
-  i18n: {
-    fallbackLanguage: 'en',
-    supportedLanguages: { 'en': adminLanguage },
+    importMap: { baseDir: path.resolve(dirname) },
   },
   collections: [
     Admins,
     Media,
-    Folders,
-    Tags,
     FinancialAccounts,
     ExpenseCategories,
     Statements,
@@ -56,14 +39,16 @@ export default buildFigmaConfig({
     IncomeTaxRecords,
     CapitalGainRecords,
   ],
+  db: sqliteAdapter({
+    client: { url: process.env.DATABASE_URI || 'file:./data/wallet.db' },
+    migrationDir: path.resolve(dirname, 'migrations'),
+    // Apply any pending migrations automatically when the production server starts.
+    prodMigrations: migrations,
+  }),
+  editor: lexicalEditor(),
+  secret: process.env.PAYLOAD_SECRET || '',
+  serverURL: process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000',
   typescript: {
     outputFile: path.resolve(dirname, 'payload-types.ts'),
   },
-  localization: {
-    locales: [{ code: 'en', label: 'English' }],
-    fallback: true,
-    defaultLocale: 'en',
-  },
-  plugins: [mcpPlugin({})],
-  figma: {},
 })
