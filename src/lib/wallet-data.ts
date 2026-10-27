@@ -29,6 +29,10 @@ export type TransactionData = {
   /** The statement import this row came from, if any. */
   statementId: Id | null
   notes: string
+  /** Edited after import (e.g. you changed its category), so it reflects your own choice. */
+  manual: boolean
+  /** The category label from the bank's export, as imported ('' if none). */
+  bankCategory: string
 }
 
 export type StatementData = {
@@ -102,6 +106,9 @@ export function relationId(value: unknown): Id | null {
   return null
 }
 
+/** The import never re-saves a row, so a later update means it was edited (e.g. recategorized). */
+export const isManual = (doc: { createdAt: string; updatedAt: string }) => Date.parse(doc.updatedAt) - Date.parse(doc.createdAt) > 5000
+
 const day = (value: unknown) => (typeof value === 'string' ? value.slice(0, 10) : '')
 
 export async function loadWalletData(payload: Payload): Promise<WalletData> {
@@ -135,6 +142,8 @@ export async function loadWalletData(payload: Payload): Promise<WalletData> {
       accountId,
       statementId: relationId(doc.statement),
       notes: doc.notes ?? '',
+      manual: isManual(doc),
+      bankCategory: doc.bankCategory ?? '',
     }
   })
 

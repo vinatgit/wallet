@@ -109,6 +109,11 @@ export const Transactions: CollectionConfig = {
     },
     { name: 'category', type: 'relationship', relationTo: 'expense-categories' },
     {
+      name: 'bankCategory',
+      type: 'text',
+      admin: { readOnly: true, description: "The category from the bank's export, as imported. Used to learn how bank labels map to your categories." },
+    },
+    {
       name: 'transferAccount',
       type: 'relationship',
       relationTo: 'financial-accounts',
