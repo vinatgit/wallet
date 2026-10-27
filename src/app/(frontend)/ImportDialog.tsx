@@ -2,8 +2,10 @@
 
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { parseStatementCSV, type ParsedTransaction, type SkippedRow, type StatementPreview } from '@/lib/statement-import'
-import type { AccountData, TransactionData } from '@/lib/wallet-data'
+import { bankCategoryNames, holderNamesFromText, parseStatementCSV, type ParsedTransaction, type SkippedRow, type StatementPreview } from '@/lib/statement-import'
+import { applyChoice, isSpendingKind } from '@/lib/categorize'
+import { learnFromHistory, suggestFromHistory, type LearnedSuggestion } from '@/lib/learning'
+import type { AccountData, CategoryData, TransactionData } from '@/lib/wallet-data'
 import { importStatement } from './actions'
 import { Icon, KIND_LABELS, formatDay, usdExact } from './ui'
 
@@ -11,17 +13,28 @@ type RowFilter = 'all' | ParsedTransaction['kind'] | 'duplicate' | 'skipped'
 
 const MAX_SIZE = 10 * 1024 * 1024
 
+const LEARNED_HINTS: Record<LearnedSuggestion['source'], { label: string; title: string }> = {
+  manual: { label: 'your choice', title: 'You chose this category for this merchant before' },
+  bank: { label: 'bank label', title: "You've moved rows with this bank category into this category before" },
+  history: { label: 'past use', title: 'The category used most often for this merchant' },
+}
+
 const rowKey = (row: { date: string; direction: string; amount: number; description: string }) =>
   `${row.date}|${row.direction}|${Math.round(row.amount * 100)}|${row.description.toLowerCase().replace(/\s+/g, ' ')}`
 
 export default function ImportDialog({
   accounts,
+  categories,
   transactions,
+  holderName,
   onClose,
   onFinished,
 }: {
   accounts: AccountData[]
+  categories: CategoryData[]
   transactions: TransactionData[]
+  /** The signed-in user's name, to recognize Zelle transfers to yourself. */
+  holderName: string
   onClose: () => void
   onFinished: (message: string) => void
 }) {
@@ -53,7 +66,9 @@ export default function ImportDialog({
       return
     }
     try {
-      const parsed = parseStatementCSV(await selected.text(), selected.name)
+      // Same names the server uses, so the preview matches what will be saved.
+      const holderNames = [holderName, ...holderNamesFromText(transactions.map(t => t.description))].filter(Boolean)
+      const parsed = parseStatementCSV(await selected.text(), selected.name, { holderNames })
       setFile(selected)
       setPreview(parsed.preview)
       setRows(parsed.transactions)
@@ -62,6 +77,24 @@ export default function ImportDialog({
     } catch (parseError) {
       setError(parseError instanceof Error ? parseError.message : 'The statement could not be read.')
     }
+  }
+
+  // Same learning the server applies on import, so the preview shows what will actually be saved.
+  const learned = useMemo(() => learnFromHistory(transactions), [transactions])
+  const categoryNames = useMemo(() => new Map(categories.map(category => [category.id, category.name])), [categories])
+  const categoryByName = useMemo(() => new Map(categories.map(category => [category.name.trim().toLowerCase(), category.name])), [categories])
+  const resolve = (row: ParsedTransaction): { kind: ParsedTransaction['kind']; category: string; learned: LearnedSuggestion['source'] | null; bankCategory?: string } => {
+    const suggestion = suggestFromHistory(row, learned)
+    const next = suggestion ? applyChoice(row, suggestion.choice) : null
+    if (suggestion && next && (next.categoryId === null || categoryNames.has(next.categoryId))) {
+      const category = next.kind === 'transfer' ? 'Transfer' : next.kind === 'income' ? 'Income' : next.categoryId === null ? 'Uncategorized' : categoryNames.get(next.categoryId) ?? ''
+      return { kind: next.kind, category, learned: suggestion.source }
+    }
+    if (row.kind === 'transfer' || row.kind === 'income') return { kind: row.kind, category: row.kind === 'transfer' ? 'Transfer' : 'Income', learned: null }
+    // Only categories you already have are used; the bank's own label is shown as a hint otherwise.
+    const bank = bankCategoryNames(row.category)
+    const matched = bank.candidates.map(name => categoryByName.get(name.toLowerCase())).find(Boolean)
+    return { kind: row.kind, category: matched ?? 'Uncategorized', learned: null, bankCategory: matched ? undefined : bank.label || undefined }
   }
 
   // Mirrors the server's duplicate check: same account, date, direction, amount and description,
@@ -80,26 +113,29 @@ export default function ImportDialog({
       const key = rowKey(row)
       const occurrence = (seen.get(key) ?? 0) + 1
       seen.set(key, occurrence)
-      return { row, index, duplicate: occurrence <= (existing.get(key) ?? 0) }
+      return { row, index, duplicate: occurrence <= (existing.get(key) ?? 0), resolved: resolve(row) }
     })
-  }, [rows, account, transactions])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, account, transactions, learned, categoryNames, categoryByName])
 
   const summary = useMemo(() => {
     const byKind = { expense: 0, refund: 0, fee: 0, transfer: 0, income: 0 }
     let spending = 0
     let duplicateCount = 0
-    for (const { row, duplicate } of annotated) {
+    let learnedCount = 0
+    for (const { row, duplicate, resolved } of annotated) {
       if (duplicate) {
         duplicateCount += 1
         continue
       }
-      byKind[row.kind] += 1
-      if (row.kind === 'expense' || row.kind === 'fee' || row.kind === 'refund') spending += row.direction === 'debit' ? row.amount : -row.amount
+      byKind[resolved.kind] += 1
+      if (resolved.learned) learnedCount += 1
+      if (isSpendingKind(resolved.kind)) spending += row.direction === 'debit' ? row.amount : -row.amount
     }
-    return { byKind, spending, duplicateCount, newCount: annotated.length - duplicateCount }
+    return { byKind, spending, duplicateCount, learnedCount, newCount: annotated.length - duplicateCount }
   }, [annotated])
 
-  const visibleRows = annotated.filter(({ row, duplicate }) => (filter === 'all' ? true : filter === 'duplicate' ? duplicate : !duplicate && row.kind === filter))
+  const visibleRows = annotated.filter(({ duplicate, resolved }) => (filter === 'all' ? true : filter === 'duplicate' ? duplicate : !duplicate && resolved.kind === filter))
   const missingAccountDetails = account === 'new' && (!newAccount.nickname.trim() || !newAccount.institution.trim())
 
   function submit() {
@@ -196,11 +232,11 @@ export default function ImportDialog({
                 <thead><tr><th>Date</th><th>Description</th><th>Type</th><th>Category</th><th className="amount">Amount</th></tr></thead>
                 <tbody>
                   {visibleRows.length === 0 && <tr><td colSpan={5} className="wallet-muted">No rows in this group.</td></tr>}
-                  {visibleRows.map(({ row, index, duplicate }) => <tr key={index} className={duplicate ? 'wallet-duplicate' : ''}>
+                  {visibleRows.map(({ row, index, duplicate, resolved }) => <tr key={index} className={duplicate ? 'wallet-duplicate' : ''}>
                     <td>{formatDay(row.date)}</td>
                     <td>{row.description}{duplicate && <em> · already imported</em>}</td>
-                    <td><span className="category-tag">{KIND_LABELS[row.kind]}</span></td>
-                    <td>{row.kind === 'transfer' ? 'Transfer' : row.kind === 'income' ? 'Income' : row.category || 'Uncategorized'}</td>
+                    <td><span className="category-tag">{KIND_LABELS[resolved.kind]}</span></td>
+                    <td>{resolved.category}{resolved.bankCategory && <small className="wallet-bank-category" title="Category from the bank's file. Create a category with this name to have it used.">Bank: {resolved.bankCategory}</small>}{resolved.learned && <em className="wallet-learned" title={LEARNED_HINTS[resolved.learned].title}>↺ {LEARNED_HINTS[resolved.learned].label}</em>}</td>
                     <td className={`amount ${row.direction === 'credit' ? 'wallet-credit' : ''}`}><strong>{row.direction === 'credit' ? '+' : '−'}{usdExact.format(row.amount)}</strong></td>
                   </tr>)}
                 </tbody>
@@ -209,6 +245,7 @@ export default function ImportDialog({
           <p className="wallet-import-footnote">
             {skipped.length > 0 && <>{skipped.length} row{skipped.length === 1 ? '' : 's'} can&apos;t be read and will be skipped (see <button className="text-button" onClick={() => setFilter('skipped')}>Skipped</button>). </>}
             {summary.duplicateCount > 0 && <>{summary.duplicateCount} row{summary.duplicateCount === 1 ? ' is' : 's are'} already in this account and won&apos;t be added again. </>}
+            {summary.learnedCount > 0 && <>{summary.learnedCount} row{summary.learnedCount === 1 ? ' is' : 's are'} categorized from your past choices (marked ↺). </>}
             Spending counts purchases and fees, minus credits.
           </p>
         </div>}

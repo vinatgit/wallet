@@ -41,11 +41,22 @@ export type StatementPreview = {
   categories: Array<{ name: string; count: number }>
 }
 
+type CsvRow = { cells: string[]; line: number }
+
+/** Splits CSV text into rows, keeping the file line each row starts on. Blank rows are dropped. */
 function parseRows(source: string) {
-  const rows: string[][] = []
+  const rows: CsvRow[] = []
   let row: string[] = []
   let field = ''
   let quoted = false
+  let line = 1
+  let rowStart = 1
+  const finishRow = () => {
+    row.push(field)
+    if (row.some(value => value.trim())) rows.push({ cells: row, line: rowStart })
+    row = []
+    field = ''
+  }
   for (let index = 0; index < source.length; index += 1) {
     const character = source[index]
     if (character === '"') {
@@ -56,18 +67,17 @@ function parseRows(source: string) {
     } else if (character === ',' && !quoted) {
       row.push(field)
       field = ''
-    } else if ((character === '\n' || character === '\r') && !quoted) {
+    } else if (character === '\n' || character === '\r') {
       if (character === '\r' && source[index + 1] === '\n') index += 1
-      row.push(field)
-      if (row.some(value => value.trim())) rows.push(row)
-      row = []
-      field = ''
+      line += 1
+      if (quoted) field += '\n'
+      else {
+        finishRow()
+        rowStart = line
+      }
     } else field += character
   }
-  if (field || row.length) {
-    row.push(field)
-    if (row.some(value => value.trim())) rows.push(row)
-  }
+  if (field || row.length) finishRow()
   return rows
 }
 
@@ -84,70 +94,193 @@ function parseAmount(value: string) {
   return normalized ? Number(normalized) : Number.NaN
 }
 
+/**
+ * Some exports (Citi) write amounts over $999 unquoted, so "$ 1,476.84" splits into "$ 1" and
+ * "476.84". When a row has more cells than headers, glue such pairs back together.
+ */
+function repairSplitAmounts(cells: string[], expected: number) {
+  const result = [...cells]
+  let index = 0
+  while (result.length > expected && index < result.length - 1) {
+    if (/^\s*[-(]?\$?\s*\d{1,3}(,\d{3})*\s*$/.test(result[index]) && /^\d{3}(\.\d{1,2})?\)?\s*$/.test(result[index + 1])) {
+      result.splice(index, 2, `${result[index]},${result[index + 1]}`)
+    } else index += 1
+  }
+  return result
+}
+
+/** Date column names across banks, in order of preference (the transaction date beats the posting date). */
+const DATE_COLUMNS = ['transaction date', 'date', 'posting date', 'posted date', 'post date']
+
 const isoDay = (date: Date) => date.toISOString().slice(0, 10)
+
+export type ParseOptions = {
+  /**
+   * The account holder's name(s), e.g. "Vinayak Aggarwal", used to recognize Zelle transfers to
+   * yourself when the file itself doesn't say who owns the account.
+   */
+  holderNames?: string[]
+}
+
+/** Account-holder names found in ACH details such as "INDN:AGGARWAL,VINAYAK". */
+export function holderNamesFromText(texts: Iterable<string>): string[] {
+  const names = new Set<string>()
+  for (const text of texts) {
+    for (const match of text.matchAll(/INDN:\s*([A-Za-z][A-Za-z ,.'-]*?)\s+CO ID/gi)) names.add(match[1].trim())
+  }
+  return [...names]
+}
+
+/** Lower-case name words, ignoring reference codes like "BACwjtr22qh3" or "JPM99c19x0tw". */
+const nameWords = (text: string) => text.toLowerCase().split(/[\s,]+/).filter(word => word.length > 1 && /^[a-z.'-]+$/.test(word))
+
+type Style = 'card' | 'bank'
+type Layout = { format: string; style: Style; outflowSign: 1 | -1 }
+
+// Phrases that identify a row's direction, used to work out the sign convention of plain
+// Date/Description/Amount exports (Amex makes charges positive; Robinhood makes them negative).
+const CARD_PAYMENT_RECEIVED = /\b(payment[ -]+thank you|thank you for your payment|mobile payment|online payment|autopay payment|payment received)\b/
+const BANK_MONEY_IN = /\b(payroll|direct dep(osit)?|salary|interest payment|interest paid|dividend)\b/
+
+function inferLayout(rows: Array<{ text: string; amount: number }>, fallback: Style): Layout {
+  let card = 0
+  let bank = 0
+  let inflowPositive = 0
+  let inflowNegative = 0
+  for (const { text, amount } of rows) {
+    if (!amount) continue
+    const isCard = CARD_PAYMENT_RECEIVED.test(text)
+    const isBank = !isCard && BANK_MONEY_IN.test(text)
+    if (!isCard && !isBank) continue
+    if (isCard) card += 1
+    else bank += 1
+    if (amount > 0) inflowPositive += 1
+    else inflowNegative += 1
+  }
+  const style: Style = bank > card ? 'bank' : card > bank ? 'card' : fallback
+  const outflowSign: 1 | -1 = inflowPositive + inflowNegative === 0
+    ? (style === 'card' ? 1 : -1)
+    : inflowPositive >= inflowNegative ? -1 : 1
+  return { format: style === 'card' ? 'Card export (Date, Description, Amount)' : 'Bank export (Date, Description, Amount)', style, outflowSign }
+}
+
+// Card payments as they appear on the paying (bank) side.
+const CARD_PAYMENT_SENT = /\b(bilt card|applecard|ccpymt|cc ?pymt|credit crd|crd (autopay|epay|pmt)|card online payment|card ending in|amex epayment|american ?express ach pmt|robinhood (card|ccb)|credit card payment|card payment|autopay|epayment|ach pmt)\b/
+// Money moving between your own accounts.
+const OWN_TRANSFER = /\b(transfer|xfer|loan pmt|loan payment|(ach )?(withdrawal|deposit) (to|from)|moneyline|moneylink)\b|\bvenmo\b.*\bcashout\b/
+const INVESTING = /\b(robinhood|fidelity|fid bkg|vanguard|schwab|e\*?trade|wealthfront|betterment|coinbase|acorns|stash)\b/
+const FEE = /\b(fee|interest charge)\b/
+// Tax payments are tracked separately from spending, so they're treated as transfers.
+const TAX_PAYMENT = /\b(irs|usataxpymt|tax ?pymt|tax ?payment|dept (of )?revenue|franchise tax)\b/
+// Pet-insurance payouts reimburse vet bills, so they're credits that offset Pet spending.
+const PET_INSURANCE = /\b(fetch ins|trupanion|healthy ?paws|pumpkin (pet|ins)|embrace (pet|ins)|nationwide pet|petplan|figo pet|spot pet)\b/
 
 /**
  * Parses a bank or card CSV export into normalized transactions.
  * Runs in both the browser (for the preview) and the server (for the actual import).
  */
-export function parseStatementCSV(source: string, fileName: string) {
+export function parseStatementCSV(source: string, fileName: string, options: ParseOptions = {}) {
   const rows = parseRows(source.replace(/^﻿/, ''))
   if (!rows.length) throw new Error('The CSV does not contain any transaction rows.')
 
-  const firstRow = rows[0].map(value => value.trim())
+  const firstRow = rows[0].cells.map(value => value.trim())
   const headerless = /^\d{4}-\d{2}-\d{2}$/.test(firstRow[0] ?? '') && firstRow.length === 3
-  const headers = headerless ? ['Date', 'Description', 'Amount'] : firstRow
-  const dataRows = headerless ? rows : rows.slice(1)
-  const has = (...names: string[]) => names.every(name => headers.includes(name))
+  // The header is the first row naming a date column and an amount (or debit + credit) column;
+  // anything above it (e.g. Bank of America's balance summary) is ignored.
+  const headerIndex = headerless
+    ? -1
+    : rows.slice(0, 30).findIndex(({ cells }) => {
+      const keys = cells.map(cell => cell.trim().toLowerCase())
+      const hasAmount = keys.includes('amount') || (keys.includes('debit') && keys.includes('credit'))
+      return hasAmount && DATE_COLUMNS.some(name => keys.includes(name))
+    })
+  if (!headerless && headerIndex === -1) throw new Error('This CSV format is not recognized yet. Map its date, description, and amount columns first.')
+  const headers = headerless ? ['Date', 'Description', 'Amount'] : rows[headerIndex].cells.map(value => value.trim())
+  const dataRows = rows.slice(headerIndex + 1).map(row => ({ ...row, cells: repairSplitAmounts(row.cells, headers.length) }))
+  // Column names are matched case-insensitively: Wells Fargo uses "DATE", Chase uses "Date".
+  const headerKeys = headers.map(header => header.trim().toLowerCase())
+  const has = (...names: string[]) => names.every(name => headerKeys.includes(name.toLowerCase()))
+  const get = (row: string[], name: string) => (row[headerKeys.indexOf(name.toLowerCase())] ?? '').trim()
 
-  let format = ''
-  let accountType: StatementPreview['accountType'] = 'Credit card'
-  // Which sign means "money out" in this export.
-  let outflowSign: 1 | -1 = 1
-  if (headerless) {
-    format = 'Three-column bank export'
-    accountType = 'Bank account'
-    outflowSign = -1
-  } else if (has('Details', 'Posting Date', 'Description', 'Amount', 'Type', 'Balance')) {
-    format = 'Chase checking'
-    accountType = 'Bank account'
-    outflowSign = -1
-  } else if (has('Transaction Date', 'Post Date', 'Description', 'Category', 'Type', 'Amount')) {
-    format = 'Chase credit card'
-    outflowSign = -1
-  } else if (has('Date', 'Description', 'Amount', 'Extended Details', 'Category')) {
-    format = 'American Express'
-  } else if (has('Date', 'Description', 'Amount')) {
-    format = 'Generic card CSV'
-  } else {
-    throw new Error('This CSV format is not recognized yet. Map its date, description, and amount columns first.')
+  const dateColumn = DATE_COLUMNS.find(name => headerKeys.includes(name)) ?? 'date'
+  const descriptionColumns = ['description', 'payee', 'appears on your statement as', 'merchant', 'details'].filter(name => headerKeys.includes(name))
+  const splitAmounts = !has('Amount') && has('Debit', 'Credit')
+  /** Signed amount as written in the file (debit/credit columns become negative/positive). */
+  const amountOf = (row: string[]) => {
+    if (!splitAmounts) return { raw: get(row, 'Amount'), value: parseAmount(get(row, 'Amount')) }
+    const credit = get(row, 'Credit')
+    const debit = get(row, 'Debit')
+    if (credit) return { raw: credit, value: parseAmount(credit) }
+    return { raw: debit, value: -parseAmount(debit) }
+  }
+  const descriptionOf = (row: string[]) => descriptionColumns.map(name => get(row, name)).find(Boolean) ?? ''
+
+  let layout: Layout
+  if (headerless) layout = inferLayout(dataRows.map(({ cells }) => ({ text: (cells[1] ?? '').toLowerCase(), amount: parseAmount(cells[2] ?? '') })), 'bank')
+  else if (has('Details', 'Posting Date', 'Description', 'Amount', 'Type', 'Balance')) layout = { format: 'Chase checking', style: 'bank', outflowSign: -1 }
+  else if (has('Transaction Date', 'Post Date', 'Description', 'Category', 'Type', 'Amount')) layout = { format: 'Chase credit card', style: 'card', outflowSign: -1 }
+  else if (has('Date', 'Description', 'Amount', 'Extended Details', 'Category')) layout = { format: 'American Express', style: 'card', outflowSign: 1 }
+  // Bank of America credit cards (including Alaska Airlines / Atmos): purchases negative.
+  else if (has('Posted Date', 'Reference Number', 'Payee', 'Amount')) layout = { format: 'Bank of America credit card', style: 'card', outflowSign: -1 }
+  else if (has('Date', 'Description', 'Amount', 'Running Bal.')) layout = { format: 'Bank of America checking', style: 'bank', outflowSign: -1 }
+  // Wells Fargo credit cards: purchases negative, payments and credits positive.
+  else if (has('Date', 'Description', 'Amount', 'Check #', 'Status')) layout = { format: 'Wells Fargo', style: 'card', outflowSign: -1 }
+  // Citi (including Costco and American Airlines cards): separate Debit and Credit columns.
+  else if (splitAmounts && has('Date', 'Description')) layout = { format: 'Citi', style: 'card', outflowSign: -1 }
+  else if (has('Transaction Date', 'Posted Date', 'Description', 'Amount', 'Raw Merchant Name')) layout = { format: 'Bilt', style: 'card', outflowSign: 1 }
+  else if (has('Date', 'Cardholder', 'Amount', 'Points', 'Type', 'Merchant')) layout = { format: 'Robinhood credit card', style: 'card', outflowSign: 1 }
+  else if (descriptionColumns.length && has('Amount')) {
+    layout = inferLayout(dataRows.map(({ cells }) => ({ text: descriptionOf(cells).toLowerCase(), amount: parseAmount(get(cells, 'Amount')) })), 'card')
+  } else throw new Error('This CSV format is not recognized yet. Map its date, description, and amount columns first.')
+  const { format, style, outflowSign } = layout
+  const accountType: StatementPreview['accountType'] = style === 'card' ? 'Credit card' : 'Bank account'
+
+  // Whose accounts these are: from ACH details ("INDN:AGGARWAL,VINAYAK"), cardholder columns, and the caller.
+  const holderNameSets: Array<Set<string>> = []
+  const addHolder = (name: string) => {
+    const words = nameWords(name)
+    if (words.length && !holderNameSets.some(set => set.size === words.length && words.every(word => set.has(word)))) holderNameSets.push(new Set(words))
+  }
+  for (const name of options.holderNames ?? []) addHolder(name)
+  for (const name of holderNamesFromText(dataRows.map(({ cells }) => cells.join(' ')))) addHolder(name)
+  for (const column of ['member name', 'cardholder', 'name on card']) {
+    if (headerKeys.includes(column)) for (const { cells } of dataRows) if (get(cells, column)) addHolder(get(cells, column))
+  }
+  /** "Zelle payment to/from <you>": money moving between your own accounts. */
+  const isZelleToSelf = (description: string) => {
+    const zelle = description.match(/\bzelle (?:payment|transfer) (?:to|from) (.+?)(?:\s+conf#|\s+on\s|$)/i)
+    if (!zelle) return false
+    const words = nameWords(zelle[1])
+    return holderNameSets.some(holder =>
+      // Your full name appears ("VINAYAK AGGARWAL BACwjtr22qh3"), or every name word is yours ("VINAYAK").
+      (holder.size >= 2 && [...holder].every(word => words.includes(word))) || (words.length > 0 && words.every(word => holder.has(word))))
   }
 
-  const get = (row: string[], name: string) => (row[headers.indexOf(name)] ?? '').trim()
   const transactions: ParsedTransaction[] = []
   const skipped: SkippedRow[] = []
 
-  dataRows.forEach((row, rowIndex) => {
-    const line = rowIndex + (headerless ? 1 : 2)
-    const dateColumn = format === 'Chase credit card' ? 'Transaction Date' : format === 'Chase checking' ? 'Posting Date' : 'Date'
+  dataRows.forEach(({ cells: row, line }) => {
     const rawDate = get(row, dateColumn)
     const date = parseDate(rawDate)
-    const description = get(row, 'Description') || get(row, 'Details') || get(row, 'Appears On Your Statement As')
-    const rawAmount = get(row, 'Amount')
-    const amount = parseAmount(rawAmount)
-    const reason = !rawDate
-      ? 'No date'
-      : !date
-        ? `Unrecognized date "${rawDate}"`
-        : !description
-          ? 'No description'
-          : !rawAmount
-            ? 'No amount'
-            : Number.isNaN(amount)
-              ? `Unrecognized amount "${rawAmount}"`
-              : amount === 0
-                ? 'Zero amount'
-                : ''
+    const description = descriptionOf(row)
+    const { raw: rawAmount, value: amount } = amountOf(row)
+    const reason = /^(beginning|ending|opening|closing) balance\b/i.test(description)
+      ? 'Balance line, not a transaction'
+      : !rawDate
+        ? 'No date'
+        : !date
+          ? `Unrecognized date "${rawDate}"`
+          : !description
+            ? 'No description'
+            : !rawAmount
+              ? 'No amount'
+              : Number.isNaN(amount)
+                ? `Unrecognized amount "${rawAmount}"`
+                : amount === 0
+                  ? 'Zero amount'
+                  : /pending/i.test(get(row, 'Status'))
+                    ? 'Pending, not posted yet'
+                    : ''
     if (reason || !date) {
       skipped.push({ line, values: row.map(value => value.trim()), reason: reason || 'Invalid row' })
       return
@@ -155,29 +288,34 @@ export function parseStatementCSV(source: string, fileName: string) {
 
     const category = get(row, 'Category')
     const type = get(row, 'Type').toUpperCase()
-    const searchable = `${description} ${get(row, 'Extended Details')} ${get(row, 'Details')} ${get(row, 'Memo')}`.toLowerCase()
-    const paymentText = /\b(autopay|payment thank you|thank you for your payment|cardmember|credit card payment|card payment|online payment|mobile payment|epayment|ach pmt)\b/.test(searchable)
-    const transferText = /\b(transfer|loan pmt|loan payment)\b/.test(searchable)
-    const feeText = /\b(fee|interest charge)\b/.test(searchable)
+    const searchable = `${description} ${get(row, 'Extended Details')} ${get(row, 'Memo')}`.toLowerCase()
     const direction: ParsedTransaction['direction'] = Math.sign(amount) === outflowSign ? 'debit' : 'credit'
     let kind: TransactionKind
+    let rowCategory = category
 
-    if (format === 'Chase credit card') {
-      kind = type === 'PAYMENT' ? 'transfer' : type === 'RETURN' ? 'refund' : type === 'FEE' || feeText ? 'fee' : direction === 'credit' ? 'refund' : 'expense'
-    } else if (format === 'American Express' || format === 'Generic card CSV') {
-      if (paymentText) kind = 'transfer'
+    if (isZelleToSelf(description)) {
+      kind = 'transfer'
+    } else if (style === 'card') {
+      // A card's own statement: payments to it are transfers; credits are money back.
+      if (type === 'PAYMENT' || CARD_PAYMENT_RECEIVED.test(searchable) || /^payment\b/.test(searchable) || /\bbalance transfer\b/.test(searchable)) kind = 'transfer'
+      else if (type === 'RETURN' || type === 'REFUND') kind = 'refund'
+      else if (type === 'FEE' || (direction === 'debit' && (FEE.test(searchable) || category.toLowerCase().includes('fees & adjustments')))) kind = 'fee'
       else if (direction === 'credit') kind = 'refund'
-      else if (category.toLowerCase().includes('fees & adjustments') || feeText) kind = 'fee'
       else kind = 'expense'
     } else {
-      const transferType = ['CHASE_TO_PARTNERFI', 'PARTNERFI_TO_CHASE', 'LOAN_PMT', 'ACCT_XFER'].includes(type)
-      if (transferType || transferText || paymentText) kind = 'transfer'
-      else if (type === 'FEE_TRANSACTION' || (feeText && direction === 'debit')) kind = 'fee'
+      // A bank account: card payments, moves between your accounts and investing are transfers.
+      if (type === 'LOAN_PMT' || type === 'ACCT_XFER' || CARD_PAYMENT_SENT.test(searchable) || CARD_PAYMENT_RECEIVED.test(searchable) || OWN_TRANSFER.test(searchable) || INVESTING.test(searchable) || TAX_PAYMENT.test(searchable)) kind = 'transfer'
+      else if (direction === 'credit' && PET_INSURANCE.test(searchable)) {
+        kind = 'refund'
+        rowCategory = 'Pet'
+      }
+      else if (type === 'FEE_TRANSACTION' || (direction === 'debit' && FEE.test(searchable))) kind = 'fee'
+      else if (direction === 'credit' && /\brefund\b/.test(searchable)) kind = 'refund'
       else if (direction === 'credit') kind = 'income'
       else kind = 'expense'
     }
 
-    transactions.push({ date: isoDay(date), description, amount: Math.abs(amount), direction, kind, category })
+    transactions.push({ date: isoDay(date), description, amount: Math.abs(amount), direction, kind, category: rowCategory })
   })
 
   if (!transactions.length) throw new Error('No valid transactions were found in the CSV.')
@@ -213,4 +351,20 @@ export function parseStatementCSV(source: string, fileName: string) {
 
 export function analyzeCreditCardCSV(source: string, fileName: string): StatementPreview {
   return parseStatementCSV(source, fileName).preview
+}
+
+/**
+ * Banks label categories differently. American Express uses "Main-Sub" ("Restaurant-Restaurant",
+ * "Merchandise & Supplies-Groceries"). Returns a readable label and the names to try matching
+ * against your categories, most specific first.
+ */
+export function bankCategoryNames(raw: string): { label: string; candidates: string[] } {
+  const full = raw.trim()
+  if (!full) return { label: '', candidates: [] }
+  const dash = full.indexOf('-')
+  if (dash <= 0 || dash === full.length - 1) return { label: full, candidates: [full] }
+  const main = full.slice(0, dash).trim()
+  const sub = full.slice(dash + 1).trim()
+  if (main.toLowerCase() === sub.toLowerCase()) return { label: main, candidates: [full, main] }
+  return { label: `${main} › ${sub}`, candidates: [full, sub, main] }
 }

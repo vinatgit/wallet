@@ -811,3 +811,118 @@ td.amount.wallet-credit strong {
 .liability-form label .wallet-dropdown-trigger.filter {
   width: 100%;
 }
+
+/* Overview breakdown: scrollable, each row opens its transactions */
+.category-panel .category-list {
+  max-height: 340px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  gap: 4px;
+}
+
+.wallet-category-link {
+  grid-template-columns: minmax(0, 1fr) 30px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  padding: 6px 8px;
+  margin: 0;
+  border-radius: 8px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wallet-category-link .category-meta {
+  min-width: 0;
+}
+
+.wallet-category-link .category-meta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wallet-category-link:hover,
+.wallet-category-link:focus-visible {
+  background: #f6f5f1;
+  outline: none;
+}
+
+.wallet-category-link:hover .category-meta span {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.wallet-import-table em.wallet-learned {
+  margin-left: 6px;
+  font-style: normal;
+  font-size: 10px;
+  color: #3f7a6c;
+  background: #eaf2ef;
+  border-radius: 8px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+
+.wallet-point-label {
+  fill: #405158;
+  font-size: 10px;
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: #fff;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+
+.wallet-import-table .wallet-bank-category {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  color: #8b9699;
+}
+
+/* Manage categories: delete */
+.wallet-category-delete {
+  display: inline-flex;
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: #9aa5a8;
+  padding: 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.wallet-category-delete:hover {
+  color: #a1502f;
+  background: #fbefe9;
+}
+
+.wallet-category-confirm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 2px 20px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fbefe9;
+  color: #6b4a3a;
+  font-size: 12px;
+}
+
+.wallet-category-confirm span {
+  flex: 1;
+}
+
+/* Manage categories: never scroll sideways */
+.editable-categories {
+  overflow-x: hidden;
+}
+
+.editable-categories label input {
+  min-width: 0;
+}

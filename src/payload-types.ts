@@ -312,6 +312,10 @@ export interface Transaction {
   kind: 'expense' | 'income' | 'transfer' | 'refund' | 'fee';
   category?: (number | null) | ExpenseCategory;
   /**
+   * The category from the bank's export, as imported. Used to learn how bank labels map to your categories.
+   */
+  bankCategory?: string | null;
+  /**
    * The other account in a transfer (for example, the card a bank payment went to), if known.
    */
   transferAccount?: (number | null) | FinancialAccount;
@@ -703,6 +707,7 @@ export interface TransactionsSelect<T extends boolean = true> {
   direction?: T;
   kind?: T;
   category?: T;
+  bankCategory?: T;
   transferAccount?: T;
   transferPairKey?: T;
   externalId?: T;

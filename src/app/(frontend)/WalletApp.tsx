@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import type { AccountData, LiabilityData, StatementData, TransactionData, WalletData } from '@/lib/wallet-data'
 import {
   createCategory,
+  deleteCategory,
   renameCategory,
   saveLiability,
   saveRecord,
@@ -59,9 +60,16 @@ const monthOf = (day: string) => Number(day.slice(5, 7)) - 1
 const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
 const emptyMonths = () => new Array<number>(12).fill(0)
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
+/** Percent changes against a near-zero base, or above this cap, are noise and aren't shown. */
+const MIN_PERCENT_BASE = 1
+const MAX_PERCENT_CHANGE = 1000
 function percentChange(current: number, previous: number) {
-  return previous > 0 ? ((current - previous) / previous) * 100 : null
+  if (previous < MIN_PERCENT_BASE) return null
+  const change = ((current - previous) / previous) * 100
+  return Math.abs(change) > MAX_PERCENT_CHANGE ? null : change
 }
+/** A category needs at least this much spending last year to be compared year over year. */
+const MIN_CATEGORY_BASE = 100
 function todayIso() {
   const now = new Date()
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
@@ -78,7 +86,7 @@ function valueAt(points: Array<{ date: string; value: number }>, end: string) {
 function LineChart({ current, previous }: { current: number[]; previous: number[] | null }) {
   const max = Math.max(1, ...current, ...(previous ?? []))
   const x = (index: number) => 28 + index * 53
-  const y = (value: number) => 188 - (Math.max(0, value) / max) * 150
+  const y = (value: number) => 188 - (Math.max(0, value) / max) * 140
   const points = (values: number[]) => values.map((value, index) => `${x(index)},${y(value)}`).join(' ')
   const area = `M ${x(0)} 188 ${current.map((value, index) => `L ${x(index)} ${y(value)}`).join(' ')} L ${x(11)} 188 Z`
   return (
@@ -90,6 +98,7 @@ function LineChart({ current, previous }: { current: number[]; previous: number[
         {previous && <polyline points={points(previous)} className="previous-line"/>}
         <polyline points={points(current)} className="current-line"/>
         {current.map((value, index) => <circle key={index} cx={x(index)} cy={y(value)} r="3.5" className="chart-dot"><title>{`${monthNames[index]}: ${usd.format(value)}`}</title></circle>)}
+        {current.map((value, index) => value !== 0 && <text key={`label-${index}`} x={x(index)} y={y(value) - 10} textAnchor="middle" className="wallet-point-label">{usdCompact.format(value)}</text>)}
       </svg>
       <div className="month-axis">{monthNames.map(month => <span key={month}>{month}</span>)}</div>
     </div>
@@ -185,6 +194,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false)
   const [newCategory, setNewCategory] = useState('')
   const [draftNames, setDraftNames] = useState<Record<number, string>>({})
+  const [deletingCategory, setDeletingCategory] = useState<number | null>(null)
 
   // Liabilities and other records
   const [addDataOpen, setAddDataOpen] = useState(false)
@@ -267,7 +277,9 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     const previous = categoryTotalsFor(filteredSpending.filter(t => yearOf(t.date) === year - 1))
     let best: { name: string; change: number } | null = null
     for (const [id, value] of current) {
-      const change = percentChange(value, previous.get(id) ?? 0)
+      const before = previous.get(id) ?? 0
+      if (before < MIN_CATEGORY_BASE) continue
+      const change = percentChange(value, before)
       if (change !== null && change > 0 && (!best || change > best.change)) best = { name: categoryOf(id === -1 ? null : id).name, change }
     }
     return best
@@ -301,6 +313,15 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     link.download = `wallet-transactions-${periodLabel.replace(/\s+/g, '-').toLowerCase()}.csv`
     link.click()
     URL.revokeObjectURL(url)
+  }
+
+  /** From the Overview breakdown: open Transactions filtered to one category, same period and accounts. */
+  function showCategoryTransactions(filter: string) {
+    setCategoryFilter([filter])
+    setSearch('')
+    setTransactionPage(1)
+    setActiveView('transactions')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   function changeCategory(t: TransactionData, choice: string) {
@@ -609,7 +630,9 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             </div>
             <div className="summary-note"><Icon name="trend"/><span>{biggestRise
               ? <>Spending rose most in <strong>{biggestRise.name}</strong>, up {Math.round(biggestRise.change)}% year over year.</>
-              : <>Import a prior year of statements to see year-over-year changes.</>}</span></div>
+              : yearTotal(year - 1) > 0
+                ? <>No category grew noticeably compared with {year - 1}.</>
+                : <>Import a prior year of statements to see year-over-year changes.</>}</span></div>
           </article>
 
           <article className="panel monthly-panel">
@@ -624,11 +647,17 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             <div className="panel-heading"><div><p className="section-label">BREAKDOWN · {periodLabel.toUpperCase()}</p><h3>By category</h3></div><button className="text-button" onClick={() => setCategoryManagerOpen(true)}>Manage</button></div>
             <div className="category-list">
               {periodCategoryTotals.length === 0 && <p className="wallet-muted">No spending in this period.</p>}
-              {periodCategoryTotals.map(c => <div className="category-row" key={c.id}>
+              {periodCategoryTotals.map(c => <button
+                type="button"
+                className="category-row wallet-category-link"
+                key={c.id}
+                title={`See ${c.name} transactions`}
+                onClick={() => showCategoryTransactions(c.id === -1 ? 'none' : String(c.id))}
+              >
                 <div className="category-meta"><span>{c.name}</span><strong>{usd.format(c.value)}</strong></div>
-                <div className="category-track"><span style={{ width: `${(c.value / periodCategoryTotals[0].value) * 100}%`, backgroundColor: c.color }}></span></div>
+                <div className="category-track"><span style={{ width: `${periodTotal > 0 ? Math.min(100, (c.value / periodTotal) * 100) : 0}%`, backgroundColor: c.color }}></span></div>
                 <small>{periodTotal > 0 ? Math.round((c.value / periodTotal) * 100) : 0}%</small>
-              </div>)}
+              </button>)}
             </div>
           </article>
         </section>
@@ -854,7 +883,9 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
       {importOpen && <ImportDialog
         accounts={data.accounts}
+        categories={data.categories}
         transactions={data.transactions}
+        holderName={userName}
         onClose={() => setImportOpen(false)}
         onFinished={message => setNotice({ type: 'ok', text: message })}
       />}
@@ -866,17 +897,28 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <h2>Manage categories</h2>
           <p>Rename a category (changes save when you leave the field) or add one for categorizing transactions.</p>
           <div className="editable-categories">
-            {data.categories.length === 0 && <p className="wallet-muted">No categories yet. Imports from Chase and Amex create them automatically.</p>}
-            {data.categories.map(category => <label key={category.id}>
-              <span style={{ backgroundColor: category.color }}></span>
-              <input
-                value={draftNames[category.id] ?? category.name}
-                aria-label={`Rename ${category.name}`}
-                onChange={event => setDraftNames(names => ({ ...names, [category.id]: event.target.value }))}
-                onBlur={() => saveCategoryName(category.id, category.name)}
-                onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
-              />
-            </label>)}
+            {data.categories.length === 0 && <p className="wallet-muted">No categories yet. Add the ones you want here; imports only use categories that exist.</p>}
+            {data.categories.map(category => {
+              const used = data.transactions.filter(t => t.categoryId === category.id).length
+              return <div key={category.id}>
+                <label>
+                  <span style={{ backgroundColor: category.color }}></span>
+                  <input
+                    value={draftNames[category.id] ?? category.name}
+                    aria-label={`Rename ${category.name}`}
+                    onChange={event => setDraftNames(names => ({ ...names, [category.id]: event.target.value }))}
+                    onBlur={() => saveCategoryName(category.id, category.name)}
+                    onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
+                  />
+                  <button type="button" className="wallet-category-delete" aria-label={`Delete ${category.name}`} title="Delete category" disabled={pending} onClick={() => setDeletingCategory(deletingCategory === category.id ? null : category.id)}><Icon name="x" size={14}/></button>
+                </label>
+                {deletingCategory === category.id && <div className="wallet-category-confirm">
+                  <span>Delete <strong>{category.name}</strong>?{used ? ` ${used} transaction${used === 1 ? '' : 's'} will become Uncategorized.` : ' No transactions use it.'}</span>
+                  <button type="button" className="text-button" onClick={() => setDeletingCategory(null)}>Cancel</button>
+                  <button type="button" className="text-button wallet-danger-text" disabled={pending} onClick={() => act(() => deleteCategory(category.id), () => setDeletingCategory(null))}>Delete</button>
+                </div>}
+              </div>
+            })}
           </div>
           <div className="add-category">
             <input value={newCategory} onChange={event => setNewCategory(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && newCategory.trim()) act(() => createCategory(newCategory), () => setNewCategory('')) }} placeholder="New category name"/>

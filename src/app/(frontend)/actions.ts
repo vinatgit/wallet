@@ -3,9 +3,10 @@
 import config from '@payload-config'
 import { headers } from 'next/headers'
 import { getPayload } from 'payload'
-import { applyChoice, isValidChoice } from '@/lib/categorize'
-import { parseStatementCSV } from '@/lib/statement-import'
-import { relationId } from '@/lib/wallet-data'
+import { applyChoice, isSpendingKind, isValidChoice } from '@/lib/categorize'
+import { bankCategoryNames, holderNamesFromText, parseStatementCSV } from '@/lib/statement-import'
+import { learnFromHistory, suggestFromHistory } from '@/lib/learning'
+import { isManual, relationId } from '@/lib/wallet-data'
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string }
 
@@ -48,7 +49,11 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
     if (file.size > 10 * 1024 * 1024) throw new Error('The CSV must be smaller than 10 MB.')
 
     const source = await file.text()
-    const { preview, transactions } = parseStatementCSV(source, file.name)
+    // Your name (and names on accounts already imported) lets the parser spot Zelle transfers to yourself.
+    const { user } = await payload.auth({ headers: await headers() })
+    const history = await payload.find({ collection: 'transactions', depth: 0, pagination: false, overrideAccess: true })
+    const holderNames = [typeof user?.name === 'string' ? user.name : '', ...holderNamesFromText(history.docs.map(doc => doc.description))].filter(Boolean)
+    const { preview, transactions } = parseStatementCSV(source, file.name, { holderNames })
 
     // Resolve the account: an existing one, or a new one described in the form.
     let accountId = Number(text(form, 'accountId')) || null
@@ -107,10 +112,23 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
     })
     const seen = new Set(existing.docs.map(doc => doc.externalId).filter(Boolean))
 
-    // Map the bank's category names to Wallet categories, creating any that are missing.
+    // Map the bank's category names onto your existing categories. Imports never create
+    // categories; a bank category you don't have comes in as Uncategorized.
     const categories = await payload.find({ collection: 'expense-categories', depth: 0, pagination: false, overrideAccess: true })
-    const categoryIds = new Map(categories.docs.map(doc => [doc.name.toLowerCase(), doc.id]))
-    let colorIndex = categories.docs.length
+    const categoryIds = new Map(categories.docs.map(doc => [doc.name.trim().toLowerCase(), doc.id]))
+
+    // Reuse your past categorization: same merchant → same category (or Transfer / Income).
+    const learned = learnFromHistory(history.docs.map(doc => ({
+      description: doc.description,
+      merchant: doc.merchant ?? '',
+      kind: doc.kind,
+      categoryId: relationId(doc.category),
+      date: doc.date.slice(0, 10),
+      manual: isManual(doc),
+      bankCategory: doc.bankCategory ?? '',
+    })))
+    const knownCategoryIds = new Set(categories.docs.map(doc => doc.id))
+    let learnedCount = 0
 
     const occurrences = new Map<string, number>()
     let imported = 0
@@ -127,19 +145,18 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
           continue
         }
 
+        let kind = row.kind
         let categoryId: number | null = null
-        if (row.category && (row.kind === 'expense' || row.kind === 'refund' || row.kind === 'fee')) {
-          const key = row.category.toLowerCase()
-          categoryId = categoryIds.get(key) ?? null
-          if (categoryId === null) {
-            const created = await payload.create({
-        overrideAccess: true,
-              collection: 'expense-categories',
-              data: { name: row.category, color: CATEGORY_COLORS[colorIndex % CATEGORY_COLORS.length], active: true },
-            })
-            colorIndex += 1
-            categoryId = created.id
-            categoryIds.set(key, categoryId)
+        const suggestion = suggestFromHistory(row, learned)
+        const suggested = suggestion ? applyChoice(row, suggestion.choice) : null
+        if (suggested && (suggested.categoryId === null || knownCategoryIds.has(suggested.categoryId))) {
+          kind = suggested.kind
+          categoryId = suggested.categoryId
+          learnedCount += 1
+        } else if (row.category && isSpendingKind(row.kind)) {
+          for (const name of bankCategoryNames(row.category).candidates) {
+            categoryId = categoryIds.get(name.toLowerCase()) ?? null
+            if (categoryId !== null) break
           }
         }
 
@@ -153,8 +170,9 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
             description: row.description,
             amount: row.amount,
             direction: row.direction,
-            kind: row.kind,
+            kind,
             category: categoryId,
+            bankCategory: row.category || undefined,
             externalId,
           },
         })
@@ -174,6 +192,7 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
     })
 
     const parts = [`Imported ${imported} transaction${imported === 1 ? '' : 's'}`]
+    if (learnedCount) parts.push(`${learnedCount} categorized from your past choices`)
     if (duplicates) parts.push(`skipped ${duplicates} already imported`)
     return { ok: true, message: `${parts.join(', ')}.` }
   })
@@ -297,6 +316,27 @@ export async function createCategory(name: string): Promise<ActionResult> {
       data: { name: trimmed, color: CATEGORY_COLORS[existing.docs.length % CATEGORY_COLORS.length], active: true },
     })
     return { ok: true }
+  })
+}
+
+/** Deletes a category. Its transactions are kept and become Uncategorized. */
+export async function deleteCategory(categoryId: number): Promise<ActionResult> {
+  return run(async () => {
+    const payload = await signedIn()
+    const category = await payload.findByID({ collection: 'expense-categories', id: categoryId, depth: 0, overrideAccess: true })
+    const rows = await payload.find({
+      collection: 'transactions',
+      where: { category: { equals: categoryId } },
+      depth: 0,
+      pagination: false,
+      overrideAccess: true,
+    })
+    for (const row of rows.docs) {
+      await payload.update({ overrideAccess: true, collection: 'transactions', id: row.id, data: { category: null } })
+    }
+    await payload.delete({ collection: 'expense-categories', id: categoryId, overrideAccess: true })
+    const count = rows.docs.length
+    return { ok: true, message: `Deleted ${category.name}${count ? `; ${count} transaction${count === 1 ? ' is' : 's are'} now uncategorized` : ''}.` }
   })
 }
 
