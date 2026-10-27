@@ -1,3 +1,24 @@
+export type TransactionKind = 'expense' | 'transfer' | 'income' | 'refund' | 'fee'
+
+export type ParsedTransaction = {
+  /** YYYY-MM-DD */
+  date: string
+  description: string
+  /** Always positive; see `direction` for money in/out. */
+  amount: number
+  direction: 'debit' | 'credit'
+  kind: TransactionKind
+  /** Category name from the bank's export, if it has one. */
+  category: string
+}
+
+export type SkippedRow = {
+  /** 1-based line number in the CSV file. */
+  line: number
+  values: string[]
+  reason: string
+}
+
 export type StatementPreview = {
   fileName: string
   format: string
@@ -13,6 +34,10 @@ export type StatementPreview = {
   totalExpenses: number
   dateStart: string
   dateEnd: string
+  /** YYYY-MM-DD */
+  periodStart: string
+  /** YYYY-MM-DD */
+  periodEnd: string
   categories: Array<{ name: string; count: number }>
 }
 
@@ -59,8 +84,14 @@ function parseAmount(value: string) {
   return normalized ? Number(normalized) : Number.NaN
 }
 
-export function analyzeCreditCardCSV(source: string, fileName: string): StatementPreview {
-  const rows = parseRows(source.replace(/^\uFEFF/, ''))
+const isoDay = (date: Date) => date.toISOString().slice(0, 10)
+
+/**
+ * Parses a bank or card CSV export into normalized transactions.
+ * Runs in both the browser (for the preview) and the server (for the actual import).
+ */
+export function parseStatementCSV(source: string, fileName: string) {
+  const rows = parseRows(source.replace(/^﻿/, ''))
   if (!rows.length) throw new Error('The CSV does not contain any transaction rows.')
 
   const firstRow = rows[0].map(value => value.trim())
@@ -71,14 +102,19 @@ export function analyzeCreditCardCSV(source: string, fileName: string): Statemen
 
   let format = ''
   let accountType: StatementPreview['accountType'] = 'Credit card'
+  // Which sign means "money out" in this export.
+  let outflowSign: 1 | -1 = 1
   if (headerless) {
     format = 'Three-column bank export'
     accountType = 'Bank account'
+    outflowSign = -1
   } else if (has('Details', 'Posting Date', 'Description', 'Amount', 'Type', 'Balance')) {
     format = 'Chase checking'
     accountType = 'Bank account'
+    outflowSign = -1
   } else if (has('Transaction Date', 'Post Date', 'Description', 'Category', 'Type', 'Amount')) {
     format = 'Chase credit card'
+    outflowSign = -1
   } else if (has('Date', 'Description', 'Amount', 'Extended Details', 'Category')) {
     format = 'American Express'
   } else if (has('Date', 'Description', 'Amount')) {
@@ -88,79 +124,93 @@ export function analyzeCreditCardCSV(source: string, fileName: string): Statemen
   }
 
   const get = (row: string[], name: string) => (row[headers.indexOf(name)] ?? '').trim()
-  const categoryCounts = new Map<string, number>()
-  const dates: Date[] = []
-  let validRows = 0
-  let expenses = 0
-  let transfers = 0
-  let income = 0
-  let refunds = 0
-  let fees = 0
-  let totalExpenses = 0
+  const transactions: ParsedTransaction[] = []
+  const skipped: SkippedRow[] = []
 
-  for (const row of dataRows) {
+  dataRows.forEach((row, rowIndex) => {
+    const line = rowIndex + (headerless ? 1 : 2)
     const dateColumn = format === 'Chase credit card' ? 'Transaction Date' : format === 'Chase checking' ? 'Posting Date' : 'Date'
-    const date = parseDate(get(row, dateColumn))
+    const rawDate = get(row, dateColumn)
+    const date = parseDate(rawDate)
     const description = get(row, 'Description') || get(row, 'Details') || get(row, 'Appears On Your Statement As')
-    const amount = parseAmount(get(row, 'Amount'))
-    if (!date || !description || Number.isNaN(amount)) continue
+    const rawAmount = get(row, 'Amount')
+    const amount = parseAmount(rawAmount)
+    const reason = !rawDate
+      ? 'No date'
+      : !date
+        ? `Unrecognized date "${rawDate}"`
+        : !description
+          ? 'No description'
+          : !rawAmount
+            ? 'No amount'
+            : Number.isNaN(amount)
+              ? `Unrecognized amount "${rawAmount}"`
+              : amount === 0
+                ? 'Zero amount'
+                : ''
+    if (reason || !date) {
+      skipped.push({ line, values: row.map(value => value.trim()), reason: reason || 'Invalid row' })
+      return
+    }
 
-    validRows += 1
-    dates.push(date)
     const category = get(row, 'Category')
-    if (category) categoryCounts.set(category, (categoryCounts.get(category) ?? 0) + 1)
     const type = get(row, 'Type').toUpperCase()
     const searchable = `${description} ${get(row, 'Extended Details')} ${get(row, 'Details')} ${get(row, 'Memo')}`.toLowerCase()
-    const paymentText = /\b(payment|autopay|thank you|cardmember|credit card)\b/.test(searchable)
+    const paymentText = /\b(autopay|payment thank you|thank you for your payment|cardmember|credit card payment|card payment|online payment|mobile payment|epayment|ach pmt)\b/.test(searchable)
     const transferText = /\b(transfer|loan pmt|loan payment)\b/.test(searchable)
     const feeText = /\b(fee|interest charge)\b/.test(searchable)
-    let kind: 'expense' | 'transfer' | 'income' | 'refund' | 'fee'
+    const direction: ParsedTransaction['direction'] = Math.sign(amount) === outflowSign ? 'debit' : 'credit'
+    let kind: TransactionKind
 
     if (format === 'Chase credit card') {
-      kind = type === 'PAYMENT' ? 'transfer' : type === 'RETURN' ? 'refund' : 'expense'
+      kind = type === 'PAYMENT' ? 'transfer' : type === 'RETURN' ? 'refund' : type === 'FEE' || feeText ? 'fee' : direction === 'credit' ? 'refund' : 'expense'
     } else if (format === 'American Express' || format === 'Generic card CSV') {
       if (paymentText) kind = 'transfer'
-      else if (amount < 0) kind = 'refund'
+      else if (direction === 'credit') kind = 'refund'
       else if (category.toLowerCase().includes('fees & adjustments') || feeText) kind = 'fee'
       else kind = 'expense'
     } else {
-      const transferType = ['CHASE_TO_PARTNERFI', 'PARTNERFI_TO_CHASE', 'LOAN_PMT'].includes(type)
+      const transferType = ['CHASE_TO_PARTNERFI', 'PARTNERFI_TO_CHASE', 'LOAN_PMT', 'ACCT_XFER'].includes(type)
       if (transferType || transferText || paymentText) kind = 'transfer'
-      else if (type === 'FEE_TRANSACTION' || feeText) kind = 'fee'
-      else if (amount > 0) kind = 'income'
+      else if (type === 'FEE_TRANSACTION' || (feeText && direction === 'debit')) kind = 'fee'
+      else if (direction === 'credit') kind = 'income'
       else kind = 'expense'
     }
 
-    if (kind === 'transfer') transfers += 1
-    else if (kind === 'refund') refunds += 1
-    else if (kind === 'income') income += 1
-    else if (kind === 'fee') {
-      fees += 1
-      totalExpenses += Math.abs(amount)
-    } else {
-      expenses += 1
-      totalExpenses += Math.abs(amount)
-    }
-  }
+    transactions.push({ date: isoDay(date), description, amount: Math.abs(amount), direction, kind, category })
+  })
 
-  if (!validRows) throw new Error('No valid transactions were found in the CSV.')
-  dates.sort((a, b) => a.getTime() - b.getTime())
-  const formatDate = (date: Date) => date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-  return {
+  if (!transactions.length) throw new Error('No valid transactions were found in the CSV.')
+
+  const sortedDates = transactions.map(t => t.date).sort()
+  const formatDate = (day: string) =>
+    new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+  const categoryCounts = new Map<string, number>()
+  for (const t of transactions) if (t.category) categoryCounts.set(t.category, (categoryCounts.get(t.category) ?? 0) + 1)
+  const count = (kind: TransactionKind) => transactions.filter(t => t.kind === kind).length
+
+  const preview: StatementPreview = {
     fileName,
     format,
     accountType,
     totalRows: dataRows.length,
-    validRows,
-    skippedRows: dataRows.length - validRows,
-    expenses,
-    transfers,
-    income,
-    refunds,
-    fees,
-    totalExpenses,
-    dateStart: formatDate(dates[0]),
-    dateEnd: formatDate(dates[dates.length - 1]),
+    validRows: transactions.length,
+    skippedRows: dataRows.length - transactions.length,
+    expenses: count('expense'),
+    transfers: count('transfer'),
+    income: count('income'),
+    refunds: count('refund'),
+    fees: count('fee'),
+    totalExpenses: transactions.filter(t => t.kind === 'expense' || t.kind === 'fee').reduce((sum, t) => sum + t.amount, 0),
+    dateStart: formatDate(sortedDates[0]),
+    dateEnd: formatDate(sortedDates[sortedDates.length - 1]),
+    periodStart: sortedDates[0],
+    periodEnd: sortedDates[sortedDates.length - 1],
     categories: [...categoryCounts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 4),
   }
+  return { preview, transactions, skipped, headers }
+}
+
+export function analyzeCreditCardCSV(source: string, fileName: string): StatementPreview {
+  return parseStatementCSV(source, fileName).preview
 }
