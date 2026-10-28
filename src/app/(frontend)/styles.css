@@ -926,3 +926,111 @@ td.amount.wallet-credit strong {
 .editable-categories label input {
   min-width: 0;
 }
+
+/* Overview highlight boxes */
+.metric-card h2.wallet-negative {
+  color: #a1502f;
+}
+
+.metric-card h2.wallet-metric-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * Overview layout: the two charts stacked on the left at the same width, the category
+ * breakdown on the right spanning both. The breakdown's list fills the panel and scrolls,
+ * so its length never stretches the charts.
+ */
+.dashboard-grid .annual-panel,
+.dashboard-grid .monthly-panel {
+  grid-column: 1;
+}
+
+.dashboard-grid .category-panel {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dashboard-grid .category-panel .category-list {
+  flex: 1 1 auto;
+  height: 0;
+  max-height: none;
+  /* Rows stay at their natural height at the top, however few categories are shown. */
+  align-content: start;
+  grid-auto-rows: max-content;
+}
+
+@media (max-width: 1050px) {
+  .dashboard-grid .category-panel {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .dashboard-grid .category-panel .category-list {
+    height: auto;
+    max-height: 340px;
+  }
+}
+
+/* Bar chart with a zero line: positive bars rise above it, negative (net credit) bars hang below. */
+.annual-chart {
+  position: relative;
+  margin-bottom: 26px;
+}
+
+.annual-chart .bar-column {
+  position: relative;
+  gap: 0;
+}
+
+.annual-chart .bar-year {
+  position: absolute;
+  bottom: -22px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  transform: none;
+}
+
+.annual-chart.has-negative {
+  border-bottom-color: transparent;
+}
+
+.wallet-bar-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.wallet-bar-zone.up {
+  justify-content: flex-end;
+}
+
+.wallet-bar-zone.down {
+  justify-content: flex-start;
+}
+
+.bar.negative {
+  border-radius: 1px 1px 6px 6px;
+  background: #a9c9bd;
+}
+
+.wallet-zero-axis {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1.5px solid #b7c0c1;
+  pointer-events: none;
+}
+
+/* Biggest change: increases use the default accent, decreases read as good news. */
+.delta.wallet-delta-down {
+  color: #3f7a6c;
+}

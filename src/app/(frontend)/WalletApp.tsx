@@ -17,7 +17,7 @@ import {
 import Dropdown, { type DropdownOption } from './Dropdown'
 import ImportDialog from './ImportDialog'
 import SimilarTransactionsDialog from './SimilarTransactionsDialog'
-import { findSimilar, type SimilarMatch } from '@/lib/similar'
+import { findSimilar, merchantKey, merchantLabel, type SimilarMatch } from '@/lib/similar'
 import { NON_SPENDING_CATEGORIES, applyChoice, choiceOf, isSpendingKind } from '@/lib/categorize'
 import { Icon, KIND_LABELS, formatDay, usdExact } from './ui'
 
@@ -68,8 +68,6 @@ function percentChange(current: number, previous: number) {
   const change = ((current - previous) / previous) * 100
   return Math.abs(change) > MAX_PERCENT_CHANGE ? null : change
 }
-/** A category needs at least this much spending last year to be compared year over year. */
-const MIN_CATEGORY_BASE = 100
 function todayIso() {
   const now = new Date()
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
@@ -84,21 +82,26 @@ function valueAt(points: Array<{ date: string; value: number }>, end: string) {
 // ---------- Charts ----------
 
 function LineChart({ current, previous }: { current: number[]; previous: number[] | null }) {
-  const max = Math.max(1, ...current, ...(previous ?? []))
+  const all = [...current, ...(previous ?? [])]
+  const max = Math.max(1, ...all)
+  const min = Math.min(0, ...all)
   const x = (index: number) => 28 + index * 53
-  const y = (value: number) => 188 - (Math.max(0, value) / max) * 140
+  // Months where credits exceed spending are negative and drop below the zero line.
+  const y = (value: number) => 188 - ((value - min) / (max - min)) * 140
+  const zeroY = y(0)
   const points = (values: number[]) => values.map((value, index) => `${x(index)},${y(value)}`).join(' ')
-  const area = `M ${x(0)} 188 ${current.map((value, index) => `L ${x(index)} ${y(value)}`).join(' ')} L ${x(11)} 188 Z`
+  const area = `M ${x(0)} ${zeroY} ${current.map((value, index) => `L ${x(index)} ${y(value)}`).join(' ')} L ${x(11)} ${zeroY} Z`
   return (
     <div className="line-chart">
       <svg viewBox="0 0 640 220" role="img" aria-label="Monthly spending trend">
         {[38, 88, 138, 188].map(lineY => <line key={lineY} x1="28" y1={lineY} x2="620" y2={lineY} className="grid-line"/>)}
         <defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#496d73" stopOpacity=".22"/><stop offset="100%" stopColor="#496d73" stopOpacity="0"/></linearGradient></defs>
+        {min < 0 && <line x1="28" y1={zeroY} x2="620" y2={zeroY} className="zero-line"/>}
         <path d={area} fill="url(#area)"/>
         {previous && <polyline points={points(previous)} className="previous-line"/>}
         <polyline points={points(current)} className="current-line"/>
         {current.map((value, index) => <circle key={index} cx={x(index)} cy={y(value)} r="3.5" className="chart-dot"><title>{`${monthNames[index]}: ${usd.format(value)}`}</title></circle>)}
-        {current.map((value, index) => value !== 0 && <text key={`label-${index}`} x={x(index)} y={y(value) - 10} textAnchor="middle" className="wallet-point-label">{usdCompact.format(value)}</text>)}
+        {current.map((value, index) => value !== 0 && <text key={`label-${index}`} x={x(index)} y={value < 0 ? y(value) + 17 : y(value) - 10} textAnchor="middle" className="wallet-point-label">{usdCompact.format(value)}</text>)}
       </svg>
       <div className="month-axis">{monthNames.map(month => <span key={month}>{month}</span>)}</div>
     </div>
@@ -258,32 +261,54 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     .map(([id, value]) => ({ ...categoryOf(id === -1 ? null : id), value }))
     .filter(item => item.value > 0)
     .sort((a, b) => b.value - a.value)
-  const topCategory = periodCategoryTotals[0]
-  const largestPurchase = periodSpending
-    .filter(t => t.kind === 'expense' && t.direction === 'debit')
-    .reduce<TransactionData | null>((largest, t) => (!largest || t.amount > largest.amount ? t : largest), null)
-
-  const yearSpending = filteredSpending.filter(t => yearOf(t.date) === year)
-  const activeMonths = monthly.map((value, index) => ({ value, index })).filter(item => item.value !== 0)
-  const highestMonth = activeMonths.reduce<{ value: number; index: number } | null>((best, item) => (!best || item.value > best.value ? item : best), null)
-  const lowestMonth = activeMonths.reduce<{ value: number; index: number } | null>((best, item) => (!best || item.value < best.value ? item : best), null)
-  const isCurrentYear = year === new Date().getFullYear()
-  const daysElapsed = isCurrentYear
-    ? Math.ceil((Date.now() - Date.UTC(year, 0, 1)) / 86_400_000)
-    : (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / 86_400_000
-  const yearDailyAverage = yearTotal(year) / Math.max(1, daysElapsed)
-  const biggestRise = (() => {
-    const current = categoryTotalsFor(yearSpending)
-    const previous = categoryTotalsFor(filteredSpending.filter(t => yearOf(t.date) === year - 1))
-    let best: { name: string; change: number } | null = null
-    for (const [id, value] of current) {
-      const before = previous.get(id) ?? 0
-      if (before < MIN_CATEGORY_BASE) continue
-      const change = percentChange(value, before)
-      if (change !== null && change > 0 && (!best || change > best.change)) best = { name: categoryOf(id === -1 ? null : id).name, change }
+  // Biggest change: the category whose spending moved the most (in dollars) since the previous
+  // period, last year in Year view or last month in Month view. Follows all filters.
+  const priorMonth = selectedMonth === 0 ? { year: year - 1, month: 11 } : { year, month: selectedMonth - 1 }
+  // A year still in progress is compared with the same months of the previous year.
+  const lastMonthOfYear = latestTransaction && yearOf(latestTransaction.date) === year ? monthOf(latestTransaction.date) : 11
+  const inPriorPeriod = (t: TransactionData) => period === 'year'
+    ? yearOf(t.date) === year - 1 && monthOf(t.date) <= lastMonthOfYear
+    : yearOf(t.date) === priorMonth.year && monthOf(t.date) === priorMonth.month
+  const priorLabel = period === 'year'
+    ? lastMonthOfYear < 11 ? `Jan–${monthNames[lastMonthOfYear]} ${year - 1}` : String(year - 1)
+    : `${monthNames[priorMonth.month]}${priorMonth.year !== year ? ` ${priorMonth.year}` : ''}`
+  const priorSpending = filteredSpending.filter(inPriorPeriod)
+  const biggestChange = (() => {
+    if (!priorSpending.length) return null
+    const now = categoryTotalsFor(periodSpending)
+    const before = categoryTotalsFor(priorSpending)
+    let best: { name: string; change: number; now: number; before: number } | null = null
+    for (const id of new Set([...now.keys(), ...before.keys()])) {
+      const current = now.get(id) ?? 0
+      const previous = before.get(id) ?? 0
+      const change = current - previous
+      if (Math.abs(change) >= 1 && (!best || Math.abs(change) > Math.abs(best.change))) {
+        best = { name: categoryOf(id === -1 ? null : id).name, change, now: current, before: previous }
+      }
     }
     return best
   })()
+
+  // Most frequent merchant among purchases in the period (follows all filters).
+  const topMerchant = (() => {
+    const merchants = new Map<string, { label: string; visits: number; total: number }>()
+    for (const t of periodSpending) {
+      if (t.kind !== 'expense' || t.direction !== 'debit') continue
+      const text = t.merchant || t.description
+      const key = merchantKey(text)
+      if (!key) continue
+      const entry = merchants.get(key) ?? { label: merchantLabel(text), visits: 0, total: 0 }
+      entry.visits += 1
+      entry.total += t.amount
+      merchants.set(key, entry)
+    }
+    let best: { label: string; visits: number; total: number } | null = null
+    for (const entry of merchants.values()) {
+      if (!best || entry.visits > best.visits || (entry.visits === best.visits && entry.total > best.total)) best = entry
+    }
+    return best
+  })()
+
 
   // ---------- Transaction table ----------
 
@@ -297,7 +322,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const pageSize = 50
   const pageCount = Math.max(1, Math.ceil(tableRows.length / pageSize))
   const currentPage = Math.min(transactionPage, pageCount)
-  const displayedTransactions = activeView === 'overview' ? tableRows.slice(0, 20) : tableRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const displayedTransactions = activeView === 'overview' ? tableRows.slice(0, 10) : tableRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
   const periodLabel = period === 'year' ? String(year) : `${fullMonthNames[selectedMonth]} ${year}`
 
   function exportTransactions() {
@@ -586,14 +611,19 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             <div className="delta neutral">{period === 'year' ? <>{monthsWithSpending} <span>month{monthsWithSpending === 1 ? '' : 's'} with spending</span></> : <>{daysInMonth(year, selectedMonth)} <span>days</span></>}</div>
           </article>
           <article className="metric-card">
-            <div className="metric-icon"><Icon name="card"/></div>
-            <p>Top category</p><h2>{topCategory?.name ?? '—'}</h2>
-            <div className="delta neutral">{topCategory ? <>{usd.format(topCategory.value)} <span>{periodTotal > 0 ? Math.round((topCategory.value / periodTotal) * 100) : 0}% of total</span></> : 'No spending'}</div>
+            <div className="metric-icon"><Icon name="trend"/></div>
+            <p>Biggest change vs. {priorLabel}</p>
+            <h2 className="wallet-metric-name" title={biggestChange?.name}>{biggestChange?.name ?? '—'}</h2>
+            <div className={`delta ${biggestChange && biggestChange.change < 0 ? 'wallet-delta-down' : biggestChange ? '' : 'neutral'}`}>{biggestChange
+              ? <>{biggestChange.change > 0 ? '↑' : '↓'} {usd.format(Math.abs(biggestChange.change))} <span>{usd.format(biggestChange.before)} → {usd.format(biggestChange.now)}</span></>
+              : <>No {period === 'year' ? 'prior year' : 'prior month'} data</>}</div>
           </article>
           <article className="metric-card">
             <div className="metric-icon"><Icon name="receipt"/></div>
-            <p>Largest purchase</p><h2>{largestPurchase ? usd.format(largestPurchase.amount) : '—'}</h2>
-            <div className="delta neutral">{largestPurchase ? <>{largestPurchase.merchant || largestPurchase.description} <span>{formatDay(largestPurchase.date, { month: 'short', day: 'numeric' })}</span></> : 'No purchases'}</div>
+            <p>Most frequent merchant</p><h2 className="wallet-metric-name" title={topMerchant?.label}>{topMerchant?.label ?? '—'}</h2>
+            <div className="delta neutral">{topMerchant
+              ? <>{topMerchant.visits} visit{topMerchant.visits === 1 ? '' : 's'} <span>{usd.format(topMerchant.total)}</span></>
+              : 'No purchases'}</div>
           </article>
         </section>
 
@@ -605,34 +635,36 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
                 ? yearly.length > 1 ? `${yearly[yearly.length - 1].value >= yearly[0].value ? '+' : '−'}${usdCompact.format(Math.abs(yearly[yearly.length - 1].value - yearly[0].value))} since ${yearly[0].label}` : '1 year of data'
                 : `${monthNames[selectedMonth]} selected`}</span>
             </div>
-            <div className={`annual-chart ${period === 'month' ? 'monthly-bars' : ''}`}>
-              {(() => {
-                const bars = period === 'year' ? yearly : monthly.map((value, index) => ({ label: monthNames[index], value }))
-                const max = Math.max(1, ...bars.map(bar => bar.value))
-                return bars.map((item, index) => (
+            {(() => {
+              const bars = period === 'year' ? yearly : monthly.map((value, index) => ({ label: monthNames[index], value }))
+              const maxUp = Math.max(0, ...bars.map(bar => bar.value))
+              const maxDown = Math.max(0, ...bars.map(bar => -bar.value))
+              // One scale for both directions, so a -$200 bar is as long as a $200 bar.
+              const scale = (period === 'year' ? 130 : 110) / Math.max(1, maxUp + maxDown)
+              const labelSpace = 22
+              const upZone = maxUp * scale + labelSpace
+              const downZone = maxDown > 0 ? maxDown * scale + labelSpace : 0
+              return <div className={`annual-chart ${period === 'month' ? 'monthly-bars' : ''} ${maxDown > 0 ? 'has-negative' : ''}`}>
+                {maxDown > 0 && <span className="wallet-zero-axis" style={{ bottom: `${downZone}px` }}/>}
+                {bars.map((item, index) => (
                   <button className={`bar-column ${(period === 'year' ? item.label === String(year) : index === selectedMonth) ? 'selected' : ''}`} key={item.label} onClick={() => period === 'year' ? setYear(Number(item.label)) : setSelectedMonth(index)}>
-                    <span className="bar-value">{usdCompact.format(item.value)}</span>
-                    <span className="bar" style={{ height: `${Math.max(2, (Math.max(0, item.value) / max) * (period === 'year' ? 110 : 90))}px` }}></span>
+                    <span className="wallet-bar-zone up" style={{ height: `${upZone}px` }}>
+                      {item.value >= 0 && <>
+                        <span className="bar-value">{usdCompact.format(item.value)}</span>
+                        <span className="bar" style={{ height: `${Math.max(2, item.value * scale)}px` }}></span>
+                      </>}
+                    </span>
+                    {maxDown > 0 && <span className="wallet-bar-zone down" style={{ height: `${downZone}px` }}>
+                      {item.value < 0 && <>
+                        <span className="bar negative" style={{ height: `${Math.max(2, -item.value * scale)}px` }}></span>
+                        <span className="bar-value">{usdCompact.format(item.value)}</span>
+                      </>}
+                    </span>}
                     <span className="bar-year">{item.label}</span>
                   </button>
-                ))
-              })()}
-            </div>
-          </article>
-
-          <article className="panel year-summary">
-            <div className="panel-heading"><div><p className="section-label">YEAR SUMMARY</p><h3>{year} at a glance</h3></div></div>
-            <div className="summary-list">
-              <div><span>Spending transactions</span><strong>{yearSpending.length.toLocaleString('en-US')}</strong></div>
-              <div><span>Most expensive month</span><strong>{highestMonth ? fullMonthNames[highestMonth.index] : '—'}</strong></div>
-              <div><span>Lowest month</span><strong>{lowestMonth ? fullMonthNames[lowestMonth.index] : '—'}</strong></div>
-              <div><span>Daily average</span><strong>{usdExact.format(yearDailyAverage)}</strong></div>
-            </div>
-            <div className="summary-note"><Icon name="trend"/><span>{biggestRise
-              ? <>Spending rose most in <strong>{biggestRise.name}</strong>, up {Math.round(biggestRise.change)}% year over year.</>
-              : yearTotal(year - 1) > 0
-                ? <>No category grew noticeably compared with {year - 1}.</>
-                : <>Import a prior year of statements to see year-over-year changes.</>}</span></div>
+                ))}
+              </div>
+            })()}
           </article>
 
           <article className="panel monthly-panel">
