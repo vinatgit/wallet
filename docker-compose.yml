@@ -18,7 +18,7 @@ services:
     restart: unless-stopped
 
   # One-off Payload CLI commands, e.g.
-  #   docker compose run --rm tools pnpm payload migrate:create initial
+  #   docker-compose run --rm --build tools pnpm payload migrate:create <name>
   tools:
     profiles: ["tools"]
     build:
