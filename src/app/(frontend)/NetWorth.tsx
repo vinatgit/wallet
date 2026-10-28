@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AccountData, HoldingData, HoldingSide, HoldingType } from '@/lib/wallet-data'
 import { createHolding, deleteHolding, saveHoldingValue, setAccountClosed, updateHolding, type ActionResult, type HoldingRef } from './actions'
 import Dropdown from './Dropdown'
@@ -127,6 +127,7 @@ export default function NetWorth({
   pending,
   act,
   balanceRequest = 0,
+  onBalanceRequestHandled,
   sideChart = null,
 }: {
   holdings: HoldingData[]
@@ -137,6 +138,8 @@ export default function NetWorth({
   act: (action: () => Promise<ActionResult>, onSuccess?: () => void) => void
   /** Bumped by the parent to open the "Add balance" dialog. */
   balanceRequest?: number
+  /** Called once the dialog has opened, so the request isn't replayed when the tab is shown again. */
+  onBalanceRequestHandled?: () => void
   /** Shown beside the net worth chart (the income & tax chart). */
   sideChart?: ReactNode
 }) {
@@ -227,6 +230,13 @@ export default function NetWorth({
     return { year, assets, liabilities, net: assets - liabilities }
   })
   const hasAnyValue = [...effective.values()].some(values => values.size > 0)
+  // Oldest → newest, opened scrolled to the newest year; older years are a scroll to the left.
+  const tableYears = years
+  const tableTotals = totals
+  const tableWrap = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (tableWrap.current) tableWrap.current.scrollLeft = tableWrap.current.scrollWidth
+  }, [years.length])
   const latest = totals[totals.length - 1]
   const previous = totals.length > 1 ? totals[totals.length - 2] : null
 
@@ -238,7 +248,10 @@ export default function NetWorth({
 
   // Opened from the "Add data" menu.
   useEffect(() => {
-    if (balanceRequest > 0) openBalance()
+    if (balanceRequest > 0) {
+      openBalance()
+      onBalanceRequestHandled?.()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [balanceRequest])
 
@@ -323,7 +336,7 @@ export default function NetWorth({
               {<button type="button" className="nw-row-menu" aria-label={`Edit ${row.name}`} onClick={() => openEdit(row)}>•••</button>}
             </div>
           </th>
-          {years.map(year => {
+          {tableYears.map(year => {
             const isEditing = editing?.rowKey === row.key && editing.year === year
             const { value, carriedFrom } = valueFor(row, year)
             return <td key={year} className="nw-cell">
@@ -365,15 +378,17 @@ export default function NetWorth({
     return <>
       <tr className="nw-section">
         <th scope="rowgroup" colSpan={years.length + 1}>
-          <span>{side === 'asset' ? 'Assets' : 'Liabilities'}</span>
-          <button type="button" className="text-button" onClick={() => openAdd(side)}>+ Add {side === 'asset' ? 'asset' : 'liability'}</button>
+          <div className="nw-sticky">
+            <span>{side === 'asset' ? 'Assets' : 'Liabilities'}</span>
+            <button type="button" className="text-button" onClick={() => openAdd(side)}>+ Add {side === 'asset' ? 'asset' : 'liability'}</button>
+          </div>
         </th>
       </tr>
       {sectionRows.length === 0 && <tr><td colSpan={years.length + 1} className="wallet-muted nw-empty">Nothing here yet.</td></tr>}
       {sectionRows.map(row => renderRow(row))}
       <tr className="nw-subtotal">
         <th scope="row">Total {side === 'asset' ? 'assets' : 'liabilities'}</th>
-        {totals.map(total => <td key={total.year}>{side === 'asset' ? usd.format(total.assets) : total.liabilities > 0 ? `−${usd.format(total.liabilities)}` : usd.format(0)}</td>)}
+        {tableTotals.map(total => <td key={total.year}>{side === 'asset' ? usd.format(total.assets) : total.liabilities > 0 ? `−${usd.format(total.liabilities)}` : usd.format(0)}</td>)}
       </tr>
     </>
   }
@@ -406,27 +421,29 @@ export default function NetWorth({
           <button type="button" className="btn primary" onClick={() => openBalance()}>+ Add balance</button>
         </div>
       </div>
-      <p className="wallet-muted nw-hint">Click a value to change it. Past years are year-end (Dec 31) balances; {currentYear} is today&apos;s. A year left blank uses the previous year&apos;s value, shown in grey.</p>
-      <div className="nw-table-wrap">
+      <p className="wallet-muted nw-hint">Balances as of Dec 31 for past years and as of today for the current year. Values in grey are carried forward from the prior year. Select a value to edit it.</p>
+      <div className="nw-table-wrap" ref={tableWrap}>
         <table className="nw-table">
           <thead>
-            <tr><th scope="col">Account</th>{years.map(year => <th scope="col" key={year}>{year === currentYear ? `${year} · today` : `Dec ${year}`}</th>)}</tr>
+            <tr><th scope="col">Account</th>{tableYears.map(year => <th scope="col" key={year}>{year === currentYear ? `${year} · today` : `Dec ${year}`}</th>)}</tr>
           </thead>
           <tbody>
             {renderSection('asset')}
             {renderSection('liability')}
             {closedRows.length > 0 && <tr className="nw-closed-toggle">
               <th scope="rowgroup" colSpan={years.length + 1}>
-                <button type="button" className={showClosed ? 'open' : ''} aria-expanded={showClosed} onClick={() => setShowClosed(open => !open)}>
-                  <Icon name="chevron" size={14}/>Closed <span>{closedRows.length}</span>
-                </button>
-                {!showClosed && <small>Sold, paid off or closed. Past values still count in the years they had them.</small>}
+                <div className="nw-sticky">
+                  <button type="button" className={showClosed ? 'open' : ''} aria-expanded={showClosed} onClick={() => setShowClosed(open => !open)}>
+                    <Icon name="chevron" size={14}/>Closed <span>{closedRows.length}</span>
+                  </button>
+                  {!showClosed && <small>Sold, paid off or closed. Past values still count in the years they had them.</small>}
+                </div>
               </th>
             </tr>}
             {showClosed && closedRows.map(row => renderRow(row))}
             <tr className="nw-total">
               <th scope="row">Net worth</th>
-              {totals.map(total => <td key={total.year} className={total.net < 0 ? 'wallet-negative' : ''}>{signed(total.net)}</td>)}
+              {tableTotals.map(total => <td key={total.year} className={total.net < 0 ? 'wallet-negative' : ''}>{signed(total.net)}</td>)}
             </tr>
           </tbody>
         </table>

@@ -1371,3 +1371,25 @@ td.amount.wallet-credit strong {
 .chart-tooltip b { font-weight: 600; color: #fff; }
 .chart-tooltip span, .chart-tooltip b { white-space: nowrap; }
 .worth-chart .net-worth-line, .worth-chart .worth-dot, .worth-chart .zero-line { pointer-events: none; }
+
+/* Accounts tab: bank accounts and credit cards */
+.account-group + .account-group { margin-top: 10px; }
+.account-group > h4 { margin: 4px 0 10px; display: flex; align-items: center; gap: 8px; }
+.account-group > h4 span { background: #ebe9e4; border-radius: 999px; padding: 1px 8px; font-size: 10px; color: #66777c; letter-spacing: 0; }
+
+/* Year tables: fixed-width year columns, newest first, scroll sideways with the name column pinned */
+.nw-table { width: max-content; min-width: 100%; }
+.nw-table thead th:not(:first-child),
+.nw-table tbody td { width: 132px; min-width: 132px; }
+.nw-table thead th:first-child,
+.nw-table tbody th[scope="row"] { position: sticky; left: 0; z-index: 2; background: #fff; min-width: 230px; box-shadow: 1px 0 0 #f0efea; }
+.nw-table-wrap { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.nw-sticky { position: sticky; left: 10px; display: inline-flex; align-items: center; gap: 12px; }
+@media (max-width: 700px) {
+  .nw-table thead th:first-child, .nw-table tbody th[scope="row"] { min-width: 150px; max-width: 150px; }
+  .nw-table thead th:not(:first-child), .nw-table tbody td { width: 110px; min-width: 110px; }
+}
+/* Let wide year tables scroll inside their panel instead of stretching the page. */
+.networth-view { grid-template-columns: minmax(0, 1fr); }
+.networth-view > *, .nw-panel, .tax-panel { min-width: 0; }
+.nw-sticky .text-button, .nw-sticky small { margin-left: 0 !important; }

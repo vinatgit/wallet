@@ -437,7 +437,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           </div>
           <div className="header-actions">
             {(activeView === 'overview' || activeView === 'transactions') && <button className="btn secondary" onClick={exportTransactions} disabled={!tableRows.length}><Icon name="download"/>Export</button>}
-            <button className="btn primary" onClick={() => setAddDataOpen(true)}><span className="plus">+</span>Add data</button>
+            {/* Accounts and Net worth have their own buttons (Import a statement; Add balance and Add tax return). */}
+            {(activeView === 'overview' || activeView === 'transactions') && <button className="btn primary" onClick={() => setAddDataOpen(true)}><span className="plus">+</span>Add data</button>}
           </div>
         </header>
 
@@ -650,9 +651,15 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             ? <p className="wallet-muted">No accounts yet. Import a statement and you can create the account as part of the import.</p>
             : <>
               {openAccounts.length === 0 && <p className="wallet-muted">All your accounts are closed.</p>}
-              <div className="account-grid">
-                {openAccounts.map((account, index) => renderAccountCard(account, index))}
-              </div>
+              {[
+                { title: 'Bank accounts', items: openAccounts.filter(account => account.accountType !== 'credit-card') },
+                { title: 'Credit cards', items: openAccounts.filter(account => account.accountType === 'credit-card') },
+              ].filter(group => group.items.length > 0).map((group, groupIndex) => <section className="account-group" key={group.title}>
+                <h4 className="section-label">{group.title} <span>{group.items.length}</span></h4>
+                <div className="account-grid">
+                  {group.items.map((account, index) => renderAccountCard(account, groupIndex * 3 + index))}
+                </div>
+              </section>)}
               {closedAccounts.length > 0 && <details className="closed-group">
                 <summary><Icon name="chevron" size={14}/>Closed accounts <span>{closedAccounts.length}</span></summary>
                 <p className="wallet-muted">Hidden from filters and imports. Their transactions still count in your history.</p>
@@ -689,9 +696,10 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             pending={pending}
             act={act}
             balanceRequest={balanceRequest}
+            onBalanceRequestHandled={() => setBalanceRequest(0)}
             sideChart={data.taxReturns.length ? <TaxChart taxReturns={data.taxReturns}/> : null}
           />
-          <TaxReturns taxReturns={data.taxReturns} pending={pending} act={act} request={taxReturnRequest}/>
+          <TaxReturns taxReturns={data.taxReturns} pending={pending} act={act} request={taxReturnRequest} onRequestHandled={() => setTaxReturnRequest(0)}/>
         </section>}
       </main>
 

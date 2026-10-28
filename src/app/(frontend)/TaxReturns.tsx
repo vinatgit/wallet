@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TaxReturnData } from '@/lib/wallet-data'
 import { deleteTaxReturn, saveTaxReturn, type ActionResult } from './actions'
 import Dropdown from './Dropdown'
@@ -86,12 +86,15 @@ export default function TaxReturns({
   pending,
   act,
   request = 0,
+  onRequestHandled,
 }: {
   taxReturns: TaxReturnData[]
   pending: boolean
   act: (action: () => Promise<ActionResult>, onSuccess?: () => void) => void
   /** Bumped by the parent to open the form. */
   request?: number
+  /** Called once the form has opened, so the request isn't replayed when the tab is shown again. */
+  onRequestHandled?: () => void
 }) {
   const currentYear = new Date().getFullYear()
   const byYear = useMemo(() => new Map(taxReturns.map(r => [r.year, r])), [taxReturns])
@@ -122,7 +125,10 @@ export default function TaxReturns({
   }
 
   useEffect(() => {
-    if (request > 0) openForm()
+    if (request > 0) {
+      openForm()
+      onRequestHandled?.()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request])
 
@@ -162,7 +168,12 @@ export default function TaxReturns({
     )
   }
 
+  // Oldest → newest, opened scrolled to the newest year.
   const columns = [...savedYears].reverse()
+  const tableWrap = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (tableWrap.current) tableWrap.current.scrollLeft = tableWrap.current.scrollWidth
+  }, [columns.length])
   const otherLabels = [...new Set(columns.flatMap(year => byYear.get(year)!.otherIncome.map(item => item.label)))]
   const otherFor = (r: TaxReturnData, label: string) => {
     const items = r.otherIncome.filter(item => item.label === label)
@@ -188,8 +199,8 @@ export default function TaxReturns({
       {columns.length === 0
         ? <div className="data-note"><Icon name="receipt"/><span>Add the figures from each year&apos;s return with <strong>+ Add tax return</strong>: W-2 wages, interest, capital gains and the tax you paid.</span></div>
         : <>
-          <p className="wallet-muted nw-hint">One column per tax year. Click a value to edit that year&apos;s return.</p>
-          <div className="nw-table-wrap">
+          <p className="wallet-muted nw-hint">Figures as reported on each year&apos;s return. Select a value to edit that return.</p>
+          <div className="nw-table-wrap" ref={tableWrap}>
             <table className="nw-table tax-table">
               <thead>
                 <tr><th scope="col">Income</th>{columns.map(year => <th scope="col" key={year}>{year}</th>)}</tr>
