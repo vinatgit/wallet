@@ -85,11 +85,9 @@ export interface Config {
     'expense-categories': ExpenseCategory;
     statements: Statement;
     transactions: Transaction;
-    'liability-accounts': LiabilityAccount;
-    'liability-snapshots': LiabilitySnapshot;
-    'asset-snapshots': AssetSnapshot;
-    'income-tax-records': IncomeTaxRecord;
-    'capital-gain-records': CapitalGainRecord;
+    holdings: Holding;
+    'holding-balances': HoldingBalance;
+    'tax-returns': TaxReturn;
     'payload-kv': PayloadKv;
     'payload-locked-documents': PayloadLockedDocument;
     'payload-preferences': PayloadPreference;
@@ -104,11 +102,9 @@ export interface Config {
     'expense-categories': ExpenseCategoriesSelect<false> | ExpenseCategoriesSelect<true>;
     statements: StatementsSelect<false> | StatementsSelect<true>;
     transactions: TransactionsSelect<false> | TransactionsSelect<true>;
-    'liability-accounts': LiabilityAccountsSelect<false> | LiabilityAccountsSelect<true>;
-    'liability-snapshots': LiabilitySnapshotsSelect<false> | LiabilitySnapshotsSelect<true>;
-    'asset-snapshots': AssetSnapshotsSelect<false> | AssetSnapshotsSelect<true>;
-    'income-tax-records': IncomeTaxRecordsSelect<false> | IncomeTaxRecordsSelect<true>;
-    'capital-gain-records': CapitalGainRecordsSelect<false> | CapitalGainRecordsSelect<true>;
+    holdings: HoldingsSelect<false> | HoldingsSelect<true>;
+    'holding-balances': HoldingBalancesSelect<false> | HoldingBalancesSelect<true>;
+    'tax-returns': TaxReturnsSelect<false> | TaxReturnsSelect<true>;
     'payload-kv': PayloadKvSelect<false> | PayloadKvSelect<true>;
     'payload-locked-documents': PayloadLockedDocumentsSelect<false> | PayloadLockedDocumentsSelect<true>;
     'payload-preferences': PayloadPreferencesSelect<false> | PayloadPreferencesSelect<true>;
@@ -338,64 +334,36 @@ export interface Transaction {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "liability-accounts".
+ * via the `definition` "holdings".
  */
-export interface LiabilityAccount {
-  id: number;
-  nickname: string;
-  lender: string;
-  /**
-   * Credit cards belong in Financial Accounts, not liabilities.
-   */
-  liabilityType: 'mortgage' | 'auto-loan' | 'student-loan' | 'personal-loan' | 'other';
-  openedAt?: string | null;
-  closedAt?: string | null;
-  interestRate?: number | null;
-  monthlyPayment?: number | null;
-  status: 'active' | 'paid-off' | 'closed';
-  createdBy?: {
-    relationTo: 'admins';
-    value: number | Admin;
-  } | null;
-  updatedBy?: {
-    relationTo: 'admins';
-    value: number | Admin;
-  } | null;
-  updatedAt: string;
-  createdAt: string;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "liability-snapshots".
- */
-export interface LiabilitySnapshot {
-  id: number;
-  liability: number | LiabilityAccount;
-  snapshotDate: string;
-  remainingPrincipal: number;
-  sourceStatement?: (number | null) | Media;
-  notes?: string | null;
-  createdBy?: {
-    relationTo: 'admins';
-    value: number | Admin;
-  } | null;
-  updatedBy?: {
-    relationTo: 'admins';
-    value: number | Admin;
-  } | null;
-  updatedAt: string;
-  createdAt: string;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "asset-snapshots".
- */
-export interface AssetSnapshot {
+export interface Holding {
   id: number;
   name: string;
-  assetType: 'cash' | 'property' | 'retirement' | 'investment' | 'vehicle' | 'other';
-  snapshotDate: string;
-  value: number;
+  side: 'asset' | 'liability';
+  holdingType:
+    | 'checking'
+    | 'savings'
+    | 'cash'
+    | 'brokerage'
+    | 'retirement'
+    | 'crypto'
+    | 'property'
+    | 'vehicle'
+    | 'credit-card'
+    | 'mortgage'
+    | 'auto-loan'
+    | 'student-loan'
+    | 'personal-loan'
+    | 'other';
+  institution?: string | null;
+  /**
+   * The imported bank or card account this tracks, if any.
+   */
+  account?: (number | null) | FinancialAccount;
+  /**
+   * Sold, paid off or closed. Its history is kept.
+   */
+  closed?: boolean | null;
   notes?: string | null;
   createdBy?: {
     relationTo: 'admins';
@@ -410,17 +378,17 @@ export interface AssetSnapshot {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "income-tax-records".
+ * via the `definition` "holding-balances".
  */
-export interface IncomeTaxRecord {
+export interface HoldingBalance {
   id: number;
-  description: string;
-  date: string;
-  recordType:
-    'employment-income' | 'interest' | 'dividend' | 'tax-withholding' | 'estimated-tax-payment' | 'other-income';
-  amount: number;
-  taxWithheld?: number | null;
-  transaction?: (number | null) | Transaction;
+  holding: number | Holding;
+  year: number;
+  asOf: string;
+  /**
+   * Always positive; liabilities are subtracted in net worth.
+   */
+  value: number;
   createdBy?: {
     relationTo: 'admins';
     value: number | Admin;
@@ -434,17 +402,32 @@ export interface IncomeTaxRecord {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "capital-gain-records".
+ * via the `definition` "tax-returns".
  */
-export interface CapitalGainRecord {
+export interface TaxReturn {
   id: number;
-  assetName: string;
-  saleDate: string;
-  proceeds: number;
-  costBasis: number;
-  gainType: 'short-term' | 'long-term';
+  year: number;
+  /**
+   * W-2 wages (box 1)
+   */
+  wages?: number | null;
+  interestIncome?: number | null;
+  /**
+   * Net capital gain or loss; can be negative
+   */
+  capitalGains?: number | null;
+  /**
+   * Total income tax for the year
+   */
   taxPaid?: number | null;
-  brokerageStatement?: (number | null) | Media;
+  otherIncome?:
+    | {
+        label: string;
+        amount: number;
+        id?: string | null;
+      }[]
+    | null;
+  notes?: string | null;
   createdBy?: {
     relationTo: 'admins';
     value: number | Admin;
@@ -505,24 +488,16 @@ export interface PayloadLockedDocument {
         value: number | Transaction;
       } | null)
     | ({
-        relationTo: 'liability-accounts';
-        value: number | LiabilityAccount;
+        relationTo: 'holdings';
+        value: number | Holding;
       } | null)
     | ({
-        relationTo: 'liability-snapshots';
-        value: number | LiabilitySnapshot;
+        relationTo: 'holding-balances';
+        value: number | HoldingBalance;
       } | null)
     | ({
-        relationTo: 'asset-snapshots';
-        value: number | AssetSnapshot;
-      } | null)
-    | ({
-        relationTo: 'income-tax-records';
-        value: number | IncomeTaxRecord;
-      } | null)
-    | ({
-        relationTo: 'capital-gain-records';
-        value: number | CapitalGainRecord;
+        relationTo: 'tax-returns';
+        value: number | TaxReturn;
       } | null);
   globalSlug?: string | null;
   user: {
@@ -719,46 +694,15 @@ export interface TransactionsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "liability-accounts_select".
+ * via the `definition` "holdings_select".
  */
-export interface LiabilityAccountsSelect<T extends boolean = true> {
-  nickname?: T;
-  lender?: T;
-  liabilityType?: T;
-  openedAt?: T;
-  closedAt?: T;
-  interestRate?: T;
-  monthlyPayment?: T;
-  status?: T;
-  createdBy?: T;
-  updatedBy?: T;
-  updatedAt?: T;
-  createdAt?: T;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "liability-snapshots_select".
- */
-export interface LiabilitySnapshotsSelect<T extends boolean = true> {
-  liability?: T;
-  snapshotDate?: T;
-  remainingPrincipal?: T;
-  sourceStatement?: T;
-  notes?: T;
-  createdBy?: T;
-  updatedBy?: T;
-  updatedAt?: T;
-  createdAt?: T;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "asset-snapshots_select".
- */
-export interface AssetSnapshotsSelect<T extends boolean = true> {
+export interface HoldingsSelect<T extends boolean = true> {
   name?: T;
-  assetType?: T;
-  snapshotDate?: T;
-  value?: T;
+  side?: T;
+  holdingType?: T;
+  institution?: T;
+  account?: T;
+  closed?: T;
   notes?: T;
   createdBy?: T;
   updatedBy?: T;
@@ -767,15 +711,13 @@ export interface AssetSnapshotsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "income-tax-records_select".
+ * via the `definition` "holding-balances_select".
  */
-export interface IncomeTaxRecordsSelect<T extends boolean = true> {
-  description?: T;
-  date?: T;
-  recordType?: T;
-  amount?: T;
-  taxWithheld?: T;
-  transaction?: T;
+export interface HoldingBalancesSelect<T extends boolean = true> {
+  holding?: T;
+  year?: T;
+  asOf?: T;
+  value?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
@@ -783,16 +725,22 @@ export interface IncomeTaxRecordsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "capital-gain-records_select".
+ * via the `definition` "tax-returns_select".
  */
-export interface CapitalGainRecordsSelect<T extends boolean = true> {
-  assetName?: T;
-  saleDate?: T;
-  proceeds?: T;
-  costBasis?: T;
-  gainType?: T;
+export interface TaxReturnsSelect<T extends boolean = true> {
+  year?: T;
+  wages?: T;
+  interestIncome?: T;
+  capitalGains?: T;
   taxPaid?: T;
-  brokerageStatement?: T;
+  otherIncome?:
+    | T
+    | {
+        label?: T;
+        amount?: T;
+        id?: T;
+      };
+  notes?: T;
   createdBy?: T;
   updatedBy?: T;
   updatedAt?: T;
@@ -888,11 +836,9 @@ export interface CollectionQueryWidget {
       | 'expense-categories'
       | 'statements'
       | 'transactions'
-      | 'liability-accounts'
-      | 'liability-snapshots'
-      | 'asset-snapshots'
-      | 'income-tax-records'
-      | 'capital-gain-records';
+      | 'holdings'
+      | 'holding-balances'
+      | 'tax-returns';
     where?:
       | {
           [k: string]: unknown;
@@ -922,11 +868,9 @@ export interface ActivityWidget {
           | 'expense-categories'
           | 'statements'
           | 'transactions'
-          | 'liability-accounts'
-          | 'liability-snapshots'
-          | 'asset-snapshots'
-          | 'income-tax-records'
-          | 'capital-gain-records'
+          | 'holdings'
+          | 'holding-balances'
+          | 'tax-returns'
         )[]
       | null;
   };

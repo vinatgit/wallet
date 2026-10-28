@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from './ui'
 
 export type DropdownOption = { value: string; label: string; color?: string; group?: string }
@@ -111,7 +112,8 @@ export default function Dropdown(props: SingleProps | MultiProps) {
         <span className="wallet-dropdown-label">{summary}</span>
         <Icon name="chevron" size={variant === 'pill' ? 12 : 15}/>
       </button>
-      {open && <div
+      {/* Rendered on <body>: inside a <label>, Safari forwards option clicks to the trigger and reopens the menu. */}
+      {open && createPortal(<div
         ref={menuRef}
         className="wallet-dropdown-menu"
         role="listbox"
@@ -142,7 +144,7 @@ export default function Dropdown(props: SingleProps | MultiProps) {
           <span>{props.value.length} selected</span>
           <button type="button" className="text-button" onClick={() => props.onChange([])}>Clear</button>
         </div>}
-      </div>}
+      </div>, document.body)}
     </>
   )
 }

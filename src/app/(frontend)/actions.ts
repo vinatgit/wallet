@@ -351,118 +351,200 @@ export async function renameCategory(categoryId: number, name: string): Promise<
   })
 }
 
-// ---------- Liabilities ----------
+// ---------- Net worth: holdings and their yearly values ----------
 
-const LIABILITY_TYPES = ['mortgage', 'auto-loan', 'student-loan', 'personal-loan', 'other'] as const
+const ASSET_TYPES = ['checking', 'savings', 'cash', 'brokerage', 'retirement', 'crypto', 'property', 'vehicle', 'other'] as const
+const LIABILITY_TYPES = ['credit-card', 'mortgage', 'auto-loan', 'student-loan', 'personal-loan', 'other'] as const
+type HoldingTypeValue = (typeof ASSET_TYPES)[number] | (typeof LIABILITY_TYPES)[number]
 
-export async function saveLiability(form: FormData): Promise<ActionResult> {
+export type HoldingInput = {
+  name: string
+  side: 'asset' | 'liability'
+  holdingType: string
+  institution?: string
+  closed?: boolean
+}
+
+/** Where a value is recorded: an existing holding, or an imported account that has no holding yet. */
+export type HoldingRef = { holdingId: number } | { accountId: number }
+
+function checkHolding(input: HoldingInput) {
+  const name = input.name.trim()
+  if (!name) throw new Error('Enter a name.')
+  if (input.side !== 'asset' && input.side !== 'liability') throw new Error('Choose asset or liability.')
+  const allowed: readonly string[] = input.side === 'asset' ? ASSET_TYPES : LIABILITY_TYPES
+  if (!allowed.includes(input.holdingType)) throw new Error('Choose a type.')
+  return {
+    name,
+    side: input.side,
+    holdingType: input.holdingType as HoldingTypeValue,
+    institution: input.institution?.trim() || undefined,
+    closed: Boolean(input.closed),
+  }
+}
+
+type PayloadClient = Awaited<ReturnType<typeof signedIn>>
+
+/** Imported bank and card accounts get a holding the first time a value is entered for them. */
+async function resolveHolding(payload: PayloadClient, ref: HoldingRef): Promise<number> {
+  if ('holdingId' in ref) return ref.holdingId
+  const existing = await payload.find({ collection: 'holdings', where: { account: { equals: ref.accountId } }, limit: 1, depth: 0, overrideAccess: true })
+  if (existing.docs[0]) return existing.docs[0].id
+  const account = await payload.findByID({ collection: 'financial-accounts', id: ref.accountId, depth: 0, overrideAccess: true })
+  const holding = await payload.create({
+    overrideAccess: true,
+    collection: 'holdings',
+    data: {
+      name: account.nickname,
+      side: account.accountType === 'credit-card' ? 'liability' : 'asset',
+      holdingType: account.accountType,
+      institution: account.institution,
+      account: account.id,
+      closed: account.active === false,
+    },
+  })
+  return holding.id
+}
+
+/** Closing an imported account also closes its net-worth holding, and the reverse, so every view agrees. */
+async function syncClosed(payload: PayloadClient, link: { accountId?: number | null; holdingId?: number }, closed: boolean) {
+  if (link.accountId) await payload.update({ overrideAccess: true, collection: 'financial-accounts', id: link.accountId, data: { active: !closed } })
+  const linked = link.accountId
+    ? (await payload.find({ collection: 'holdings', where: { account: { equals: link.accountId } }, depth: 0, pagination: false, overrideAccess: true })).docs
+    : []
+  for (const holding of linked) {
+    if (holding.id !== link.holdingId && Boolean(holding.closed) !== closed) await payload.update({ overrideAccess: true, collection: 'holdings', id: holding.id, data: { closed } })
+  }
+}
+
+/** Closes or reopens an imported bank or card account. */
+export async function setAccountClosed(accountId: number, closed: boolean): Promise<ActionResult> {
   return run(async () => {
     const payload = await signedIn()
-    const balance = money(form, 'balance')
-    if (balance === null || Number.isNaN(balance) || balance < 0) throw new Error('Enter the remaining balance.')
-    const snapshotDate = requireDate(text(form, 'asOf'), 'Balance date')
-    const interestRate = money(form, 'rate')
-    const monthlyPayment = money(form, 'payment')
+    const account = await payload.findByID({ collection: 'financial-accounts', id: accountId, depth: 0, overrideAccess: true })
+    await syncClosed(payload, { accountId }, closed)
+    return { ok: true, message: `${closed ? 'Closed' : 'Reopened'} ${account.nickname}.` }
+  })
+}
 
-    let liabilityId = Number(text(form, 'liabilityId')) || null
-    if (liabilityId) {
-      await payload.update({
-        overrideAccess: true,
-        collection: 'liability-accounts',
-        id: liabilityId,
-        data: {
-          ...(interestRate !== null && !Number.isNaN(interestRate) ? { interestRate } : {}),
-          ...(monthlyPayment !== null && !Number.isNaN(monthlyPayment) ? { monthlyPayment } : {}),
-          status: balance === 0 ? 'paid-off' : 'active',
-        },
-      })
-    } else {
-      const nickname = text(form, 'nickname')
-      const lender = text(form, 'lender')
-      const liabilityType = text(form, 'type') as (typeof LIABILITY_TYPES)[number]
-      if (!nickname || !lender) throw new Error('Enter a nickname and lender.')
-      if (!LIABILITY_TYPES.includes(liabilityType)) throw new Error('Choose a liability type.')
-      const created = await payload.create({
-        overrideAccess: true,
-        collection: 'liability-accounts',
-        data: {
-          nickname,
-          lender,
-          liabilityType,
-          interestRate: interestRate !== null && !Number.isNaN(interestRate) ? interestRate : undefined,
-          monthlyPayment: monthlyPayment !== null && !Number.isNaN(monthlyPayment) ? monthlyPayment : undefined,
-          status: balance === 0 ? 'paid-off' : 'active',
-        },
-      })
-      liabilityId = created.id
-    }
+const yearEndOrToday = (year: number) => {
+  const today = new Date().toISOString().slice(0, 10)
+  return `${year < Number(today.slice(0, 4)) ? `${year}-12-31` : today}T12:00:00.000Z`
+}
 
-    await payload.create({
-        overrideAccess: true,
-      collection: 'liability-snapshots',
-      data: { liability: liabilityId, snapshotDate, remainingPrincipal: balance },
-    })
+async function writeValue(payload: PayloadClient, holdingId: number, year: number, value: number | null) {
+  const existing = await payload.find({
+    collection: 'holding-balances',
+    where: { and: [{ holding: { equals: holdingId } }, { year: { equals: year } }] },
+    limit: 1,
+    depth: 0,
+    overrideAccess: true,
+  })
+  const current = existing.docs[0]
+  if (value === null) {
+    if (current) await payload.delete({ collection: 'holding-balances', id: current.id, overrideAccess: true })
+    return
+  }
+  const data = { value, asOf: yearEndOrToday(year) }
+  if (current) await payload.update({ overrideAccess: true, collection: 'holding-balances', id: current.id, data })
+  else await payload.create({ overrideAccess: true, collection: 'holding-balances', data: { ...data, holding: holdingId, year } })
+}
+
+/** Sets (or, with null, clears) a holding's value for a year: the year-end value, or today's for the current year. */
+export async function saveHoldingValue(ref: HoldingRef, year: number, value: number | null): Promise<ActionResult> {
+  return run(async () => {
+    const payload = await signedIn()
+    if (!Number.isInteger(year) || year < 1900 || year > new Date().getFullYear()) throw new Error('Choose a valid year.')
+    if (value !== null && (!Number.isFinite(value) || value < 0)) throw new Error('Enter a value of zero or more.')
+    const holdingId = await resolveHolding(payload, ref)
+    await writeValue(payload, holdingId, year, value === null ? null : Math.round(value * 100) / 100)
     return { ok: true }
   })
 }
 
-// ---------- Assets, income and gains ----------
-
-export async function saveRecord(form: FormData): Promise<ActionResult> {
+export async function createHolding(input: HoldingInput, value: number | null, year = new Date().getFullYear()): Promise<ActionResult> {
   return run(async () => {
     const payload = await signedIn()
-    const kind = text(form, 'kind')
-    const name = text(form, 'name')
-    const type = text(form, 'type')
-    const amount = money(form, 'amount')
-    const date = requireDate(text(form, 'date'), 'Date')
-    const notes = text(form, 'notes') || undefined
-    if (!name) throw new Error('Enter a name or description.')
-    if (amount === null || Number.isNaN(amount) || amount < 0) throw new Error('Enter an amount of zero or more.')
+    if (!Number.isInteger(year) || year < 1900 || year > new Date().getFullYear()) throw new Error('Choose a valid year.')
+    if (value !== null && (!Number.isFinite(value) || value < 0)) throw new Error('Enter a value of zero or more.')
+    const holding = await payload.create({ overrideAccess: true, collection: 'holdings', data: checkHolding(input) })
+    if (value !== null) await writeValue(payload, holding.id, year, Math.round(value * 100) / 100)
+    return { ok: true, message: `Added ${holding.name}.` }
+  })
+}
 
-    if (kind === 'asset') {
-      const assetTypes = ['cash', 'property', 'retirement', 'investment', 'vehicle', 'other'] as const
-      if (!assetTypes.includes(type as (typeof assetTypes)[number])) throw new Error('Choose an asset type.')
-      await payload.create({
-        overrideAccess: true,
-        collection: 'asset-snapshots',
-        data: { name, assetType: type as (typeof assetTypes)[number], snapshotDate: date, value: amount, notes },
-      })
-    } else if (kind === 'income') {
-      const recordTypes = ['employment-income', 'interest', 'dividend', 'tax-withholding', 'estimated-tax-payment', 'other-income'] as const
-      if (!recordTypes.includes(type as (typeof recordTypes)[number])) throw new Error('Choose a record type.')
-      const withheld = money(form, 'withheld')
-      await payload.create({
-        overrideAccess: true,
-        collection: 'income-tax-records',
-        data: {
-          description: name,
-          date,
-          recordType: type as (typeof recordTypes)[number],
-          amount,
-          taxWithheld: withheld !== null && !Number.isNaN(withheld) ? withheld : undefined,
-        },
-      })
-    } else if (kind === 'investment') {
-      if (type !== 'short-term' && type !== 'long-term') throw new Error('Choose short-term or long-term.')
-      const costBasis = money(form, 'costBasis')
-      if (costBasis === null || Number.isNaN(costBasis) || costBasis < 0) throw new Error('Enter the cost basis.')
-      const taxPaid = money(form, 'taxPaid')
-      await payload.create({
-        overrideAccess: true,
-        collection: 'capital-gain-records',
-        data: {
-          assetName: name,
-          saleDate: date,
-          proceeds: amount,
-          costBasis,
-          gainType: type,
-          taxPaid: taxPaid !== null && !Number.isNaN(taxPaid) ? taxPaid : undefined,
-        },
-      })
-    } else {
-      throw new Error('Unknown record type.')
-    }
+export async function updateHolding(id: number, input: HoldingInput): Promise<ActionResult> {
+  return run(async () => {
+    const payload = await signedIn()
+    const holding = await payload.update({ overrideAccess: true, collection: 'holdings', id, data: checkHolding(input) })
+    const accountId = typeof holding.account === 'object' && holding.account ? holding.account.id : holding.account
+    if (accountId) await syncClosed(payload, { accountId, holdingId: id }, Boolean(input.closed))
     return { ok: true }
+  })
+}
+
+/** Deletes a holding and all its yearly values. */
+export async function deleteHolding(id: number): Promise<ActionResult> {
+  return run(async () => {
+    const payload = await signedIn()
+    const holding = await payload.findByID({ collection: 'holdings', id, depth: 0, overrideAccess: true })
+    const balances = await payload.find({ collection: 'holding-balances', where: { holding: { equals: id } }, depth: 0, pagination: false, overrideAccess: true })
+    for (const balance of balances.docs) await payload.delete({ collection: 'holding-balances', id: balance.id, overrideAccess: true })
+    await payload.delete({ collection: 'holdings', id, overrideAccess: true })
+    return { ok: true, message: `Deleted ${holding.name}.` }
+  })
+}
+
+// ---------- Tax returns ----------
+
+export type TaxReturnInput = {
+  year: number
+  wages: number | null
+  interestIncome: number | null
+  capitalGains: number | null
+  taxPaid: number | null
+  otherIncome: Array<{ label: string; amount: number }>
+  notes: string
+}
+
+/** Saves one year's tax return figures, replacing whatever was saved for that year. */
+export async function saveTaxReturn(input: TaxReturnInput): Promise<ActionResult> {
+  return run(async () => {
+    const payload = await signedIn()
+    const { year } = input
+    if (!Number.isInteger(year) || year < 1900 || year > new Date().getFullYear()) throw new Error('Choose a valid tax year.')
+    const amount = (value: number | null, label: string, allowNegative = false) => {
+      if (value === null) return null
+      if (!Number.isFinite(value) || (!allowNegative && value < 0)) throw new Error(`Enter a valid amount for ${label}.`)
+      return Math.round(value * 100) / 100
+    }
+    const otherIncome = input.otherIncome
+      .filter(item => item.label.trim() || item.amount)
+      .map(item => {
+        if (!item.label.trim()) throw new Error('Name each other income line.')
+        return { label: item.label.trim(), amount: amount(item.amount, item.label.trim(), true) ?? 0 }
+      })
+    const data = {
+      year,
+      wages: amount(input.wages, 'W-2 wages'),
+      interestIncome: amount(input.interestIncome, 'interest income'),
+      capitalGains: amount(input.capitalGains, 'capital gains', true),
+      taxPaid: amount(input.taxPaid, 'tax paid'),
+      otherIncome,
+      notes: input.notes.trim() || null,
+    }
+    const existing = await payload.find({ collection: 'tax-returns', where: { year: { equals: year } }, limit: 1, depth: 0, overrideAccess: true })
+    if (existing.docs[0]) await payload.update({ overrideAccess: true, collection: 'tax-returns', id: existing.docs[0].id, data })
+    else await payload.create({ overrideAccess: true, collection: 'tax-returns', data })
+    return { ok: true, message: `Saved your ${year} tax return.` }
+  })
+}
+
+export async function deleteTaxReturn(id: number): Promise<ActionResult> {
+  return run(async () => {
+    const payload = await signedIn()
+    const doc = await payload.findByID({ collection: 'tax-returns', id, depth: 0, overrideAccess: true })
+    await payload.delete({ collection: 'tax-returns', id, overrideAccess: true })
+    return { ok: true, message: `Deleted your ${doc.year} tax return.` }
   })
 }

@@ -6,14 +6,12 @@ import { buildConfig } from 'payload'
 import { Admins } from './collections/Admins'
 import { Media } from './collections/Media'
 import {
-  AssetSnapshots,
-  CapitalGainRecords,
   ExpenseCategories,
   FinancialAccounts,
-  IncomeTaxRecords,
-  LiabilityAccounts,
-  LiabilitySnapshots,
+  HoldingBalances,
+  Holdings,
   Statements,
+  TaxReturns,
   Transactions,
 } from './collections/Finance'
 import { migrations } from './migrations'
@@ -33,11 +31,9 @@ export default buildConfig({
     ExpenseCategories,
     Statements,
     Transactions,
-    LiabilityAccounts,
-    LiabilitySnapshots,
-    AssetSnapshots,
-    IncomeTaxRecords,
-    CapitalGainRecords,
+    Holdings,
+    HoldingBalances,
+    TaxReturns,
   ],
   db: sqliteAdapter({
     client: { url: process.env.DATABASE_URI || 'file:./data/wallet.db' },

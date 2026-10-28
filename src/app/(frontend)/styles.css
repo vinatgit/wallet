@@ -1034,3 +1034,362 @@ td.amount.wallet-credit strong {
 .delta.wallet-delta-down {
   color: #3f7a6c;
 }
+
+/* ---------- Net worth table ---------- */
+.networth-view {
+  display: grid;
+  gap: 14px;
+}
+
+.nw-hint {
+  margin: 6px 0 14px;
+  font-size: 12px;
+}
+
+.nw-table-wrap {
+  overflow-x: auto;
+}
+
+.nw-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nw-table thead th {
+  padding: 8px 10px;
+  border-bottom: 1px solid #e7e5df;
+  color: #8b9699;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.nw-table thead th:first-child {
+  text-align: left;
+}
+
+.nw-section th {
+  padding: 18px 10px 6px;
+  text-align: left;
+}
+
+.nw-section th span {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #8a6b54;
+}
+
+.nw-section .text-button {
+  margin-left: 12px;
+}
+
+.nw-name {
+  padding: 6px 10px;
+  min-width: 220px;
+  max-width: 320px;
+  text-align: left;
+  font-weight: 400;
+}
+
+.nw-name-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nw-name-inner > div {
+  min-width: 0;
+}
+
+.nw-name strong,
+.nw-name span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nw-name strong {
+  color: #26343a;
+  font-weight: 600;
+}
+
+.nw-name span {
+  color: #8b9699;
+  font-size: 11px;
+}
+
+.nw-row-menu {
+  border: 0;
+  background: transparent;
+  color: #9aa5a8;
+  font-size: 11px;
+  letter-spacing: 1px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.nw-table tr:hover .nw-row-menu,
+.nw-row-menu:focus-visible {
+  opacity: 1;
+}
+
+.nw-row-menu:hover {
+  background: #f3f1eb;
+  color: #26343a;
+}
+
+.nw-table tbody tr:not(.nw-section):not(.nw-subtotal):not(.nw-total) {
+  border-top: 1px solid #f0efea;
+}
+
+.nw-cell {
+  padding: 2px 4px;
+  text-align: right;
+  min-width: 120px;
+}
+
+.nw-value {
+  width: 100%;
+  padding: 8px 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #26343a;
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+
+.nw-value:hover,
+.nw-value:focus-visible {
+  border-color: #d8d7d1;
+  background: #faf9f6;
+  outline: none;
+}
+
+.nw-value.carried {
+  color: #a3adb0;
+  font-style: italic;
+}
+
+.nw-value.empty {
+  color: #c4c8c6;
+}
+
+.nw-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 6px;
+  border: 1px solid #6d8c90;
+  border-radius: 7px;
+  box-shadow: 0 0 0 3px rgba(109, 140, 144, .15);
+  font: inherit;
+  text-align: right;
+  outline: none;
+}
+
+.nw-closed .nw-name strong {
+  color: #8b9699;
+}
+
+.nw-subtotal th,
+.nw-subtotal td,
+.nw-total th,
+.nw-total td {
+  padding: 10px 10px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.nw-subtotal th,
+.nw-total th {
+  text-align: left;
+}
+
+.nw-subtotal {
+  border-top: 1px solid #e7e5df;
+  color: #596a70;
+  font-weight: 600;
+}
+
+.nw-total {
+  border-top: 2px solid #31515d;
+  color: #26343a;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.nw-total td.wallet-negative {
+  color: #a1502f;
+}
+
+.nw-empty {
+  padding: 6px 10px;
+}
+
+.liability-form label.nw-checkbox {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.liability-form label.nw-checkbox input {
+  width: auto;
+}
+
+.nw-delete {
+  margin-right: auto;
+}
+
+/* Row and total labels in the net worth table aren't column headers: undo the global th style. */
+.nw-table tbody th {
+  border-bottom: 0;
+  color: #26343a;
+  font-size: 13px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.nw-table tbody th .nw-name-inner span {
+  font-size: 11px;
+}
+
+.nw-table .nw-subtotal th {
+  color: #596a70;
+  font-weight: 600;
+}
+
+.nw-table .nw-total th {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.nw-table thead th {
+  font-size: 10px;
+}
+
+.nw-table td {
+  border-bottom: 0;
+}
+
+.nw-table .nw-subtotal td {
+  font-size: 13px;
+  color: #596a70;
+}
+
+.nw-table .nw-total td {
+  font-size: 14px;
+  color: #26343a;
+}
+
+.nw-table .nw-cell {
+  font-size: 13px;
+}
+
+/* Closed accounts and holdings */
+.account-actions { margin-top: 14px; display: flex; justify-content: space-between; gap: 10px; }
+.account-actions .text-button { font-size: 11px; }
+.account-actions .text-button:disabled { opacity: .45; cursor: default; }
+.account-card.closed { background: #f8f7f3; }
+.account-card.closed h3, .account-card.closed .account-logo { opacity: .7; }
+.closed-group { margin-top: 18px; }
+.closed-group > summary { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; color: #50636a; font-size: 12px; font-weight: 600; padding: 6px 0; }
+.closed-group > summary::-webkit-details-marker { display: none; }
+.closed-group > summary svg { transform: rotate(-90deg); transition: transform .15s; }
+.closed-group[open] > summary svg { transform: none; }
+.closed-group > summary span { background: #ebe9e4; border-radius: 999px; padding: 1px 8px; font-size: 10px; color: #66777c; }
+.closed-group > p { margin: 2px 0 12px; font-size: 11px; }
+.nw-closed-toggle th { text-align: left; padding: 12px 10px 6px !important; background: transparent !important; border-top: 1px solid #ebe9e4; }
+.nw-closed-toggle button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 0; cursor: pointer; color: #50636a; font-size: 12px; font-weight: 600; }
+.nw-closed-toggle button svg { transform: rotate(-90deg); transition: transform .15s; }
+.nw-closed-toggle button.open svg { transform: none; }
+.nw-closed-toggle button span { background: #ebe9e4; border-radius: 999px; padding: 1px 8px; font-size: 10px; color: #66777c; }
+.nw-closed-toggle small { margin-left: 12px; color: #8b9699; font-size: 10px; font-weight: 400; }
+.nw-heading-actions { display: flex; align-items: center; gap: 16px; }
+
+/* Tax returns */
+.tax-actions { display: flex; align-items: center; gap: 14px; }
+.tax-lines { margin-top: 22px; display: grid; gap: 9px; }
+.tax-lines > div { display: grid; grid-template-columns: 160px 1fr 110px; align-items: center; gap: 14px; font-size: 11px; color: #50636a; }
+.tax-lines i { display: block; height: 8px; border-radius: 4px; background: #2f6f73; opacity: .75; min-width: 2px; }
+.tax-lines strong { text-align: right; color: #30454d; font-weight: 600; }
+.tax-notes { margin: 16px 0 0; font-size: 11px; }
+.liability-form label > small { color: #8c989b; font-size: 9px; }
+.tax-form-spacer { min-height: 0; }
+.tax-other { display: grid; gap: 8px; }
+.tax-other > span { color: #66777c; font-size: 9px; font-weight: 600; }
+.tax-other > .text-button { justify-self: start; font-size: 11px; }
+.tax-other-row { display: grid; grid-template-columns: 1fr 160px 32px; gap: 8px; align-items: center; }
+.tax-other-row input { width: 100%; height: 39px; border: 1px solid #dcdbd5; border-radius: 7px; background: #fbfaf7; padding: 0 10px; outline: none; color: #3e5056; font-size: 11px; }
+.tax-other-row .money-input input { padding-left: 22px; }
+.tax-other-remove { position: static !important; width: 32px; height: 32px; }
+@media (max-width: 700px) {
+  .tax-lines > div { grid-template-columns: 1fr 90px; }
+  .tax-lines i { display: none; }
+  .tax-form-spacer { display: none; }
+}
+.liability-form .tax-other { grid-column: 1 / 3; }
+@media (max-width: 700px) { .liability-form .tax-other { grid-column: auto; } .tax-other-row { grid-template-columns: 1fr 110px 32px; } }
+
+/* Net worth + income & tax charts side by side */
+.nw-charts { display: grid; gap: 14px; }
+.nw-charts.two { grid-template-columns: 1fr 1fr; }
+.nw-charts.two .worth-chart .panel-heading { flex-wrap: wrap; gap: 8px; }
+.worth-legend .income { background: #a9c4c4; }
+.worth-legend .tax { background: #d99163; }
+.income-bar { fill: #a9c4c4; }
+.tax-bar { fill: #d99163; opacity: .9; }
+.worth-chart .tax-rate-label { fill: #b07a54; font-size: 9px; }
+.tax-table .nw-subtotal td { font-weight: 600; }
+@media (max-width: 1000px) { .nw-charts.two { grid-template-columns: 1fr; } }
+.worth-legend small { margin-left: 10px; color: #a1abad; font-size: 9px; }
+
+/* Chart hover cards */
+.chart-hover-wrap { position: relative; }
+.chart-hit { fill: transparent; }
+.worth-chart svg:hover .worth-year { opacity: 1; }
+.worth-chart .worth-year .asset-bar, .worth-chart .worth-year .liability-bar, .worth-chart .worth-year .income-bar, .worth-chart .worth-year .tax-bar { transition: opacity .12s; }
+.worth-chart svg:hover .worth-year:not(.active) rect:not(.chart-hit) { opacity: .4; }
+.worth-chart text.chart-year { font-size: 13px; fill: #7d898e; }
+.worth-chart .worth-year.active text.chart-year { fill: #30454d; font-weight: 600; }
+.chart-tooltip { position: absolute; transform: translate(0, 0); pointer-events: none; z-index: 5; min-width: 170px; background: #1f343b; color: #e9eeee; border-radius: 9px; padding: 10px 12px; box-shadow: 0 10px 26px rgba(24,40,46,.22); font-size: 12px; }
+.chart-tooltip.left { transform: translate(calc(-100% - 52px), 0); }
+.chart-tooltip strong { display: block; margin-bottom: 6px; font-size: 12px; color: #fff; }
+.chart-tooltip > div { display: flex; justify-content: space-between; gap: 16px; padding: 2px 0; }
+.chart-tooltip span { display: inline-flex; align-items: center; gap: 6px; color: #b9c7c9; }
+.chart-tooltip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.chart-tooltip b { font-weight: 600; color: #fff; }
+.chart-tooltip span, .chart-tooltip b { white-space: nowrap; }
+.worth-chart .net-worth-line, .worth-chart .worth-dot, .worth-chart .zero-line { pointer-events: none; }
+
+/* Accounts tab: bank accounts and credit cards */
+.account-group + .account-group { margin-top: 10px; }
+.account-group > h4 { margin: 4px 0 10px; display: flex; align-items: center; gap: 8px; }
+.account-group > h4 span { background: #ebe9e4; border-radius: 999px; padding: 1px 8px; font-size: 10px; color: #66777c; letter-spacing: 0; }
+
+/* Year tables: fixed-width year columns, newest first, scroll sideways with the name column pinned */
+.nw-table { width: max-content; min-width: 100%; }
+.nw-table thead th:not(:first-child),
+.nw-table tbody td { width: 132px; min-width: 132px; }
+.nw-table thead th:first-child,
+.nw-table tbody th[scope="row"] { position: sticky; left: 0; z-index: 2; background: #fff; min-width: 230px; box-shadow: 1px 0 0 #f0efea; }
+.nw-table-wrap { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.nw-sticky { position: sticky; left: 10px; display: inline-flex; align-items: center; gap: 12px; }
+@media (max-width: 700px) {
+  .nw-table thead th:first-child, .nw-table tbody th[scope="row"] { min-width: 150px; max-width: 150px; }
+  .nw-table thead th:not(:first-child), .nw-table tbody td { width: 110px; min-width: 110px; }
+}
+/* Let wide year tables scroll inside their panel instead of stretching the page. */
+.networth-view { grid-template-columns: minmax(0, 1fr); }
+.networth-view > *, .nw-panel, .tax-panel { min-width: 0; }
+.nw-sticky .text-button, .nw-sticky small { margin-left: 0 !important; }
