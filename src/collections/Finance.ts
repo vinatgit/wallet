@@ -130,84 +130,86 @@ export const Transactions: CollectionConfig = {
   ],
 }
 
-export const LiabilityAccounts: CollectionConfig = {
-  slug: 'liability-accounts',
-  admin: { group: 'Wallet', useAsTitle: 'nickname' },
-  access: privateAccess,
-  fields: [
-    { name: 'nickname', type: 'text', required: true },
-    { name: 'lender', type: 'text', required: true },
-    {
-      name: 'liabilityType',
-      type: 'select',
-      required: true,
-      options: ['mortgage', 'auto-loan', 'student-loan', 'personal-loan', 'other'],
-      admin: { description: 'Credit cards belong in Financial Accounts, not liabilities.' },
-    },
-    { name: 'openedAt', type: 'date' },
-    { name: 'closedAt', type: 'date' },
-    { name: 'interestRate', type: 'number', min: 0 },
-    { name: 'monthlyPayment', type: 'number', min: 0 },
-    { name: 'status', type: 'select', defaultValue: 'active', required: true, options: ['active', 'paid-off', 'closed'] },
-  ],
-}
+const HOLDING_TYPES = [
+  // Assets
+  { label: 'Checking', value: 'checking' },
+  { label: 'Savings', value: 'savings' },
+  { label: 'Cash', value: 'cash' },
+  { label: 'Brokerage', value: 'brokerage' },
+  { label: 'Retirement', value: 'retirement' },
+  { label: 'Crypto', value: 'crypto' },
+  { label: 'Property', value: 'property' },
+  { label: 'Vehicle', value: 'vehicle' },
+  // Liabilities
+  { label: 'Credit card', value: 'credit-card' },
+  { label: 'Mortgage', value: 'mortgage' },
+  { label: 'Auto loan', value: 'auto-loan' },
+  { label: 'Student loan', value: 'student-loan' },
+  { label: 'Personal loan', value: 'personal-loan' },
+  // Either
+  { label: 'Other', value: 'other' },
+]
 
-export const LiabilitySnapshots: CollectionConfig = {
-  slug: 'liability-snapshots',
-  admin: { group: 'Wallet', useAsTitle: 'snapshotDate' },
-  access: privateAccess,
-  fields: [
-    { name: 'liability', type: 'relationship', relationTo: 'liability-accounts', required: true },
-    { name: 'snapshotDate', type: 'date', required: true, index: true },
-    { name: 'remainingPrincipal', type: 'number', required: true, min: 0 },
-    { name: 'sourceStatement', type: 'relationship', relationTo: 'media' },
-    { name: 'notes', type: 'textarea' },
-  ],
-}
-
-export const AssetSnapshots: CollectionConfig = {
-  slug: 'asset-snapshots',
-  admin: { group: 'Wallet', useAsTitle: 'name' },
+/** Something you own or owe, tracked for net worth: a bank or card account, an investment account, a home, a loan. */
+export const Holdings: CollectionConfig = {
+  slug: 'holdings',
+  admin: { group: 'Wallet', useAsTitle: 'name', defaultColumns: ['name', 'side', 'holdingType', 'institution'] },
   access: privateAccess,
   fields: [
     { name: 'name', type: 'text', required: true },
-    { name: 'assetType', type: 'select', required: true, options: ['cash', 'property', 'retirement', 'investment', 'vehicle', 'other'] },
-    { name: 'snapshotDate', type: 'date', required: true, index: true },
-    { name: 'value', type: 'number', required: true, min: 0 },
+    {
+      name: 'side',
+      type: 'select',
+      required: true,
+      options: [
+        { label: 'Asset', value: 'asset' },
+        { label: 'Liability', value: 'liability' },
+      ],
+    },
+    { name: 'holdingType', type: 'select', required: true, options: HOLDING_TYPES },
+    { name: 'institution', type: 'text' },
+    {
+      name: 'account',
+      type: 'relationship',
+      relationTo: 'financial-accounts',
+      admin: { description: 'The imported bank or card account this tracks, if any.' },
+    },
+    { name: 'closed', type: 'checkbox', defaultValue: false, admin: { description: 'Sold, paid off or closed. Its history is kept.' } },
     { name: 'notes', type: 'textarea' },
   ],
 }
 
-export const IncomeTaxRecords: CollectionConfig = {
-  slug: 'income-tax-records',
-  admin: { group: 'Wallet', useAsTitle: 'description' },
+/** A holding's value for one year: the year-end value, or the latest value for the current year. */
+export const HoldingBalances: CollectionConfig = {
+  slug: 'holding-balances',
+  admin: { group: 'Wallet', useAsTitle: 'year', defaultColumns: ['holding', 'year', 'value', 'asOf'] },
   access: privateAccess,
   fields: [
-    { name: 'description', type: 'text', required: true },
-    { name: 'date', type: 'date', required: true, index: true },
-    {
-      name: 'recordType',
-      type: 'select',
-      required: true,
-      options: ['employment-income', 'interest', 'dividend', 'tax-withholding', 'estimated-tax-payment', 'other-income'],
-    },
-    { name: 'amount', type: 'number', required: true, min: 0 },
-    { name: 'taxWithheld', type: 'number', min: 0 },
-    { name: 'transaction', type: 'relationship', relationTo: 'transactions' },
+    { name: 'holding', type: 'relationship', relationTo: 'holdings', required: true, index: true },
+    { name: 'year', type: 'number', required: true, index: true },
+    { name: 'asOf', type: 'date', required: true },
+    { name: 'value', type: 'number', required: true, min: 0, admin: { description: 'Always positive; liabilities are subtracted in net worth.' } },
   ],
 }
 
-export const CapitalGainRecords: CollectionConfig = {
-  slug: 'capital-gain-records',
-  admin: { group: 'Wallet', useAsTitle: 'assetName' },
+export const TaxReturns: CollectionConfig = {
+  slug: 'tax-returns',
+  admin: { group: 'Wallet', useAsTitle: 'year', defaultColumns: ['year', 'wages', 'interestIncome', 'capitalGains', 'taxPaid'] },
   access: privateAccess,
   fields: [
-    { name: 'assetName', type: 'text', required: true },
-    { name: 'saleDate', type: 'date', required: true, index: true },
-    { name: 'proceeds', type: 'number', required: true, min: 0 },
-    { name: 'costBasis', type: 'number', required: true, min: 0 },
-    { name: 'gainType', type: 'select', required: true, options: ['short-term', 'long-term'] },
-    { name: 'taxPaid', type: 'number', min: 0 },
-    { name: 'brokerageStatement', type: 'relationship', relationTo: 'media' },
+    { name: 'year', type: 'number', required: true, unique: true, index: true },
+    { name: 'wages', type: 'number', min: 0, admin: { description: 'W-2 wages (box 1)' } },
+    { name: 'interestIncome', type: 'number', min: 0 },
+    { name: 'capitalGains', type: 'number', admin: { description: 'Net capital gain or loss; can be negative' } },
+    { name: 'taxPaid', type: 'number', min: 0, admin: { description: 'Total income tax for the year' } },
+    {
+      name: 'otherIncome',
+      type: 'array',
+      fields: [
+        { name: 'label', type: 'text', required: true },
+        { name: 'amount', type: 'number', required: true },
+      ],
+    },
+    { name: 'notes', type: 'textarea' },
   ],
 }

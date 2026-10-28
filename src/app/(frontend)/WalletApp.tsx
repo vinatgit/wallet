@@ -2,20 +2,21 @@
 
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import type { AccountData, LiabilityData, StatementData, TransactionData, WalletData } from '@/lib/wallet-data'
+import type { AccountData, StatementData, TransactionData, WalletData } from '@/lib/wallet-data'
 import {
   createCategory,
   deleteCategory,
   renameCategory,
-  saveLiability,
-  saveRecord,
   categorizeTransactions,
   moveStatement,
   undoStatement,
+  setAccountClosed,
   type ActionResult,
 } from './actions'
 import Dropdown, { type DropdownOption } from './Dropdown'
 import ImportDialog from './ImportDialog'
+import NetWorth from './NetWorth'
+import TaxReturns, { TaxChart } from './TaxReturns'
 import SimilarTransactionsDialog from './SimilarTransactionsDialog'
 import { findSimilar, merchantKey, merchantLabel, type SimilarMatch } from '@/lib/similar'
 import { NON_SPENDING_CATEGORIES, applyChoice, choiceOf, isSpendingKind } from '@/lib/categorize'
@@ -31,8 +32,6 @@ const usdCompact = new Intl.NumberFormat('en-US', { style: 'currency', currency:
 
 const UNCATEGORIZED = { id: -1, name: 'Uncategorized', color: '#a9b2b5' }
 const ACCOUNT_COLORS = ['#31515d', '#c77c4d', '#6f6684', '#4e7980', '#c5a14d', '#8c76a3']
-const ASSET_COLORS: Record<string, string> = { property: '#31515d', retirement: '#4e7980', cash: '#d88d5b', investment: '#8c76a3', vehicle: '#c5a14d', other: '#a9b2b5' }
-const ASSET_LABELS: Record<string, string> = { property: 'Property', retirement: 'Retirement', cash: 'Cash', investment: 'Investments', vehicle: 'Vehicles', other: 'Other' }
 const ACCOUNT_TYPE_LABELS: Record<AccountData['accountType'], string> = {
   checking: 'Checking account',
   savings: 'Savings account',
@@ -40,15 +39,6 @@ const ACCOUNT_TYPE_LABELS: Record<AccountData['accountType'], string> = {
   cash: 'Cash',
   brokerage: 'Brokerage',
 }
-const LIABILITY_TYPE_LABELS: Record<LiabilityData['liabilityType'], string> = {
-  mortgage: 'Mortgage',
-  'auto-loan': 'Auto loan',
-  'student-loan': 'Student loan',
-  'personal-loan': 'Personal loan',
-  other: 'Other loan',
-}
-const INCOME_TYPES = new Set(['employment-income', 'interest', 'dividend', 'other-income'])
-const TAX_TYPES = new Set(['tax-withholding', 'estimated-tax-payment'])
 
 /** Contribution to spending: purchases and fees count up, refunds count down, transfers and income are excluded. */
 function spendValue(t: TransactionData) {
@@ -67,16 +57,6 @@ function percentChange(current: number, previous: number) {
   if (previous < MIN_PERCENT_BASE) return null
   const change = ((current - previous) / previous) * 100
   return Math.abs(change) > MAX_PERCENT_CHANGE ? null : change
-}
-function todayIso() {
-  const now = new Date()
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-}
-/** Latest value on or before `end`, from points sorted oldest first. */
-function valueAt(points: Array<{ date: string; value: number }>, end: string) {
-  let value: number | null = null
-  for (const point of points) if (point.date <= end) value = point.value
-  return value
 }
 
 // ---------- Charts ----------
@@ -108,42 +88,8 @@ function LineChart({ current, previous }: { current: number[]; previous: number[
   )
 }
 
-type WorthYear = { year: number; assets: number; liabilities: number; net: number }
-
-function NetWorthChart({ years }: { years: WorthYear[] }) {
-  const maxAssets = Math.max(1, ...years.map(item => item.assets), ...years.map(item => item.net))
-  const maxLiabilities = Math.max(1, ...years.map(item => item.liabilities))
-  const step = years.length > 1 ? 500 / (years.length - 1) : 0
-  const center = (index: number) => (years.length > 1 ? 87 + index * step : 337)
-  const netY = (net: number) => 170 - (net / maxAssets) * 130
-  const line = years.map((item, index) => `${center(index)},${netY(item.net)}`).join(' ')
-  const area = years.length > 1 ? `M ${center(0)} 170 ${years.map((item, index) => `L ${center(index)} ${netY(item.net)}`).join(' ')} L ${center(years.length - 1)} 170 Z` : ''
-  return (
-    <svg viewBox="0 0 640 270" role="img" aria-label="Assets, liabilities, and net worth by year">
-      {[35, 85, 135].map(lineY => <line key={lineY} x1="30" y1={lineY} x2="620" y2={lineY} className="grid-line"/>)}
-      <line x1="30" y1="170" x2="620" y2="170" className="zero-line"/>
-      {area && <path d={area} className="net-worth-area"/>}
-      {years.map((item, index) => {
-        const x = center(index) - 17
-        const assetHeight = (item.assets / maxAssets) * 130
-        const liabilityHeight = (item.liabilities / maxLiabilities) * 60
-        return <g key={item.year} className="worth-year">
-          <rect x={x} y={170 - assetHeight} width="34" height={assetHeight} rx="5" className="asset-bar"><title>{`Assets ${usd.format(item.assets)}`}</title></rect>
-          <rect x={x} y="170" width="34" height={liabilityHeight} rx="5" className="liability-bar"><title>{`Liabilities ${usd.format(item.liabilities)}`}</title></rect>
-          <text x={x + 17} y={netY(item.net) - 9} textAnchor="middle" className="net-label">{usdCompact.format(item.net)}</text>
-          <text x={x + 17} y="255" textAnchor="middle">{item.year}</text>
-        </g>
-      })}
-      {years.length > 1 && <polyline points={line} className="net-worth-line"/>}
-      {years.map((item, index) => <circle key={item.year} cx={center(index)} cy={netY(item.net)} r="4" className="worth-dot"/>)}
-    </svg>
-  )
-}
-
 // ---------- App ----------
 
-type RecordKind = 'asset' | 'income' | 'investment'
-const RECORD_DEFAULT_TYPES: Record<RecordKind, string> = { asset: 'cash', income: 'employment-income', investment: 'long-term' }
 
 export default function WalletApp({ data, userName, userEmail }: { data: WalletData; userName: string; userEmail: string }) {
   const router = useRouter()
@@ -152,6 +98,9 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
   const categoriesById = useMemo(() => new Map(data.categories.map(category => [category.id, category])), [data.categories])
   const accountsById = useMemo(() => new Map(data.accounts.map(account => [account.id, account])), [data.accounts])
+  const openAccounts = useMemo(() => data.accounts.filter(account => !account.closed), [data.accounts])
+  const closedAccounts = useMemo(() => data.accounts.filter(account => account.closed), [data.accounts])
+  const accountLabel = (account: { nickname: string; lastFour: string }) => (account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname)
   const categoryOf = (id: number | null) => (id === null ? UNCATEGORIZED : categoriesById.get(id) ?? UNCATEGORIZED)
   const categoryOptions: DropdownOption[] = [
     { value: '', label: 'Uncategorized', color: UNCATEGORIZED.color },
@@ -170,6 +119,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     return [...set].sort((a, b) => a - b)
   }, [data.transactions])
 
+  const [balanceRequest, setBalanceRequest] = useState(0)
   const [activeView, setActiveView] = useState<'overview' | 'transactions' | 'accounts' | 'networth'>('overview')
   const [year, setYear] = useState(() => (latestTransaction ? yearOf(latestTransaction.date) : new Date().getFullYear()))
   const [period, setPeriod] = useState<'year' | 'month'>('year')
@@ -199,13 +149,9 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const [draftNames, setDraftNames] = useState<Record<number, string>>({})
   const [deletingCategory, setDeletingCategory] = useState<number | null>(null)
 
-  // Liabilities and other records
+  // Income, tax and capital-gain records
   const [addDataOpen, setAddDataOpen] = useState(false)
-  const [liabilityModalOpen, setLiabilityModalOpen] = useState(false)
-  const [editingLiability, setEditingLiability] = useState<LiabilityData | null>(null)
-  const [liabilityForm, setLiabilityForm] = useState({ nickname: '', type: 'mortgage', lender: '', balance: '', asOf: todayIso(), rate: '', payment: '' })
-  const [dataEntryType, setDataEntryType] = useState<RecordKind | null>(null)
-  const [recordForm, setRecordForm] = useState({ name: '', type: 'cash', amount: '', costBasis: '', withheld: '', taxPaid: '', date: todayIso(), notes: '' })
+  const [taxReturnRequest, setTaxReturnRequest] = useState(0)
 
   function act(action: () => Promise<ActionResult>, onSuccess?: () => void) {
     setNotice(null)
@@ -340,6 +286,33 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     URL.revokeObjectURL(url)
   }
 
+  const renderAccountCard = (account: (typeof data.accounts)[number], index: number) => <article className={`account-card ${account.closed ? 'closed' : ''}`} key={account.id}>
+    <div className="account-card-top"><span className="account-logo" style={{ backgroundColor: ACCOUNT_COLORS[index % ACCOUNT_COLORS.length] }}><Icon name={account.accountType === 'credit-card' ? 'card' : 'wallet'}/></span><a href={`/admin/collections/financial-accounts/${account.id}`} aria-label={`Edit ${account.nickname}`}>•••</a></div>
+    <p>{account.institution}</p>
+    <h3>{account.nickname}</h3>
+    <span>{ACCOUNT_TYPE_LABELS[account.accountType]}{account.lastFour ? ` •• ${account.lastFour}` : ''}{account.closed ? ' · Closed' : ''}</span>
+    <div className="account-stat"><span>Imported transactions</span><strong>{account.transactionCount.toLocaleString('en-US')}</strong></div>
+    <div className="account-actions">
+      <button type="button" className="text-button" disabled={!account.transactionCount} onClick={() => showAccountTransactions(account.id)}>View transactions</button>
+      <button type="button" className="text-button" disabled={pending} onClick={() => act(() => setAccountClosed(account.id, !account.closed))}>{account.closed ? 'Reopen' : 'Close account'}</button>
+    </div>
+  </article>
+
+  /** From an account card: open Transactions for that account, in the year of its latest transaction. */
+  function showAccountTransactions(accountId: number) {
+    const latest = data.transactions.filter(t => t.accountId === accountId).reduce<string>((max, t) => (t.date > max ? t.date : max), '')
+    if (latest) {
+      setYear(yearOf(latest))
+      setSelectedMonth(monthOf(latest))
+    }
+    setAccountFilter([String(accountId)])
+    setCategoryFilter([])
+    setSearch('')
+    setTransactionPage(1)
+    setActiveView('transactions')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   /** From the Overview breakdown: open Transactions filtered to one category, same period and accounts. */
   function showCategoryTransactions(filter: string) {
     setCategoryFilter([filter])
@@ -377,57 +350,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
   // ---------- Net worth and tax ----------
 
-  const worth = useMemo(() => {
-    const assetGroups = new Map<string, { type: string; points: Array<{ date: string; value: number }> }>()
-    for (const snapshot of data.assetSnapshots) {
-      const key = snapshot.name.trim().toLowerCase()
-      const group = assetGroups.get(key) ?? { type: snapshot.assetType, points: [] }
-      group.type = snapshot.assetType
-      group.points.push({ date: snapshot.date, value: snapshot.value })
-      assetGroups.set(key, group)
-    }
-    const liabilityPoints = data.liabilities.map(liability => liability.snapshots.map(snapshot => ({ date: snapshot.date, value: snapshot.balance })))
-    const dates = [...data.assetSnapshots.map(s => s.date), ...data.liabilities.flatMap(l => l.snapshots.map(s => s.date))].sort()
-    if (!dates.length) return null
 
-    const totalsAt = (end: string) => {
-      const assets = sum([...assetGroups.values()].map(group => valueAt(group.points, end) ?? 0))
-      const liabilities = sum(liabilityPoints.map(points => valueAt(points, end) ?? 0))
-      return { assets, liabilities, net: assets - liabilities }
-    }
-    const asOf = dates[dates.length - 1]
-    const firstYear = yearOf(dates[0])
-    const lastYear = yearOf(asOf)
-    const chartYears: WorthYear[] = []
-    for (let y = Math.max(firstYear, lastYear - 4); y <= lastYear; y += 1) chartYears.push({ year: y, ...totalsAt(`${y}-12-31`) })
-
-    const composition = new Map<string, number>()
-    for (const group of assetGroups.values()) {
-      const value = valueAt(group.points, asOf) ?? 0
-      if (value > 0) composition.set(group.type, (composition.get(group.type) ?? 0) + value)
-    }
-    return {
-      asOf,
-      current: totalsAt(asOf),
-      previousYearEnd: firstYear < lastYear ? totalsAt(`${lastYear - 1}-12-31`) : null,
-      chartYears,
-      composition: [...composition.entries()].map(([type, value]) => ({ type, value })).sort((a, b) => b.value - a.value),
-    }
-  }, [data.assetSnapshots, data.liabilities])
-
-  const taxYears = useMemo(() => {
-    const set = new Set([...data.incomeTax.map(r => yearOf(r.date)), ...data.capitalGains.map(r => yearOf(r.saleDate))])
-    if (!set.size) set.add(new Date().getFullYear())
-    return [...set].sort((a, b) => b - a)
-  }, [data.incomeTax, data.capitalGains])
-  const [taxYear, setTaxYear] = useState(() => taxYears[0])
-  if (!taxYears.includes(taxYear)) setTaxYear(taxYears[0])
-  const taxRecords = data.incomeTax.filter(r => yearOf(r.date) === taxYear)
-  const grossIncome = sum(taxRecords.filter(r => INCOME_TYPES.has(r.recordType)).map(r => r.amount))
-  const taxesPaid = sum(taxRecords.map(r => r.taxWithheld)) + sum(taxRecords.filter(r => TAX_TYPES.has(r.recordType)).map(r => r.amount))
-  const yearGains = data.capitalGains.filter(r => yearOf(r.saleDate) === taxYear)
-  const realizedGains = sum(yearGains.map(r => r.proceeds - r.costBasis))
-  const gainsTaxPaid = sum(yearGains.map(r => r.taxPaid))
 
   // ---------- Modals ----------
 
@@ -438,7 +361,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   }, [data.transactions])
 
   function openImportAction(statement: StatementData, mode: 'move' | 'undo') {
-    setMoveTarget(String(data.accounts.find(account => account.id !== statement.accountId)?.id ?? ''))
+    setMoveTarget(String(openAccounts.find(account => account.id !== statement.accountId)?.id ?? ''))
     setImportAction({ statement, mode })
   }
 
@@ -457,45 +380,18 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     setImportOpen(true)
   }
 
-  function openLiability(liability?: LiabilityData) {
-    setEditingLiability(liability ?? null)
-    setLiabilityForm({
-      nickname: liability?.nickname ?? '',
-      type: liability?.liabilityType ?? 'mortgage',
-      lender: liability?.lender ?? '',
-      balance: '',
-      asOf: todayIso(),
-      rate: liability?.interestRate != null ? String(liability.interestRate) : '',
-      payment: liability?.monthlyPayment != null ? String(liability.monthlyPayment) : '',
-    })
-    setLiabilityModalOpen(true)
-  }
 
-  function submitLiability() {
-    const form = new FormData()
-    if (editingLiability) form.set('liabilityId', String(editingLiability.id))
-    for (const [key, value] of Object.entries(liabilityForm)) form.set(key, value)
-    act(() => saveLiability(form), () => setLiabilityModalOpen(false))
-  }
-
-  function openRecord(kind: RecordKind) {
-    setRecordForm({ name: '', type: RECORD_DEFAULT_TYPES[kind], amount: '', costBasis: '', withheld: '', taxPaid: '', date: todayIso(), notes: '' })
-    setDataEntryType(kind)
-  }
-
-  function submitRecord() {
-    if (!dataEntryType) return
-    const form = new FormData()
-    form.set('kind', dataEntryType)
-    for (const [key, value] of Object.entries(recordForm)) form.set(key, value)
-    act(() => saveRecord(form), () => setDataEntryType(null))
-  }
-
-  function chooseDataFlow(type: 'statement' | 'liability' | RecordKind) {
+  function chooseDataFlow(type: 'statement' | 'networth' | 'tax') {
     setAddDataOpen(false)
     if (type === 'statement') openImport()
-    else if (type === 'liability') openLiability()
-    else openRecord(type)
+    else if (type === 'networth') {
+      setActiveView('networth')
+      setBalanceRequest(count => count + 1)
+    }
+    else {
+      setActiveView('networth')
+      setTaxReturnRequest(count => count + 1)
+    }
   }
 
   function saveCategoryName(id: number, original: string) {
@@ -582,7 +478,10 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             ariaLabel="Filter by account"
             allLabel="All accounts"
             noun="accounts"
-            options={data.accounts.map(account => ({ value: String(account.id), label: account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname }))}
+            options={[
+              ...openAccounts.map(account => ({ value: String(account.id), label: accountLabel(account) })),
+              ...closedAccounts.map(account => ({ value: String(account.id), label: accountLabel(account), group: 'Closed' })),
+            ]}
             value={accountFilter}
             onChange={value => { setAccountFilter(value); setTransactionPage(1) }}
           />
@@ -744,43 +643,24 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
         {activeView === 'accounts' && <section className="accounts-view">
           <div className="accounts-summary">
-            <article className="account-total"><p className="section-label">ACCOUNTS</p><h2>{data.accounts.length} account{data.accounts.length === 1 ? '' : 's'}</h2><span>{data.statements[0] ? `Last import ${formatDay(data.statements[0].createdAt.slice(0, 10))}` : 'Accounts are created when you import a statement'}</span></article>
+            <article className="account-total"><p className="section-label">ACCOUNTS</p><h2>{openAccounts.length} open account{openAccounts.length === 1 ? '' : 's'}</h2><span>{data.statements[0] ? `Last import ${formatDay(data.statements[0].createdAt.slice(0, 10))}` : 'Accounts are created when you import a statement'}{closedAccounts.length ? ` · ${closedAccounts.length} closed` : ''}</span></article>
             <button className="btn primary" onClick={openImport}><Icon name="upload"/>Import a statement</button>
           </div>
           {data.accounts.length === 0
             ? <p className="wallet-muted">No accounts yet. Import a statement and you can create the account as part of the import.</p>
-            : <div className="account-grid">
-              {data.accounts.map((account, index) => <article className="account-card" key={account.id}>
-                <div className="account-card-top"><span className="account-logo" style={{ backgroundColor: ACCOUNT_COLORS[index % ACCOUNT_COLORS.length] }}><Icon name={account.accountType === 'credit-card' ? 'card' : 'wallet'}/></span><a href={`/admin/collections/financial-accounts/${account.id}`} aria-label={`Edit ${account.nickname}`}>•••</a></div>
-                <p>{account.institution}</p>
-                <h3>{account.nickname}</h3>
-                <span>{ACCOUNT_TYPE_LABELS[account.accountType]}{account.lastFour ? ` •• ${account.lastFour}` : ''}</span>
-                <div className="account-stat"><span>Imported transactions</span><strong>{account.transactionCount.toLocaleString('en-US')}</strong></div>
-              </article>)}
-            </div>}
-          <section className="liability-section">
-            <div className="liability-heading">
-              <div><p className="section-label">LIABILITIES</p><h2>Loans & balances</h2><span>Balances are saved as dated snapshots for annual net worth.</span></div>
-              <button className="btn secondary" onClick={() => openLiability()}><span className="plus">+</span>Add liability</button>
-            </div>
-            {data.liabilities.length === 0
-              ? <p className="wallet-muted">No loans recorded. Add a mortgage, auto loan or other debt to include it in net worth.</p>
-              : <div className="liability-grid">
-                {data.liabilities.map(item => {
-                  const latest = item.snapshots[item.snapshots.length - 1]
-                  return <article className="liability-card" key={item.id}>
-                    <div className="liability-card-head"><span>{LIABILITY_TYPE_LABELS[item.liabilityType]}</span><i>{item.status === 'active' ? 'Active' : item.status === 'paid-off' ? 'Paid off' : 'Closed'}</i></div>
-                    <p>{item.lender}</p><h3>{item.nickname}</h3>
-                    <div className="liability-balance"><span>Remaining balance</span><strong>{latest ? usdExact.format(latest.balance) : '—'}</strong><small>{latest ? `As of ${formatDay(latest.date)}` : 'No balance recorded'}</small></div>
-                    <div className="loan-details">
-                      {item.interestRate != null && <span>{item.interestRate}% APR</span>}
-                      {item.monthlyPayment != null && <span>{usd.format(item.monthlyPayment)}/month</span>}
-                    </div>
-                    <button className="text-button" onClick={() => openLiability(item)}>Record a new balance →</button>
-                  </article>
-                })}
-              </div>}
-          </section>
+            : <>
+              {openAccounts.length === 0 && <p className="wallet-muted">All your accounts are closed.</p>}
+              <div className="account-grid">
+                {openAccounts.map((account, index) => renderAccountCard(account, index))}
+              </div>
+              {closedAccounts.length > 0 && <details className="closed-group">
+                <summary><Icon name="chevron" size={14}/>Closed accounts <span>{closedAccounts.length}</span></summary>
+                <p className="wallet-muted">Hidden from filters and imports. Their transactions still count in your history.</p>
+                <div className="account-grid">
+                  {closedAccounts.map((account, index) => renderAccountCard(account, openAccounts.length + index))}
+                </div>
+              </details>}
+            </>}
           <section className="panel import-history">
             <div className="panel-heading"><div><p className="section-label">DATA SOURCES</p><h3>Recent imports</h3></div></div>
             {data.statements.length === 0 && <p className="wallet-muted">No statements imported yet.</p>}
@@ -793,7 +673,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
                   {statement.status === 'imported' ? `${rowsPerStatement.get(statement.id) ?? 0} transactions` : statement.status === 'failed' ? `Failed after ${statement.importedCount}` : 'Incomplete'}
                 </span>
                 <div className="wallet-import-actions">
-                  {data.accounts.length > 1 && <button className="text-button" onClick={() => openImportAction(statement, 'move')}>Move</button>}
+                  {openAccounts.some(item => item.id !== statement.accountId) && <button className="text-button" onClick={() => openImportAction(statement, 'move')}>Move</button>}
                   <button className="text-button wallet-danger-text" onClick={() => openImportAction(statement, 'undo')}>Undo</button>
                 </div>
               </div>
@@ -802,53 +682,16 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         </section>}
 
         {activeView === 'networth' && <section className="networth-view">
-          {!worth ? <section className="panel wallet-empty">
-            <div className="import-icon"><Icon name="trend" size={24}/></div>
-            <h3>No balances recorded yet</h3>
-            <p>Add what you own (cash, property, retirement, investments) and what you owe. Each entry is a dated snapshot, so recording a balance at every year-end shows how your net worth changes.</p>
-            <div className="modal-actions"><button className="btn secondary" onClick={() => openLiability()}>Add a liability</button><button className="btn primary" onClick={() => openRecord('asset')}>Add an asset balance</button></div>
-          </section> : <>
-          <div className="networth-grid">
-            <article className="panel worth-chart">
-              <div className="panel-heading">
-                <div><p className="section-label">YEAR-END VIEW</p><h3>Assets, liabilities & net worth</h3></div>
-                <div className="worth-legend"><span className="assets"></span>Assets<span className="liabilities"></span>Liabilities<span className="net"></span>Net worth</div>
-              </div>
-              <NetWorthChart years={worth.chartYears}/>
-            </article>
-            <article className="panel allocation-panel">
-              <div className="panel-heading"><div><p className="section-label">COMPOSITION</p><h3>Assets & liabilities</h3></div><button className="text-button" onClick={() => openRecord('asset')}>Add balance</button></div>
-              <div className="allocation-list">
-                {worth.composition.length === 0 && <p className="wallet-muted">No asset balances yet.</p>}
-                {worth.composition.map(item => <div key={item.type}><span>{ASSET_LABELS[item.type] ?? item.type}<strong>{usd.format(item.value)}</strong></span><i><b style={{ width: `${worth.current.assets > 0 ? (item.value / worth.current.assets) * 100 : 0}%`, backgroundColor: ASSET_COLORS[item.type] ?? '#a9b2b5' }}></b></i></div>)}
-              </div>
-              <div className="liability-total"><span>Loans</span><strong>−{usd.format(worth.current.liabilities)}</strong></div>
-            </article>
-          </div>
-          <div className="snapshot-bar">
-            <div><p className="section-label">CURRENT SNAPSHOT</p><span>As of {formatDay(worth.asOf, { month: 'long', day: 'numeric', year: 'numeric' })}</span></div>
-          </div>
-          <section className="worth-hero">
-            <div>
-              <p>Household net worth</p><h2>{usd.format(worth.current.net)}</h2>
-              {worth.previousYearEnd && <span className="worth-change">{worth.current.net >= worth.previousYearEnd.net ? '↑' : '↓'} {usd.format(Math.abs(worth.current.net - worth.previousYearEnd.net))}{worth.previousYearEnd.net > 0 ? ` · ${Math.abs(((worth.current.net - worth.previousYearEnd.net) / worth.previousYearEnd.net) * 100).toFixed(1)}%` : ''} since last year-end</span>}
-            </div>
-            <div className="worth-equation"><div><span>Total assets</span><strong>{usd.format(worth.current.assets)}</strong></div><i>−</i><div><span>Total liabilities</span><strong>{usd.format(worth.current.liabilities)}</strong></div></div>
-          </section>
-          </>}
-          <section className="panel tax-panel">
-            <div className="panel-heading">
-              <div><p className="section-label">{taxYear} CASH FLOW & TAX</p><h3>Income and taxes</h3></div>
-              <Dropdown ariaLabel="Tax year" icon={<Icon name="calendar"/>} options={taxYears.map(y => ({ value: String(y), label: String(y) }))} value={String(taxYear)} onChange={value => setTaxYear(Number(value))}/>
-            </div>
-            <div className="tax-metrics">
-              <div><span>Gross income</span><strong>{usd.format(grossIncome)}</strong><small>Salary, interest & dividends</small></div>
-              <div><span>Taxes paid</span><strong>{usd.format(taxesPaid)}</strong><small>Withholding & estimated payments</small></div>
-              <div><span>Realized capital gains</span><strong>{realizedGains < 0 ? '−' : ''}{usd.format(Math.abs(realizedGains))}</strong><small>{yearGains.length} sale{yearGains.length === 1 ? '' : 's'} recorded</small></div>
-              <div><span>Tax paid on gains</span><strong>{usd.format(gainsTaxPaid)}</strong><small>As entered with each sale</small></div>
-            </div>
-            <div className="data-note"><Icon name="receipt"/><span>Add income and tax records with <strong>Add data → Income or tax</strong>, and sales with <strong>Add data → Capital gain</strong>, using your W-2 and brokerage statements.</span></div>
-          </section>
+          <NetWorth
+            holdings={data.holdings}
+            accounts={data.accounts}
+            firstYear={years[0]}
+            pending={pending}
+            act={act}
+            balanceRequest={balanceRequest}
+            sideChart={data.taxReturns.length ? <TaxChart taxReturns={data.taxReturns}/> : null}
+          />
+          <TaxReturns taxReturns={data.taxReturns} pending={pending} act={act} request={taxReturnRequest}/>
         </section>}
       </main>
 
@@ -860,10 +703,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <p>Choose a source. Each record will be attached to the relevant reporting period.</p>
           <div className="data-flow-grid">
             <button onClick={() => chooseDataFlow('statement')}><span><Icon name="upload"/></span><div><strong>Bank statement</strong><small>Import bank or credit-card transactions</small></div><b>→</b></button>
-            <button onClick={() => chooseDataFlow('asset')}><span><Icon name="wallet"/></span><div><strong>Asset balance</strong><small>Cash, property, retirement, or investments</small></div><b>→</b></button>
-            <button onClick={() => chooseDataFlow('liability')}><span><Icon name="card"/></span><div><strong>Liability account</strong><small>Mortgage, auto loan, or other debt</small></div><b>→</b></button>
-            <button onClick={() => chooseDataFlow('income')}><span><Icon name="receipt"/></span><div><strong>Income or tax</strong><small>Income, withholding, or estimated payment</small></div><b>→</b></button>
-            <button onClick={() => chooseDataFlow('investment')}><span><Icon name="trend"/></span><div><strong>Capital gain</strong><small>Sale proceeds, cost basis, and holding period</small></div><b>→</b></button>
+            <button onClick={() => chooseDataFlow('networth')}><span><Icon name="wallet"/></span><div><strong>Account balances</strong><small>Bank, investment and loan balances for net worth</small></div><b>→</b></button>
+            <button onClick={() => chooseDataFlow('tax')}><span><Icon name="receipt"/></span><div><strong>Tax return details</strong><small>A year&apos;s wages, interest, capital gains and tax paid</small></div><b>→</b></button>
           </div>
         </section>
       </div>}
@@ -895,7 +736,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
                 <label className="wide"><span>Move to</span>
                   <Dropdown
                     ariaLabel="Account to move to"
-                    options={data.accounts.filter(account => account.id !== statement.accountId).map(account => ({ value: String(account.id), label: account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname }))}
+                    options={openAccounts.filter(account => account.id !== statement.accountId).map(account => ({ value: String(account.id), label: account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname }))}
                     value={moveTarget}
                     onChange={setMoveTarget}
                   />
@@ -914,7 +755,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
       })()}
 
       {importOpen && <ImportDialog
-        accounts={data.accounts}
+        accounts={openAccounts}
         categories={data.categories}
         transactions={data.transactions}
         holderName={userName}
@@ -960,58 +801,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         </section>
       </div>}
 
-      {liabilityModalOpen && <div className="modal-backdrop" onMouseDown={() => !pending && setLiabilityModalOpen(false)}>
-        <section className="import-modal liability-modal" onMouseDown={event => event.stopPropagation()}>
-          <button className="modal-close" onClick={() => setLiabilityModalOpen(false)} aria-label="Close"><Icon name="x"/></button>
-          <p className="section-label">{editingLiability ? 'NEW BALANCE SNAPSHOT' : 'NEW LIABILITY ACCOUNT'}</p>
-          <h2>{editingLiability ? `Update ${editingLiability.nickname}` : 'Add a liability'}</h2>
-          <p>Use the remaining principal from your lender statement, not the sum of future payments.</p>
-          <div className="liability-form">
-            {!editingLiability && <>
-              <label><span>Account nickname</span><input value={liabilityForm.nickname} onChange={event => setLiabilityForm(form => ({ ...form, nickname: event.target.value }))} placeholder="e.g. Family Car Loan"/></label>
-              <label><span>Liability type</span><select value={liabilityForm.type} onChange={event => setLiabilityForm(form => ({ ...form, type: event.target.value }))}>
-                <option value="mortgage">Mortgage</option><option value="auto-loan">Auto loan</option><option value="student-loan">Student loan</option><option value="personal-loan">Personal loan</option><option value="other">Other loan</option>
-              </select></label>
-              <label className="wide"><span>Lender</span><input value={liabilityForm.lender} onChange={event => setLiabilityForm(form => ({ ...form, lender: event.target.value }))} placeholder="Lender name"/></label>
-            </>}
-            <label><span>Remaining balance</span><div className="money-input"><b>$</b><input type="number" min="0" step="0.01" value={liabilityForm.balance} onChange={event => setLiabilityForm(form => ({ ...form, balance: event.target.value }))} placeholder="0.00"/></div></label>
-            <label><span>Balance date</span><input type="date" value={liabilityForm.asOf} onChange={event => setLiabilityForm(form => ({ ...form, asOf: event.target.value }))}/></label>
-            <label><span>Interest rate</span><div className="suffix-input"><input type="number" step="0.01" value={liabilityForm.rate} onChange={event => setLiabilityForm(form => ({ ...form, rate: event.target.value }))} placeholder="0.00"/><b>%</b></div></label>
-            <label><span>Monthly payment</span><div className="money-input"><b>$</b><input type="number" min="0" step="0.01" value={liabilityForm.payment} onChange={event => setLiabilityForm(form => ({ ...form, payment: event.target.value }))} placeholder="0"/></div></label>
-          </div>
-          <div className="modal-actions"><button className="btn secondary" onClick={() => setLiabilityModalOpen(false)}>Cancel</button><button className="btn primary" disabled={pending || !liabilityForm.balance || (!editingLiability && (!liabilityForm.nickname.trim() || !liabilityForm.lender.trim()))} onClick={submitLiability}>{pending ? 'Saving…' : editingLiability ? 'Save snapshot' : 'Add liability'}</button></div>
-        </section>
-      </div>}
 
-      {dataEntryType && <div className="modal-backdrop" onMouseDown={() => !pending && setDataEntryType(null)}>
-        <section className="import-modal data-entry-modal" onMouseDown={event => event.stopPropagation()}>
-          <button className="modal-close" onClick={() => setDataEntryType(null)} aria-label="Close"><Icon name="x"/></button>
-          <p className="section-label">NEW {dataEntryType === 'investment' ? 'CAPITAL GAIN' : dataEntryType.toUpperCase()} RECORD</p>
-          <h2>{dataEntryType === 'asset' ? 'Add an asset balance' : dataEntryType === 'income' ? 'Add income or tax' : 'Add a realized gain'}</h2>
-          <p>{dataEntryType === 'investment'
-            ? 'Use your brokerage statement so cost basis and holding period are accurate.'
-            : dataEntryType === 'asset'
-              ? 'Record the value on a specific date. Use the same name each time you update an asset so its history lines up.'
-              : 'Enter the amount and effective date for this financial record.'}</p>
-          <div className="liability-form">
-            <label className="wide"><span>{dataEntryType === 'asset' ? 'Asset name' : dataEntryType === 'income' ? 'Source or description' : 'Security or asset sold'}</span><input value={recordForm.name} onChange={e => setRecordForm(f => ({ ...f, name: e.target.value }))} placeholder={dataEntryType === 'asset' ? 'e.g. Primary Home' : dataEntryType === 'income' ? 'e.g. Employer salary' : 'e.g. VTI shares'}/></label>
-            <label><span>Type</span><select value={recordForm.type} onChange={e => setRecordForm(f => ({ ...f, type: e.target.value }))}>
-              {dataEntryType === 'asset'
-                ? <><option value="cash">Cash</option><option value="property">Property</option><option value="retirement">Retirement</option><option value="investment">Investment</option><option value="vehicle">Vehicle</option><option value="other">Other asset</option></>
-                : dataEntryType === 'income'
-                  ? <><option value="employment-income">Employment income</option><option value="interest">Interest</option><option value="dividend">Dividend</option><option value="other-income">Other income</option><option value="tax-withholding">Tax withholding</option><option value="estimated-tax-payment">Estimated tax payment</option></>
-                  : <><option value="long-term">Long-term</option><option value="short-term">Short-term</option></>}
-            </select></label>
-            <label><span>{dataEntryType === 'investment' ? 'Sale proceeds' : dataEntryType === 'asset' ? 'Value' : 'Amount'}</span><div className="money-input"><b>$</b><input type="number" min="0" step="0.01" value={recordForm.amount} onChange={e => setRecordForm(f => ({ ...f, amount: e.target.value }))} placeholder="0.00"/></div></label>
-            {dataEntryType === 'investment' && <label><span>Cost basis</span><div className="money-input"><b>$</b><input type="number" min="0" step="0.01" value={recordForm.costBasis} onChange={e => setRecordForm(f => ({ ...f, costBasis: e.target.value }))} placeholder="0.00"/></div></label>}
-            {dataEntryType === 'investment' && <label><span>Tax paid</span><div className="money-input"><b>$</b><input type="number" min="0" step="0.01" value={recordForm.taxPaid} onChange={e => setRecordForm(f => ({ ...f, taxPaid: e.target.value }))} placeholder="Optional"/></div></label>}
-            {dataEntryType === 'income' && INCOME_TYPES.has(recordForm.type) && <label><span>Tax withheld</span><div className="money-input"><b>$</b><input type="number" min="0" step="0.01" value={recordForm.withheld} onChange={e => setRecordForm(f => ({ ...f, withheld: e.target.value }))} placeholder="0.00"/></div></label>}
-            <label><span>{dataEntryType === 'investment' ? 'Sale date' : dataEntryType === 'asset' ? 'Balance date' : 'Effective date'}</span><input type="date" value={recordForm.date} onChange={e => setRecordForm(f => ({ ...f, date: e.target.value }))}/></label>
-            {dataEntryType === 'asset' && <label className="wide"><span>Notes</span><input value={recordForm.notes} onChange={e => setRecordForm(f => ({ ...f, notes: e.target.value }))} placeholder="Optional notes"/></label>}
-          </div>
-          <div className="modal-actions"><button className="btn secondary" onClick={() => setDataEntryType(null)}>Cancel</button><button className="btn primary" disabled={pending || !recordForm.name.trim() || !recordForm.amount || (dataEntryType === 'investment' && !recordForm.costBasis)} onClick={submitRecord}>{pending ? 'Saving…' : 'Save record'}</button></div>
-        </section>
-      </div>}
     </div>
   )
 }

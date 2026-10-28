@@ -11,6 +11,8 @@ export type AccountData = {
   accountType: 'checking' | 'savings' | 'credit-card' | 'cash' | 'brokerage'
   lastFour: string
   transactionCount: number
+  /** Closed accounts are hidden from pickers and grouped separately; their history still counts. */
+  closed: boolean
 }
 
 export type CategoryData = { id: Id; name: string; color: string }
@@ -47,43 +49,35 @@ export type StatementData = {
   createdAt: string
 }
 
-export type LiabilityData = {
-  id: Id
-  nickname: string
-  lender: string
-  liabilityType: 'mortgage' | 'auto-loan' | 'student-loan' | 'personal-loan' | 'other'
-  interestRate: number | null
-  monthlyPayment: number | null
-  status: 'active' | 'paid-off' | 'closed'
-  /** All balance snapshots, oldest first. */
-  snapshots: Array<{ date: string; balance: number }>
-}
+export type HoldingSide = 'asset' | 'liability'
+export type HoldingType =
+  | 'checking' | 'savings' | 'cash' | 'brokerage' | 'retirement' | 'crypto' | 'property' | 'vehicle'
+  | 'credit-card' | 'mortgage' | 'auto-loan' | 'student-loan' | 'personal-loan' | 'other'
 
-export type AssetSnapshotData = {
+/** Something you own or owe, with its value for each year. */
+export type HoldingData = {
   id: Id
   name: string
-  assetType: 'cash' | 'property' | 'retirement' | 'investment' | 'vehicle' | 'other'
-  date: string
-  value: number
+  side: HoldingSide
+  holdingType: HoldingType
+  institution: string
+  /** The imported bank or card account this tracks, if any. */
+  accountId: Id | null
+  closed: boolean
+  /** One value per year, oldest first. */
+  balances: Array<{ year: number; value: number; asOf: string }>
 }
 
-export type IncomeTaxData = {
+export type TaxReturnData = {
   id: Id
-  description: string
-  date: string
-  recordType: 'employment-income' | 'interest' | 'dividend' | 'tax-withholding' | 'estimated-tax-payment' | 'other-income'
-  amount: number
-  taxWithheld: number
-}
-
-export type CapitalGainData = {
-  id: Id
-  assetName: string
-  saleDate: string
-  proceeds: number
-  costBasis: number
-  gainType: 'short-term' | 'long-term'
+  year: number
+  wages: number
+  interestIncome: number
+  /** Net gain, or a loss as a negative number. */
+  capitalGains: number
   taxPaid: number
+  otherIncome: Array<{ label: string; amount: number }>
+  notes: string
 }
 
 export type WalletData = {
@@ -91,10 +85,8 @@ export type WalletData = {
   categories: CategoryData[]
   transactions: TransactionData[]
   statements: StatementData[]
-  liabilities: LiabilityData[]
-  assetSnapshots: AssetSnapshotData[]
-  incomeTax: IncomeTaxData[]
-  capitalGains: CapitalGainData[]
+  holdings: HoldingData[]
+  taxReturns: TaxReturnData[]
 }
 
 /** A relationship field holds either an id or the populated document. */
@@ -114,16 +106,14 @@ const day = (value: unknown) => (typeof value === 'string' ? value.slice(0, 10) 
 export async function loadWalletData(payload: Payload): Promise<WalletData> {
   const all = { depth: 0, pagination: false, overrideAccess: true } as const
 
-  const [accounts, categories, transactions, statements, liabilities, liabilitySnapshots, assets, incomeTax, gains] = await Promise.all([
+  const [accounts, categories, transactions, statements, holdings, holdingBalances, taxReturns] = await Promise.all([
     payload.find({ collection: 'financial-accounts', sort: 'nickname', ...all }),
     payload.find({ collection: 'expense-categories', sort: 'name', ...all }),
     payload.find({ collection: 'transactions', sort: '-date', ...all }),
     payload.find({ collection: 'statements', sort: '-createdAt', limit: 50, depth: 0, overrideAccess: true }),
-    payload.find({ collection: 'liability-accounts', sort: 'nickname', ...all }),
-    payload.find({ collection: 'liability-snapshots', sort: 'snapshotDate', ...all }),
-    payload.find({ collection: 'asset-snapshots', sort: 'snapshotDate', ...all }),
-    payload.find({ collection: 'income-tax-records', sort: '-date', ...all }),
-    payload.find({ collection: 'capital-gain-records', sort: '-saleDate', ...all }),
+    payload.find({ collection: 'holdings', sort: 'name', ...all }),
+    payload.find({ collection: 'holding-balances', sort: 'year', ...all }),
+    payload.find({ collection: 'tax-returns', sort: '-year', ...all }),
   ])
 
   const countByAccount = new Map<Id, number>()
@@ -155,6 +145,7 @@ export async function loadWalletData(payload: Payload): Promise<WalletData> {
       accountType: doc.accountType,
       lastFour: doc.lastFour ?? '',
       transactionCount: countByAccount.get(doc.id) ?? 0,
+      closed: doc.active === false,
     })),
     categories: categories.docs.map(doc => ({ id: doc.id, name: doc.name, color: doc.color })),
     transactions: transactionData,
@@ -169,41 +160,27 @@ export async function loadWalletData(payload: Payload): Promise<WalletData> {
       skippedCount: doc.skippedCount ?? 0,
       createdAt: doc.createdAt,
     })),
-    liabilities: liabilities.docs.map(doc => ({
-      id: doc.id,
-      nickname: doc.nickname,
-      lender: doc.lender,
-      liabilityType: doc.liabilityType,
-      interestRate: doc.interestRate ?? null,
-      monthlyPayment: doc.monthlyPayment ?? null,
-      status: doc.status,
-      snapshots: liabilitySnapshots.docs
-        .filter(snapshot => relationId(snapshot.liability) === doc.id)
-        .map(snapshot => ({ date: day(snapshot.snapshotDate), balance: snapshot.remainingPrincipal })),
-    })),
-    assetSnapshots: assets.docs.map(doc => ({
+    holdings: holdings.docs.map(doc => ({
       id: doc.id,
       name: doc.name,
-      assetType: doc.assetType,
-      date: day(doc.snapshotDate),
-      value: doc.value,
+      side: doc.side,
+      holdingType: doc.holdingType,
+      institution: doc.institution ?? '',
+      accountId: relationId(doc.account),
+      closed: Boolean(doc.closed),
+      balances: holdingBalances.docs
+        .filter(balance => relationId(balance.holding) === doc.id)
+        .map(balance => ({ year: balance.year, value: balance.value, asOf: day(balance.asOf) })),
     })),
-    incomeTax: incomeTax.docs.map(doc => ({
+    taxReturns: taxReturns.docs.map(doc => ({
       id: doc.id,
-      description: doc.description,
-      date: day(doc.date),
-      recordType: doc.recordType,
-      amount: doc.amount,
-      taxWithheld: doc.taxWithheld ?? 0,
-    })),
-    capitalGains: gains.docs.map(doc => ({
-      id: doc.id,
-      assetName: doc.assetName,
-      saleDate: day(doc.saleDate),
-      proceeds: doc.proceeds,
-      costBasis: doc.costBasis,
-      gainType: doc.gainType,
+      year: doc.year,
+      wages: doc.wages ?? 0,
+      interestIncome: doc.interestIncome ?? 0,
+      capitalGains: doc.capitalGains ?? 0,
       taxPaid: doc.taxPaid ?? 0,
+      otherIncome: (doc.otherIncome ?? []).map(item => ({ label: item.label, amount: item.amount })),
+      notes: doc.notes ?? '',
     })),
   }
 }
