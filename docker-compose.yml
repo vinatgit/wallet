@@ -8,10 +8,12 @@ services:
     env_file: .env
     environment:
       DATABASE_URI: file:/app/data/wallet.db
-      NEXT_PUBLIC_SERVER_URL: http://localhost:${WALLET_PORT:-3000}
+      # The address you open the app at. start.sh sets these in .env; see .env.example.
+      NEXT_PUBLIC_SERVER_URL: ${WALLET_URL:-http://wallet.localhost}
+      WALLET_PORT: ${WALLET_PORT:-80}
     ports:
       # Bound to 127.0.0.1 so the app is only reachable from this computer.
-      - "127.0.0.1:${WALLET_PORT:-3000}:3000"
+      - "127.0.0.1:${WALLET_PORT:-80}:3000"
     volumes:
       - ./data:/app/data
       - ./uploads:/app/uploads

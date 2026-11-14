@@ -2,7 +2,11 @@ import type { CollectionConfig } from 'payload'
 
 export const Admins: CollectionConfig = {
   slug: 'admins',
-  auth: true,
+  auth: {
+    // The app is served over plain http on this Mac only (http://wallet.localhost), so the
+    // login cookie mustn't be secure-only.
+    cookies: { secure: false, sameSite: 'Lax' },
+  },
   admin: { useAsTitle: 'name', defaultColumns: ['name', 'email'] },
   access: {
     create: async ({ req }) => Boolean(req.user) || (await req.payload.count({ collection: 'admins', overrideAccess: true })).totalDocs === 0,

@@ -15,6 +15,9 @@ data/
 uploads/
 backups/
 
+# start.sh's lock while it runs
+.start.lock/
+
 # Logs and OS files
 *.log
 .DS_Store

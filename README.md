@@ -8,6 +8,31 @@ the database and uploaded statements live in this project folder.
 
 Both are gitignored so your financial data is never committed.
 
+## Quick start
+
+```bash
+./start.sh
+```
+
+On macOS, it installs whatever is missing (Homebrew, `docker`, `docker-compose` and
+Colima), starts Colima, creates `.env` with a generated secret, adds `wallet.localhost` to
+`/etc/hosts` (asks for your Mac password), then builds and starts the app and opens
+http://wallet.localhost in your browser. If port 80 isn't available it uses
+http://wallet.localhost:3000 instead and remembers that in `.env`. It's safe to re-run any time,
+for example after pulling new code: it never overwrites your secret or your data.
+
+To stop it:
+
+```bash
+./stop.sh
+```
+
+This shuts the app down cleanly (`docker-compose down`) and removes the `/etc/hosts` line that
+`start.sh` added. Your data is untouched, and Colima keeps running. Because the line is
+added and removed each time, both scripts ask for your Mac password.
+
+The sections below describe the same steps by hand.
+
 ## Requirements
 
 A Docker engine, the `docker` CLI and `docker-compose`. On macOS with Homebrew:
@@ -38,10 +63,16 @@ Docker Desktop or OrbStack work too; they bundle all three.
    docker-compose up -d --build
    ```
 
-3. Open http://localhost:3000/admin and create your administrator account, including
+3. Point the app's name at your computer (one time):
+
+   ```bash
+   echo "127.0.0.1 wallet.localhost  # Wallet app" | sudo tee -a /etc/hosts
+   ```
+
+4. Open http://wallet.localhost/admin and create your administrator account, including
    your name (the dashboard greets you by it, and imports use it to recognise transfers
    between your own accounts). After the first account exists, sign-up is closed. The
-   dashboard at http://localhost:3000 uses the same login.
+   dashboard at http://wallet.localhost uses the same login.
 
 ## Everyday use
 
@@ -64,8 +95,10 @@ whenever the Docker engine starts (unless you stopped it with `docker-compose do
 With Colima, the engine itself needs `colima start` after a reboot unless you ran
 `brew services start colima`.
 
-The app is bound to `127.0.0.1`, so it is reachable only from this computer.
-To use a different port, set `WALLET_PORT` in `.env`.
+The app is bound to `127.0.0.1`, so it is reachable only from this computer. It's served at
+http://wallet.localhost (and http://localhost also works). To change the name or port, set
+`WALLET_HOST`, `WALLET_PORT` and `WALLET_URL` in `.env` (see `.env.example`), or just set
+`WALLET_HOST` and run `./start.sh`, which fills in the rest and updates `/etc/hosts`.
 
 ## Using the app
 
