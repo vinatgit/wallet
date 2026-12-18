@@ -18,8 +18,15 @@ mac:
   category: public.app-category.finance
   # Built on your own Mac only, so it is signed ad hoc ("-"), not with an Apple Developer ID.
   identity: "-"
+  # A disk image to install from: open it and drag Wallet into Applications. The unpacked
+  # Wallet.app is also left in dist-desktop/mac-<arch>/ (pnpm desktop:install uses it).
   target:
-    - dir
+    - dmg
+dmg:
+  title: Wallet
+  # No version in the name, so the latest release always has the same download link:
+  # https://github.com/<owner>/<repo>/releases/latest/download/Wallet-arm64.dmg
+  artifactName: Wallet-${arch}.dmg
 win:
   target:
     - dir
