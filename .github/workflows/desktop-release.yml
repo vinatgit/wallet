@@ -1,0 +1,51 @@
+# Builds the Wallet desktop app's macOS disk image on GitHub's Mac runners.
+# - Push a tag like v1.0.0 to publish Wallet-<version>-arm64.dmg on a GitHub Release.
+# - Or run it by hand (Actions → Desktop release → Run workflow) to get the .dmg as a
+#   downloadable workflow artifact without making a release.
+# The app is signed ad hoc, not with an Apple Developer ID, so macOS asks you to allow it
+# once (System Settings → Privacy & Security → Open Anyway) after downloading.
+name: Desktop release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest # Apple silicon (arm64)
+    env:
+      # Build-time placeholders only, as in the Dockerfile. Each install makes its own secret
+      # and database on first launch.
+      PAYLOAD_SECRET: build-time-placeholder
+      DATABASE_URI: file:/tmp/build.db
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v5 # Node and pnpm versions from .mise.toml
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Set the app version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          node -e "const f='desktop/package.json',fs=require('fs'),p=JSON.parse(fs.readFileSync(f));p.version=process.argv[1];fs.writeFileSync(f,JSON.stringify(p,null,2)+'\n')" "$version"
+
+      - run: pnpm desktop:build
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Wallet-macOS
+          path: dist-desktop/*.dmg
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist-desktop/*.dmg --title "Wallet $GITHUB_REF_NAME" --generate-notes

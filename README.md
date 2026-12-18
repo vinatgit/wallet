@@ -36,6 +36,17 @@ open it; they can allow it under System Settings → Privacy & Security → Open
 their own from the repo. Windows and Linux builds work the same way but must be made on
 that system, and are untested.
 
+### Prebuilt disk image
+
+The **Desktop release** workflow builds the macOS disk image on GitHub's Mac runners, so you
+don't need Node or pnpm at all. Push a tag (`git tag v1.0.0 && git push origin v1.0.0`) to
+publish `Wallet-<version>-arm64.dmg` on the repo's Releases page, or run the workflow by hand
+from the Actions tab and download the image from the run. It's for Apple silicon Macs.
+
+Because the app isn't signed with an Apple Developer ID, macOS blocks it the first time you open
+a downloaded copy: choose System Settings → Privacy & Security → **Open Anyway**. You only do this
+once per install.
+
 ### Where your data lives
 
 Your data is in a folder of its own, outside the app and the repo:
