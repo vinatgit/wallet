@@ -86,6 +86,8 @@ export const transactions = sqliteTable('transactions', {
   /** The duplicate-detection key: account id, date, direction, cents, description and occurrence. */
   externalId: text('external_id'),
   notes: text('notes'),
+  /** How much of a purchase or fee was paid back to you (e.g. by your employer); null if none. Spending counts only the rest. */
+  reimbursed: real('reimbursed'),
   ...timestamps,
 })
 

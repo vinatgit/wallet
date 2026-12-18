@@ -22,8 +22,9 @@ import PullToRefresh from './PullToRefresh'
 import NetWorth from './NetWorth'
 import TaxReturns, { TaxChart } from './TaxReturns'
 import SimilarTransactionsDialog from './SimilarTransactionsDialog'
+import ReimburseDialog from './ReimburseDialog'
 import { findSimilar, merchantKey, merchantLabel, type SimilarMatch } from '@/lib/similar'
-import { NON_SPENDING_CATEGORIES, applyChoice, choiceOf, isSpendingKind } from '@/lib/categorize'
+import { NON_SPENDING_CATEGORIES, applyChoice, canReimburse, choiceOf, isSpendingKind, reimbursedPart, spendValue } from '@/lib/categorize'
 import { Icon, KIND_LABELS, formatDay, usdExact } from './ui'
 
 
@@ -44,11 +45,6 @@ const ACCOUNT_TYPE_LABELS: Record<AccountData['accountType'], string> = {
   brokerage: 'Brokerage',
 }
 
-/** Contribution to spending: purchases and fees count up, refunds count down, transfers and income are excluded. */
-function spendValue(t: TransactionData) {
-  if (t.kind !== 'expense' && t.kind !== 'fee' && t.kind !== 'refund') return 0
-  return t.direction === 'debit' ? t.amount : -t.amount
-}
 const yearOf = (day: string) => Number(day.slice(0, 4))
 const monthOf = (day: string) => Number(day.slice(5, 7)) - 1
 const daysInMonth = (year: number, month: number) => new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
@@ -143,6 +139,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   // Empty means "all".
   const [categoryFilter, setCategoryFilter] = useState<string[]>([])
   const [accountFilter, setAccountFilter] = useState<string[]>([])
+  const [reimbursedOnly, setReimbursedOnly] = useState(false)
+  const [reimbursing, setReimbursing] = useState<TransactionData | null>(null)
   const [search, setSearch] = useState('')
   const [transactionPage, setTransactionPage] = useState(1)
   const [overrides, setOverrides] = useState<Record<number, Pick<TransactionData, 'kind' | 'categoryId'>>>({})
@@ -183,7 +181,11 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     () => data.transactions.map(t => (t.id in overrides ? { ...t, ...overrides[t.id] } : t)),
     [data.transactions, overrides],
   )
+  const hasReimbursed = transactions.some(t => reimbursedPart(t) > 0)
+  // Removing the last reimbursement turns its filter off, rather than leaving an empty list.
+  if (reimbursedOnly && !hasReimbursed) setReimbursedOnly(false)
   const matchesFilters = (t: TransactionData) =>
+    (!reimbursedOnly || reimbursedPart(t) > 0) &&
     (accountFilter.length === 0 || accountFilter.includes(String(t.accountId))) &&
     (categoryFilter.length === 0 || categoryFilter.some(filter => (filter === 'none' ? isSpendingKind(t.kind) && t.categoryId === null : choiceOf(t) === filter)))
   const inPeriod = (t: TransactionData) => yearOf(t.date) === year && (period === 'year' || monthOf(t.date) === selectedMonth)
@@ -255,7 +257,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
       if (!key) continue
       const entry = merchants.get(key) ?? { label: merchantLabel(text), visits: 0, total: 0 }
       entry.visits += 1
-      entry.total += t.amount
+      entry.total += spendValue(t)
       merchants.set(key, entry)
     }
     let best: { label: string; visits: number; total: number } | null = null
@@ -283,10 +285,10 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
   function exportTransactions() {
     const escape = (value: string) => (/[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
-    const lines = [['Date', 'Description', 'Kind', 'Category', 'Account', 'Direction', 'Amount'].join(',')]
+    const lines = [['Date', 'Description', 'Kind', 'Category', 'Account', 'Direction', 'Amount', 'Reimbursed'].join(',')]
     for (const t of tableRows) {
       const account = t.accountId !== null ? accountsById.get(t.accountId)?.nickname ?? '' : ''
-      lines.push([t.date, t.merchant || t.description, KIND_LABELS[t.kind], labelOf(t).name, account, t.direction, t.amount.toFixed(2)].map(escape).join(','))
+      lines.push([t.date, t.merchant || t.description, KIND_LABELS[t.kind], labelOf(t).name, account, t.direction, t.amount.toFixed(2), reimbursedPart(t) ? reimbursedPart(t).toFixed(2) : ''].map(escape).join(','))
     }
     const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }))
     const link = document.createElement('a')
@@ -497,6 +499,13 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             value={accountFilter}
             onChange={value => { setAccountFilter(value); setTransactionPage(1) }}
           />
+          {hasReimbursed && <button
+            type="button"
+            className={`wallet-dropdown-trigger filter reimbursed-filter ${reimbursedOnly ? 'has-value' : ''}`}
+            aria-pressed={reimbursedOnly}
+            title={reimbursedOnly ? 'Show all transactions' : 'Show only reimbursed expenses'}
+            onClick={() => { setReimbursedOnly(!reimbursedOnly); setTransactionPage(1) }}
+          ><Icon name="receipt" size={14}/>Reimbursed</button>}
           {latestTransaction && <div className="updated"><span></span>Latest transaction {formatDay(latestTransaction.date)}</div>}
         </section>}
 
@@ -633,14 +642,36 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
                       />
                     </td>
                     <td><strong>{account?.nickname ?? '—'}</strong><span>{account ? `${ACCOUNT_TYPE_LABELS[account.accountType]}${account.lastFour ? ` •• ${account.lastFour}` : ''}` : ''}</span></td>
-                    <td className={`amount ${t.direction === 'credit' ? 'wallet-credit' : ''}`}><strong>{t.direction === 'credit' ? '+' : ''}{usdExact.format(t.amount)}</strong></td>
+                    <td className={`amount ${t.direction === 'credit' ? 'wallet-credit' : ''}`}>
+                      {(() => {
+                        const reimbursed = reimbursedPart(t)
+                        const amount = <div className="amount-figures">
+                          <div className="amount-line">
+                            {reimbursed > 0 && <s className="amount-original">{usdExact.format(t.amount)}</s>}
+                            <strong>{t.direction === 'credit' ? '+' : ''}{usdExact.format(t.amount - reimbursed)}</strong>
+                          </div>
+                          {reimbursed > 0 && <span className="reimbursed-tag">Reimbursed {usdExact.format(reimbursed)}</span>}
+                        </div>
+                        if (!canReimburse(t)) return amount
+                        return <div className="amount-cell">
+                          {amount}
+                          <button
+                            type="button"
+                            className={`row-more ${reimbursed > 0 ? 'on' : ''}`}
+                            onClick={() => setReimbursing(t)}
+                            aria-label={`${reimbursed > 0 ? 'Edit reimbursement for' : 'Mark as reimbursed:'} ${t.merchant || t.description}`}
+                            title={reimbursed > 0 ? 'Edit reimbursement' : 'Mark reimbursed'}
+                          >•••</button>
+                        </div>
+                      })()}
+                    </td>
                   </tr>
                 })}
               </tbody>
             </table>
           </div>
           <div className="table-footer">
-            <span>{activeView === 'overview'
+            <span>{reimbursedOnly && <><strong className="reimbursed-total">{usdExact.format(sum(tableRows.map(reimbursedPart)))} reimbursed</strong> · </>}{activeView === 'overview'
               ? `Showing the latest ${displayedTransactions.length} of ${tableRows.length} transactions`
               : tableRows.length ? `Showing ${(currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, tableRows.length)} of ${tableRows.length} transactions` : 'No transactions'}</span>
             {activeView === 'overview'
@@ -728,6 +759,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         </section>
       </div>}
 
+      {reimbursing && <ReimburseDialog transaction={reimbursing} onClose={() => setReimbursing(null)} act={act} pending={pending}/>}
       {similarPrompt && <SimilarTransactionsDialog
         source={similarPrompt.source}
         category={labelOf(applyChoice(similarPrompt.source, similarPrompt.choice))}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyChoice, choiceOf, isSpendingKind, isValidChoice, NON_SPENDING_CATEGORIES } from '@/lib/categorize'
+import { applyChoice, canReimburse, choiceOf, isSpendingKind, isValidChoice, NON_SPENDING_CATEGORIES, reimbursedPart, spendValue } from '@/lib/categorize'
 
 describe('isSpendingKind', () => {
   it('counts expenses, fees and refunds as spending, not transfers or income', () => {
@@ -45,5 +45,32 @@ describe('isValidChoice', () => {
   it('accepts category ids, uncategorized and the built-in categories only', () => {
     expect(['', 'kind:transfer', 'kind:income', '12'].every(isValidChoice)).toBe(true)
     expect(['kind:expense', '-1', '1.5', 'abc', ' 1'].some(isValidChoice)).toBe(false)
+  })
+})
+
+describe('spendValue and reimbursements', () => {
+  const purchase = { kind: 'expense' as const, direction: 'debit' as const, amount: 80, reimbursed: 0 }
+
+  it('counts only the part of a purchase or fee you paid yourself', () => {
+    expect(spendValue(purchase)).toBe(80)
+    expect(spendValue({ ...purchase, reimbursed: 50 })).toBe(30)
+    expect(spendValue({ ...purchase, reimbursed: 80 })).toBe(0)
+    expect(spendValue({ ...purchase, kind: 'fee', reimbursed: 5 })).toBe(75)
+  })
+
+  it('never takes off more than the purchase, and ignores reimbursements where they cannot apply', () => {
+    expect(reimbursedPart({ ...purchase, reimbursed: 120 })).toBe(80)
+    expect(spendValue({ ...purchase, reimbursed: 120 })).toBe(0)
+    expect(reimbursedPart({ ...purchase, kind: 'refund', direction: 'credit', reimbursed: 10 })).toBe(0)
+    expect(spendValue({ ...purchase, kind: 'refund', direction: 'credit', reimbursed: 10 })).toBe(-80)
+    expect(spendValue({ ...purchase, kind: 'transfer', reimbursed: 10 })).toBe(0)
+  })
+
+  it('canReimburse allows only money spent', () => {
+    expect(canReimburse({ kind: 'expense', direction: 'debit' })).toBe(true)
+    expect(canReimburse({ kind: 'fee', direction: 'debit' })).toBe(true)
+    expect(canReimburse({ kind: 'refund', direction: 'credit' })).toBe(false)
+    expect(canReimburse({ kind: 'transfer', direction: 'debit' })).toBe(false)
+    expect(canReimburse({ kind: 'income', direction: 'credit' })).toBe(false)
   })
 })

@@ -123,6 +123,51 @@ test('the other views open', async ({ page }) => {
   expect(errors).toEqual([])
 })
 
+test('a purchase can be marked reimbursed, in full or in part, and spending counts only the rest', async ({ page }) => {
+  await signIn(page)
+  const spending = page.locator('.metric-card.featured h2')
+  // 6.45 + 29.99 − 29.99 (returned) + 39.00 + 41.10
+  await expect(spending).toHaveText('$87')
+  // Nothing is reimbursed yet, so there's no filter for it.
+  await expect(page.getByRole('button', { name: 'Reimbursed', exact: true })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Mark as reimbursed: SHELL OIL 12345' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Reimbursement' })
+  await expect(dialog.getByRole('radio', { name: /Full reimbursement/ })).toBeChecked()
+  await expect(dialog).toContainText('Counts as $0.00 in spending instead of $41.10.')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(spending).toHaveText('$45')
+  const row = page.locator('tr', { hasText: 'SHELL OIL 12345' })
+  await expect(row.locator('.reimbursed-tag')).toHaveText('Reimbursed $41.10')
+
+  await page.getByRole('button', { name: 'Edit reimbursement for SHELL OIL 12345' }).click()
+  await dialog.getByRole('radio', { name: /Custom amount/ }).check()
+  await dialog.getByLabel('Amount reimbursed').fill('50')
+  await expect(dialog).toContainText('That’s more than the $41.10 purchase.')
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await dialog.getByLabel('Amount reimbursed').fill('20')
+  await expect(dialog).toContainText('Counts as $21.10 in spending instead of $41.10.')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(spending).toHaveText('$67')
+  await expect(row.locator('.reimbursed-tag')).toHaveText('Reimbursed $20.00')
+  await expect(row.locator('.amount-original')).toHaveText('$41.10')
+
+  // The filter lists only reimbursed expenses, with their total.
+  await page.getByRole('button', { name: 'Transactions', exact: true }).click()
+  await page.getByRole('button', { name: 'Reimbursed', exact: true }).click()
+  await expect(page.locator('.transaction-panel tbody tr')).toHaveCount(1)
+  await expect(page.locator('.table-footer')).toContainText('$20.00 reimbursed')
+
+  // Removing it puts the whole purchase back in spending.
+  await page.getByRole('button', { name: 'Edit reimbursement for SHELL OIL 12345' }).click()
+  await dialog.getByRole('button', { name: 'Remove reimbursement' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Reimbursed', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Overview', exact: true }).click()
+  await expect(spending).toHaveText('$87')
+})
+
 test('an account can be renamed, and your details opened, from the dashboard', async ({ page }) => {
   await signIn(page)
   await page.getByRole('button', { name: 'Accounts', exact: true }).click()

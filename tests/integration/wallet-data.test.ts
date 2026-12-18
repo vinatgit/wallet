@@ -56,7 +56,7 @@ describe('loadWalletData', () => {
     // Newest first.
     expect(data.transactions[1]).toEqual({
       id: 10, date: '2026-01-02', description: 'CAFE', merchant: '', amount: 4.5, direction: 'debit', kind: 'expense',
-      categoryId: 3, accountId: 1, statementId: 20, notes: '', manual: true, bankCategory: 'Dining',
+      categoryId: 3, accountId: 1, statementId: 20, notes: '', manual: true, bankCategory: 'Dining', reimbursed: 0,
     })
     expect(data.transactions[0]).toMatchObject({ id: 11, categoryId: null, statementId: null, manual: false, bankCategory: '' })
     expect(data.statements).toEqual([
