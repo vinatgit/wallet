@@ -51,3 +51,47 @@ test('signing in and saving work at the computer\'s network address over plain h
   await page.getByRole('button', { name: 'Add category' }).click()
   await expect(page.getByLabel('Rename From the phone')).toBeVisible()
 })
+
+// Pull to refresh: the Home Screen app on iPhone has none of its own, so Wallet adds one.
+async function pullDown(page: import('@playwright/test').Page, from = { x: 190, y: 160 }, by = 320) {
+  const cdp = await page.context().newCDPSession(page)
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: from.x, y }] })
+  await touch('touchStart', from.y)
+  for (let step = 1; step <= 10; step++) await touch('touchMove', from.y + (by * step) / 10)
+  await touch('touchEnd', from.y + by)
+}
+
+test('pulling down in the Home Screen app reloads the data', async ({ page, context }) => {
+  // iPhone Safari sets navigator.standalone when Wallet is opened from the Home Screen.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }))
+  await signIn(page)
+  if (!(await page.getByRole('button', { name: 'Manage' }).isVisible())) await page.getByRole('button', { name: 'Overview', exact: true }).click()
+
+  // Add a category from another tab: this one doesn't know about it yet.
+  const other = await context.newPage()
+  await other.goto('/')
+  if (!(await other.getByRole('button', { name: 'Manage' }).isVisible())) await other.getByRole('button', { name: 'Overview', exact: true }).click()
+  await other.getByRole('button', { name: 'Manage' }).click()
+  await other.getByPlaceholder('New category name').fill('Added on another device')
+  await other.getByRole('button', { name: 'Add category' }).click()
+  await expect(other.getByLabel('Rename Added on another device')).toBeVisible()
+  await other.close()
+
+  await page.bringToFront()
+  const refreshed = page.waitForRequest(request => request.url().endsWith('/') || request.headers()['rsc'] === '1')
+  await pullDown(page)
+  await refreshed
+  await expect(page.getByRole('status', { name: /refresh/i })).toBeHidden()
+  await page.getByRole('button', { name: 'Manage' }).click()
+  await expect(page.getByLabel('Rename Added on another device')).toBeVisible()
+})
+
+test('pulling down in a browser tab leaves the page alone', async ({ page }) => {
+  await signIn(page)
+  let refreshes = 0
+  page.on('request', request => { if (request.headers()['rsc'] === '1') refreshes++ })
+  await pullDown(page)
+  await page.waitForTimeout(500)
+  expect(refreshes).toBe(0)
+  await expect(page.getByRole('status', { name: /refresh/i })).toHaveCount(0)
+})

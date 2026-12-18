@@ -18,6 +18,7 @@ import {
 } from './actions'
 import Dropdown, { type DropdownOption } from './Dropdown'
 import ImportDialog from './ImportDialog'
+import PullToRefresh from './PullToRefresh'
 import NetWorth from './NetWorth'
 import TaxReturns, { TaxChart } from './TaxReturns'
 import SimilarTransactionsDialog from './SimilarTransactionsDialog'
@@ -423,6 +424,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
   return (
     <div className="app-shell">
+      <PullToRefresh/>
       <aside className="sidebar">
         <div className="brand"><img className="brand-mark" src="/icon.svg" alt="" width={34} height={34}/><span>Wallet</span></div>
         <nav>
