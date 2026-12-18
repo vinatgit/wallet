@@ -12,7 +12,7 @@ export default function AuthForm({ mode }: { mode: 'sign-in' | 'create' }) {
   return (
     <main className="auth-page">
       <form className="auth-card" action={action}>
-        <div className="brand auth-brand"><span className="brand-mark">W</span><span>Wallet</span></div>
+        <div className="brand auth-brand"><img className="brand-mark" src="/icon.svg" alt="" width={34} height={34}/><span>Wallet</span></div>
         <h1>{create ? 'Create your account' : 'Sign in'}</h1>
         <p className="subtitle">{create ? 'Your data stays on this computer. You’ll use this email and password to sign in.' : 'Welcome back.'}</p>
         {state.error && <p className="auth-error" role="alert">{state.error}</p>}
