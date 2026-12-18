@@ -9,7 +9,7 @@
     "start": "next start",
     "payload": "payload",
     "desktop": "pnpm build && node scripts/desktop-prepare.mjs && electron desktop",
-    "desktop:build": "pnpm build && node scripts/desktop-prepare.mjs && electron-builder --config electron-builder.yml",
+    "desktop:build": "pnpm build && node scripts/desktop-prepare.mjs && electron-builder --config electron-builder.yml --publish never",
     "desktop:install": "node scripts/desktop-install.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
