@@ -1,5 +1,6 @@
 'use client'
 
+import { signOutAction } from './auth-actions'
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import type { AccountData, StatementData, TransactionData, WalletData } from '@/lib/wallet-data'
@@ -424,7 +425,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         </nav>
         <div className="sidebar-bottom">
           <div className="profile-avatar">{((userName || userEmail)[0] ?? 'W').toUpperCase()}</div>
-          <div><strong title={userEmail}>{userName || userEmail || 'Signed in'}</strong><span><a href={userName ? '/admin' : '/admin/account'}>{userName ? 'Admin panel' : 'Add your name'}</a></span></div>
+          <div><strong title={userEmail}>{userName || userEmail || 'Signed in'}</strong><span><form action={signOutAction}><button type="submit" className="sign-out">Sign out</button></form></span></div>
         </div>
       </aside>
 

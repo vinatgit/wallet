@@ -17,7 +17,7 @@ test('every view fits the phone screen without sideways scrolling', async ({ pag
 })
 
 test('the page can be added to the home screen', async ({ page }) => {
-  await page.goto('/admin/login')
+  await page.goto('/login')
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', /manifest\.webmanifest/)
   // iPhones also fetch /apple-touch-icon.png on their own (checked in app.spec.ts).
 })

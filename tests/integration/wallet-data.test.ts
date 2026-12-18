@@ -80,7 +80,7 @@ describe('loadWalletData', () => {
 describe('the Drizzle schema', () => {
   it('matches the tables the migrations create, column for column', async () => {
     const tables = (Object.values(db) as unknown[]).filter((value): value is SQLiteTable => typeof value === 'object' && value !== null && Symbol.for('drizzle:IsDrizzleTable') in value)
-    expect(tables.length).toBe(9)
+    expect(tables.length).toBe(10)
     const client = (db.getDb() as unknown as { $client: { execute: (sql: string) => Promise<{ rows: Array<Record<string, unknown>> }> } }).$client
     for (const table of tables) {
       const config = getTableConfig(table)

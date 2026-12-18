@@ -433,6 +433,26 @@ td.amount.wallet-credit strong {
   text-decoration: underline;
 }
 
+.sidebar-bottom form { display: contents; }
+.sign-out { border: 0; background: none; padding: 0; color: inherit; font: inherit; }
+.sign-out:hover { text-decoration: underline; }
+
+/* Sign in and create account. */
+.auth-page { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; max-width: none; }
+.auth-card {
+  width: min(400px, 100%); background: #fff; border: 1px solid #e4e1d9; border-radius: 18px;
+  padding: 32px 28px; display: grid; gap: 14px; box-shadow: 0 18px 50px #20394414;
+}
+.auth-brand { padding: 0 0 8px; color: #203944; }
+.auth-card h1 { font-size: 26px; letter-spacing: -.6px; }
+.auth-card .subtitle { margin: -6px 0 4px; color: #758287; font-size: 13px; line-height: 1.5; }
+.auth-card label { display: grid; gap: 6px; }
+.auth-card label > span { color: #66777c; font-size: 12px; font-weight: 600; }
+.auth-card input { height: 44px; border: 1px solid #d9d9d2; border-radius: 9px; padding: 0 12px; font-size: 16px; background: #fbfaf7; color: #1e3037; }
+.auth-card input:focus { outline: 2px solid #d68753; outline-offset: 1px; }
+.auth-card .btn { margin-top: 6px; height: 46px; font-size: 15px; }
+.auth-error { margin: 0; padding: 10px 12px; border-radius: 9px; background: #fbe9e3; color: #9a3d22; font-size: 13px; }
+
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -1405,11 +1425,11 @@ td.amount.wallet-credit strong {
   }
   .nav-item { flex-direction: column; justify-content: center; gap: 3px; padding: 7px 2px; font-size: 11px; text-align: center; }
   main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
-  /* Keep the way to the admin panel: avatar and link at the right of the top bar. */
+  /* Keep the way to sign out: avatar and link at the right of the top bar. */
   .sidebar-bottom { display: flex; margin: 0 0 0 auto; padding: 0; border: 0; }
   .sidebar-bottom strong { display: none; }
   .sidebar-bottom span { margin: 0; font-size: 12px; }
-  .sidebar-bottom a { color: #d8e2e4; }
+  .sidebar-bottom a, .sidebar-bottom .sign-out { color: #d8e2e4; }
 
   /* Transactions: each row becomes a two-line card, with the amount always in view. */
   .transaction-panel table { min-width: 0; }

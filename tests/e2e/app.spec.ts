@@ -26,23 +26,40 @@ test('the server has run every migration and serves its app metadata', async ({ 
   expect((await request.get('/apple-touch-icon.png')).ok()).toBe(true)
 })
 
-test('the dashboard needs a login, and the first account can be created', async ({ page, request }) => {
+test('on first launch the dashboard asks you to create the account', async ({ page }) => {
   await page.goto('/')
-  await expect(page).toHaveURL(/\/admin/)
+  await expect(page).toHaveURL(/\/create-account/)
+  await page.goto('/login')
+  await expect(page).toHaveURL(/\/create-account/)
 
-  const registered = await request.post('/api/admins/first-register', { data: { ...user, 'confirm-password': user.password } })
-  expect(registered.ok()).toBe(true)
-  expect(await (await request.get('/api/admins/init')).json()).toEqual({ initialized: true })
+  await page.getByLabel('Name').fill(user.name)
+  await page.getByLabel('Email').fill(user.email)
+  await page.getByLabel('Password', { exact: true }).fill(user.password)
+  await page.getByLabel('Confirm password').fill('something else')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.locator('.auth-error')).toHaveText('The two passwords don’t match.')
+
+  await page.getByLabel('Password', { exact: true }).fill(user.password)
+  await page.getByLabel('Confirm password').fill(user.password)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await page.waitForURL(url => url.pathname === '/')
+  await expect(page.getByText(user.name)).toBeVisible()
+
+  // Signing out goes to the login page, and the account can't be created twice.
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL(/\/login/)
+  await page.goto('/create-account')
+  await expect(page).toHaveURL(/\/login/)
 })
 
 test('a wrong password is refused', async ({ page }) => {
-  await page.goto('/admin/login')
-  await page.locator('#field-email').fill(user.email)
-  await page.locator('#field-password').fill('wrong password')
-  await page.getByRole('button', { name: /log ?in/i }).click()
-  await expect(page).toHaveURL(/\/admin\/login/)
+  await page.goto('/login')
+  await page.getByLabel('Email').fill(user.email)
+  await page.getByLabel('Password').fill('wrong password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.locator('.auth-error')).toHaveText('That email or password is incorrect.')
   await page.goto('/')
-  await expect(page).toHaveURL(/\/admin\/login/)
+  await expect(page).toHaveURL(/\/login/)
 })
 
 test('signing in shows an empty dashboard that offers an import', async ({ page }) => {
