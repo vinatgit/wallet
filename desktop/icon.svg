@@ -1,22 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1f8a5b"/>
-      <stop offset="1" stop-color="#0f5c3c"/>
-    </linearGradient>
-    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#e7efe9"/>
-    </linearGradient>
-  </defs>
-  <!-- macOS icon grid: an 824px rounded square centred on a 1024px canvas -->
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
-  <!-- wallet body -->
-  <rect x="232" y="330" width="560" height="384" rx="56" fill="url(#card)"/>
-  <!-- flap with clasp -->
-  <path d="M600 450h192v144H600a72 72 0 0 1 0-144z" fill="#cfe0d5"/>
-  <circle cx="612" cy="522" r="26" fill="#1f8a5b"/>
-  <!-- note peeking out of the top -->
-  <rect x="280" y="282" width="400" height="80" rx="20" fill="#9fd8b8"/>
-  <rect x="232" y="330" width="560" height="56" rx="28" fill="#ffffff"/>
+  <!-- Wallet's logo (same drawing as src/app/icon.svg), placed on the macOS icon grid:
+       an 824px rounded square centred on a 1024px canvas. -->
+  <g transform="translate(100 100) scale(0.8047)">
+  <rect width="1024" height="1024" rx="220" fill="#f7c7a2"/>
+  <path d="M142 420V400Q142 300 220 287L745 188Q836 172 836 290V420Z" fill="#d87645"/>
+  <path d="M276 340L267 262Q263 222 292 216L655 152Q686 148 690 188L706 340Z" fill="#fff2da"/>
+  <path d="M197 340H760Q857 340 857 460V710Q857 836 760 836H245Q142 836 142 710V395Q142 340 197 340Z" fill="#a9452d"/>
+  <path d="M730 497H850Q878 497 878 530V650Q878 680 850 680H730A71 91.5 0 0 1 730 497Z" fill="#d87645"/>
+  <ellipse cx="735" cy="588" rx="25" ry="33" fill="#fff2da"/>
+  </g>
 </svg>
