@@ -43,7 +43,7 @@ button { cursor: pointer; }
   display: flex; flex-direction: column;
 }
 .brand { display: flex; align-items: center; gap: 11px; font: 700 20px 'Manrope'; letter-spacing: -.4px; padding: 0 8px 28px; }
-.brand-mark { display: grid; place-items: center; width: 34px; height: 34px; background: #d69562; border-radius: 10px; color: #203944; }
+.brand-mark { display: block; width: 34px; height: 34px; }
 .sidebar nav { display: grid; gap: 5px; margin-top: 14px; }
 .nav-item { width: 100%; border: 0; background: transparent; color: #b9c6ca; text-decoration: none; display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 8px; font-size: 14px; text-align: left; }
 .nav-item:hover, .nav-item.active { background: #2e4a55; color: white; }
