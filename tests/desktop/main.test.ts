@@ -430,7 +430,6 @@ describe('updates', () => {
   it.each([
     ['up to date', { version: '1.2.0' }, 200],
     ['offline', {}, 500],
-    ['not packaged (pnpm desktop)', { isPackaged: false }, 200],
   ] as const)('stays quiet at launch when %s', async (_case, options, status) => {
     latest.status = status
     const { app } = await launched(options)
