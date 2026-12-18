@@ -2,7 +2,7 @@
 
 import type { TransactionData } from '@/lib/wallet-data'
 
-export type IconName = 'upload' | 'download' | 'calendar' | 'chevron' | 'search' | 'wallet' | 'card' | 'trend' | 'receipt' | 'x'
+export type IconName = 'upload' | 'download' | 'calendar' | 'chevron' | 'search' | 'wallet' | 'card' | 'trend' | 'receipt' | 'lock' | 'unlock' | 'x'
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, React.ReactNode> = {
@@ -15,6 +15,8 @@ export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     card: <><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h3"/></>,
     trend: <><path d="M4 18 10 12l4 4 6-8"/><path d="M15 8h5v5"/></>,
     receipt: <><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/></>,
+    lock: <><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></>,
+    unlock: <><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/></>,
     x: <path d="m6 6 12 12M18 6 6 18"/>,
   }
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>

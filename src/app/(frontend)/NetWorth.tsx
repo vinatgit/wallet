@@ -150,6 +150,11 @@ export default function NetWorth({
   const [draft, setDraft] = useState<Draft>({ name: '', holdingType: 'checking', institution: '', value: '', closed: false })
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [showClosed, setShowClosed] = useState(false)
+  // Past years are read-only until unlocked, so a stray click can't rewrite history. Leaving the tab locks them again.
+  const [pastUnlocked, setPastUnlocked] = useState(false)
+  const isLocked = (year: number) => year < currentYear && !pastUnlocked
+  // Set when Enter saves, so the blur that follows doesn't cancel the edit.
+  const saving = useRef(false)
   const [balance, setBalance] = useState<BalanceDraft>({ rowKey: '', year: currentYear, value: '', name: '', holdingType: 'brokerage', institution: '' })
 
   // Every holding, plus imported bank and card accounts that don't have one yet.
@@ -268,9 +273,12 @@ export default function NetWorth({
   const balanceIsNew = balance.rowKey.startsWith('new:')
   const balanceSide: HoldingSide = balanceIsNew ? (balance.rowKey === NEW_ASSET ? 'asset' : 'liability') : rows.find(row => row.key === balance.rowKey)?.side ?? 'asset'
 
+  // Saving to a locked year would replace a value already recorded there; filling an empty year is fine.
+  const balanceBlocked = isLocked(balance.year) && !balanceIsNew && effective.get(balance.rowKey)?.has(balance.year) === true
+
   function submitBalance() {
     const value = parseMoney(balance.value)
-    if (value === null || Number.isNaN(value)) return
+    if (value === null || Number.isNaN(value) || balanceBlocked) return
     if (balanceIsNew) {
       if (!balance.name.trim()) return
       const input = { name: balance.name, side: balanceSide, holdingType: balance.holdingType, institution: balance.institution, closed: false }
@@ -288,7 +296,7 @@ export default function NetWorth({
     const { rowKey, year, text } = editing
     setEditing(null)
     const row = rows.find(item => item.key === rowKey)
-    if (!row) return
+    if (!row || isLocked(year)) return
     const value = parseMoney(text)
     if (Number.isNaN(value)) return
     const before = effective.get(rowKey)?.get(year) ?? null
@@ -348,16 +356,31 @@ export default function NetWorth({
                   value={editing.text}
                   aria-label={`${row.name} value for ${year}`}
                   onChange={event => setEditing({ ...editing, text: event.target.value })}
-                  onBlur={commit}
+                  onBlur={() => {
+                    // Past years save only on Enter; clicking or tabbing away drops the change.
+                    if (saving.current || year === currentYear) commit()
+                    else setEditing(null)
+                    saving.current = false
+                  }}
                   onKeyDown={event => {
-                    if (event.key === 'Enter') event.currentTarget.blur()
+                    if (event.key === 'Enter') {
+                      saving.current = true
+                      event.currentTarget.blur()
+                    }
                     if (event.key === 'Escape') setEditing(null)
                   }}
                 />
+                : isLocked(year)
+                ? <span
+                  className={`nw-value locked ${carriedFrom !== null ? 'carried' : ''} ${value === null ? 'empty' : ''}`}
+                  title={`Dec 31, ${year} is locked. Unlock past years to edit it.`}
+                >
+                  {value === null ? '—' : row.side === 'liability' && value > 0 ? `−${usd.format(value)}` : usd.format(value)}
+                </span>
                 : <button
                   type="button"
                   className={`nw-value ${carriedFrom !== null ? 'carried' : ''} ${value === null ? 'empty' : ''}`}
-                  title={carriedFrom !== null ? `Carried from ${carriedFrom}. Click to enter the ${year === currentYear ? 'current' : 'year-end'} value.` : `Click to edit the ${year === currentYear ? 'current' : `Dec 31, ${year}`} value`}
+                  title={carriedFrom !== null ? `Carried from ${carriedFrom}. Click to enter the ${year === currentYear ? 'current' : 'year-end'} value.` : year === currentYear ? 'Click to edit the current value' : `Click to edit the Dec 31, ${year} value, then press Enter to save`}
                   disabled={pending && isEditing}
                   onClick={() => setEditing({ rowKey: row.key, year, text: carriedFrom === null && value !== null ? String(value) : '' })}
                 >
@@ -417,11 +440,23 @@ export default function NetWorth({
       <div className="panel-heading">
         <div><p className="section-label">BALANCES</p><h3>What you own and owe</h3></div>
         <div className="nw-heading-actions">
+          <button
+            type="button"
+            className={`text-button nw-lock ${pastUnlocked ? 'unlocked' : ''}`}
+            aria-pressed={pastUnlocked}
+            title={pastUnlocked ? 'Lock past years again' : 'Allow editing values from past years'}
+            onClick={() => {
+              setPastUnlocked(open => !open)
+              if (editing && editing.year < currentYear) setEditing(null)
+            }}
+          >
+            <Icon name={pastUnlocked ? 'unlock' : 'lock'} size={14}/>{pastUnlocked ? 'Lock past years' : 'Unlock past years'}
+          </button>
           <button type="button" className="text-button" onClick={() => openBalance(undefined, years[0] - 1)}>+ Earlier year</button>
           <button type="button" className="btn primary" onClick={() => openBalance()}>+ Add balance</button>
         </div>
       </div>
-      <p className="wallet-muted nw-hint">Balances as of Dec 31 for past years and as of today for the current year. Values in grey are carried forward from the prior year. Select a value to edit it.</p>
+      <p className="wallet-muted nw-hint">Balances as of Dec 31 for past years and as of today for the current year. Values in grey are carried forward from the prior year. Select a value to edit it. {pastUnlocked ? 'Past years are unlocked: press Enter to save a change, or click away to cancel it.' : `Past years are locked; only ${currentYear} can be edited.`}</p>
       <div className="nw-table-wrap" ref={tableWrap}>
         <table className="nw-table">
           <thead>
@@ -493,9 +528,13 @@ export default function NetWorth({
           </label>
           <label><span>{balanceSide === 'liability' ? 'Amount owed' : 'Balance'}</span><div className="money-input"><b>$</b><input autoFocus={!balanceIsNew} inputMode="decimal" value={balance.value} onChange={event => setBalance(current => ({ ...current, value: event.target.value }))} onKeyDown={event => { if (event.key === 'Enter') submitBalance() }} placeholder="0"/></div></label>
         </div>
+        {balanceBlocked && <div className="wallet-category-confirm nw-locked-note">
+          <span>Dec 31, {balance.year} already has a value and past years are locked.</span>
+          <button type="button" className="text-button" onClick={() => setPastUnlocked(true)}>Unlock past years</button>
+        </div>}
         <div className="modal-actions">
           <button className="btn secondary" onClick={() => setDialog(null)}>Cancel</button>
-          <button className="btn primary" disabled={pending || !balance.rowKey || (balanceIsNew && !balance.name.trim()) || parseMoney(balance.value) === null || Number.isNaN(parseMoney(balance.value))} onClick={submitBalance}>{pending ? 'Saving…' : 'Save balance'}</button>
+          <button className="btn primary" disabled={pending || balanceBlocked || !balance.rowKey || (balanceIsNew && !balance.name.trim()) || parseMoney(balance.value) === null || Number.isNaN(parseMoney(balance.value))} onClick={submitBalance}>{pending ? 'Saving…' : 'Save balance'}</button>
         </div>
       </section>
     </div>}
