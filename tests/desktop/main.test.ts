@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import http from 'node:http'
 import net from 'node:net'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -13,6 +14,8 @@ let fake: ReturnType<typeof fakeElectron> | null = null
 beforeEach(() => {
   layout = tempLayout()
   vi.stubEnv('WALLET_DATA_DIR', '')
+  // Tests never ask GitHub; the update tests point this at a local stand-in.
+  vi.stubEnv('WALLET_UPDATE_URL', 'off')
 })
 
 afterEach(async () => {
@@ -335,5 +338,111 @@ describe('Touch ID sign-in', () => {
     await app.menuItem('File', 'Forget Touch ID Sign-in').click!()
     expect(fs.existsSync(savedFile())).toBe(false)
     expect(app.electron.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ message: 'Touch ID sign-in removed' }))
+  })
+})
+
+describe('updates', () => {
+  let releases: http.Server
+  let latest: { status: number; body: unknown }
+  const dmg = `https://github.com/vinatgit/wallet/releases/download/v1.2.0/Wallet-${process.arch}.dmg`
+
+  beforeEach(async () => {
+    latest = {
+      status: 200,
+      body: {
+        tag_name: 'v1.2.0',
+        html_url: 'https://github.com/vinatgit/wallet/releases/tag/v1.2.0',
+        assets: [{ name: 'Wallet-other.dmg', browser_download_url: 'https://example.com/other.dmg' }, { name: `Wallet-${process.arch}.dmg`, browser_download_url: dmg }],
+      },
+    }
+    releases = http.createServer((_req, res) => {
+      res.statusCode = latest.status
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify(latest.body))
+    })
+    await new Promise<void>(resolve => releases.listen(0, '127.0.0.1', resolve))
+    vi.stubEnv('WALLET_UPDATE_URL', `http://127.0.0.1:${(releases.address() as { port: number }).port}/latest`)
+  })
+
+  afterEach(async () => {
+    releases.closeAllConnections()
+    await new Promise(resolve => releases.close(resolve))
+  })
+
+  const updatePrompt = (app: ReturnType<typeof fakeElectron>) =>
+    app.electron.dialog.showMessageBox.mock.calls.find(call => (call as unknown as [{ message?: string }])[0]?.message?.includes('is available'))
+
+  it('offers a newer release at launch, and Download opens this Mac\'s disk image', async () => {
+    const { app } = await launched({ answers: { messageBox: [0] } })
+    await eventually(() => expect(app.electron.shell.openExternal).toHaveBeenCalledWith(dmg))
+    expect(app.electron.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'Wallet 1.2.0 is available',
+      detail: expect.stringContaining('You have 1.0.1'),
+      buttons: ['Download', 'Later', 'Skip This Version'],
+    }))
+  })
+
+  it('checks again while open, but offers each version only once', async () => {
+    vi.stubEnv('WALLET_UPDATE_INTERVAL_MS', '50')
+    latest.body = { tag_name: 'v1.0.1', html_url: 'https://github.com/vinatgit/wallet/releases/tag/v1.0.1', assets: [] }
+    const { app } = await launched({ answers: { messageBox: [1, 1] } })
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(updatePrompt(app)).toBeUndefined()
+
+    // A release comes out while Wallet is open: the next check offers it, and Later is final
+    // until the next launch.
+    latest.body = { tag_name: 'v1.2.0', html_url: 'https://github.com/vinatgit/wallet/releases/tag/v1.2.0', assets: [] }
+    await eventually(() => expect(updatePrompt(app)).toBeTruthy())
+    await new Promise(resolve => setTimeout(resolve, 300))
+    const prompts = app.electron.dialog.showMessageBox.mock.calls.filter(call => (call as unknown as [{ message?: string }])[0]?.message?.includes('is available'))
+    expect(prompts).toHaveLength(1)
+
+    // An even newer one is offered too.
+    latest.body = { tag_name: 'v1.3.0', html_url: 'https://github.com/vinatgit/wallet/releases/tag/v1.3.0', assets: [] }
+    await eventually(() => expect(app.electron.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Wallet 1.3.0 is available' })))
+  })
+
+  it('falls back to the release page when there is no disk image for this Mac', async () => {
+    latest.body = { tag_name: 'v1.2.0', html_url: 'https://github.com/vinatgit/wallet/releases/tag/v1.2.0', assets: [] }
+    const { app } = await launched({ answers: { messageBox: [0] } })
+    await eventually(() => expect(app.electron.shell.openExternal).toHaveBeenCalledWith('https://github.com/vinatgit/wallet/releases/tag/v1.2.0'))
+  })
+
+  it('Later does nothing; Skip This Version stops asking about that version at launch', async () => {
+    const first = await launched({ answers: { messageBox: [1] } })
+    await eventually(() => expect(updatePrompt(first.app)).toBeTruthy())
+    expect(first.app.electron.shell.openExternal).not.toHaveBeenCalled()
+    await first.app.cleanup()
+
+    const second = await launched({ answers: { messageBox: [2] } })
+    await eventually(() => expect(readConfig().skippedVersion).toBe('1.2.0'))
+    await second.app.cleanup()
+
+    const third = await launched()
+    await new Promise(resolve => setTimeout(resolve, 300))
+    expect(updatePrompt(third.app)).toBeUndefined()
+    // Asking from the menu still offers it.
+    await third.app.menuItem('Help', 'Check for Updates…').click!()
+    expect(updatePrompt(third.app)).toBeTruthy()
+  }, 20_000) // three launches
+
+  // One launch per case: each waits for the server to start, which is slow on CI.
+  it.each([
+    ['up to date', { version: '1.2.0' }, 200],
+    ['offline', {}, 500],
+  ] as const)('stays quiet at launch when %s', async (_case, options, status) => {
+    latest.status = status
+    const { app } = await launched(options)
+    await new Promise(resolve => setTimeout(resolve, 300))
+    expect(app.electron.dialog.showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('Check for Updates… says when you are up to date or it can\'t reach GitHub', async () => {
+    const { app } = await launched({ version: '1.10.0' })
+    await app.menuItem('Help', 'Check for Updates…').click!()
+    expect(app.electron.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Wallet is up to date', detail: expect.stringContaining('1.10.0') }))
+    latest.status = 403
+    await app.menuItem('Help', 'Check for Updates…').click!()
+    expect(app.electron.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Couldn’t check for updates', detail: expect.stringContaining('403') }))
   })
 })

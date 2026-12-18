@@ -28,7 +28,7 @@ export type Answers = { messageBox?: number[]; openDialog?: string[]; touchId?: 
 /** Touch ID on the fake Mac: whether it has a sensor, and whether safeStorage can encrypt. */
 export type FakeTouchId = { canPrompt: boolean; encryption: boolean }
 
-export function fakeElectron({ userData, resources, singleInstance = true, answers = {}, touchId = { canPrompt: true, encryption: true } }: { userData: string; resources: string; singleInstance?: boolean; answers?: Answers; touchId?: FakeTouchId }) {
+export function fakeElectron({ userData, resources, singleInstance = true, answers = {}, touchId = { canPrompt: true, encryption: true }, version = '1.0.1', isPackaged = true }: { userData: string; resources: string; singleInstance?: boolean; answers?: Answers; touchId?: FakeTouchId; version?: string; isPackaged?: boolean }) {
   const appEvents = new EventEmitter()
   const windows: FakeWindow[] = []
   const children: FakeChild[] = []
@@ -40,7 +40,9 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
   const ipcHandlers = new Map<string, (event: { senderFrame: { url: string } }, ...args: unknown[]) => unknown>()
 
   const app = Object.assign(appEvents, {
-    isPackaged: true,
+    isPackaged,
+    name: 'Wallet',
+    getVersion: vi.fn(() => version),
     setName: vi.fn(),
     getPath: vi.fn((name: string) => {
       if (name !== 'userData') throw new Error(`Unexpected path ${name}`)

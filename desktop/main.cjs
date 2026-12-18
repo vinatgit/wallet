@@ -385,6 +385,103 @@ async function forgetTouchIdFromMenu() {
   })
 }
 
+// ---------- Updates ----------
+//
+// Wallet is signed ad hoc, not with an Apple Developer ID, so it can't install updates itself.
+// Instead it asks GitHub for the latest release when it starts (and from Check for Updates…), and
+// if that is newer, offers to download its disk image. Your data is outside the app, so dragging
+// the new Wallet into Applications over the old one keeps it.
+
+const RELEASES_REPO = 'vinatgit/wallet'
+const UPDATE_TIMEOUT_MS = 15_000
+// While Wallet stays open it checks again this often (WALLET_UPDATE_INTERVAL_MS overrides it).
+const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000
+
+/** Where to ask for the latest release. WALLET_UPDATE_URL=off turns checking off. */
+function latestReleaseURL() {
+  return process.env.WALLET_UPDATE_URL || `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`
+}
+
+/** "v1.2.3" -> [1, 2, 3]; null when it isn't a plain version. */
+function parseVersion(text) {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(text ?? '').trim())
+  return match ? match.slice(1).map(Number) : null
+}
+
+function isNewer(candidate, current) {
+  const a = parseVersion(candidate)
+  const b = parseVersion(current)
+  if (!a || !b) return false
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]
+  return false
+}
+
+/** The latest release: its version and where to download it (this Mac's disk image if listed). */
+async function latestRelease() {
+  const response = await fetch(latestReleaseURL(), {
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Wallet-desktop' },
+    signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS),
+  })
+  if (!response.ok) throw new Error(`GitHub answered ${response.status}`)
+  const release = await response.json()
+  const version = String(release.tag_name ?? '').replace(/^v/, '')
+  if (!parseVersion(version)) throw new Error('The latest release has no version number')
+  const asset = (release.assets ?? []).find(item => item.name === `Wallet-${process.arch}.dmg`)
+  const page = typeof release.html_url === 'string' && release.html_url.startsWith('https://') ? release.html_url : null
+  const download = asset?.browser_download_url?.startsWith('https://') ? asset.browser_download_url : page
+  return { version, download, page }
+}
+
+let checkingForUpdate = false
+// The version already offered since Wallet started, so the regular checks ask only once about it.
+let offeredVersion = null
+
+/**
+ * Looks for a newer release. At startup and on the regular checks (manual false) it stays quiet
+ * unless there is one you haven't skipped or already been offered; from the menu it always says
+ * what it found.
+ */
+async function checkForUpdate({ manual = false } = {}) {
+  if (checkingForUpdate) return
+  if (!manual && (!app.isPackaged || latestReleaseURL() === 'off')) return
+  checkingForUpdate = true
+  try {
+    const current = app.getVersion()
+    let latest
+    try {
+      latest = await latestRelease()
+    } catch (error) {
+      if (manual) await dialog.showMessageBox({ type: 'warning', message: 'Couldn’t check for updates', detail: `${error.message}. Check your internet connection and try again.`, buttons: ['OK'] })
+      return
+    }
+    if (!isNewer(latest.version, current)) {
+      if (manual) await dialog.showMessageBox({ type: 'info', message: 'Wallet is up to date', detail: `You have the latest version, ${current}.`, buttons: ['OK'] })
+      return
+    }
+    if (!manual && (readConfig().skippedVersion === latest.version || offeredVersion === latest.version)) return
+    offeredVersion = latest.version
+    const { response } = await dialog.showMessageBox({
+      type: 'info',
+      message: `Wallet ${latest.version} is available`,
+      detail: `You have ${current}. Download the new version, open it, and drag Wallet into Applications to replace this one. Your data stays where it is.`,
+      buttons: ['Download', 'Later', 'Skip This Version'],
+      defaultId: 0,
+      cancelId: 1,
+    })
+    if (response === 0 && latest.download) shell.openExternal(latest.download)
+    if (response === 2) writeConfig({ ...readConfig(), skippedVersion: latest.version })
+  } finally {
+    checkingForUpdate = false
+  }
+}
+
+/** Checks at launch, then every few hours while Wallet is open. */
+function startUpdateChecks() {
+  checkForUpdate().catch(() => {})
+  const interval = Number(process.env.WALLET_UPDATE_INTERVAL_MS) || UPDATE_INTERVAL_MS
+  setInterval(() => checkForUpdate().catch(() => {}), interval).unref?.()
+}
+
 // ---------- Menu ----------
 
 async function chooseDataFolder() {
@@ -444,7 +541,23 @@ async function chooseDataFolder() {
 function buildMenu() {
   const isMac = process.platform === 'darwin'
   const template = [
-    ...(isMac ? [{ role: 'appMenu' }] : []),
+    ...(isMac
+      ? [{
+          label: app.name,
+          submenu: [
+            { role: 'about' },
+            { label: 'Check for Updates…', click: () => checkForUpdate({ manual: true }) },
+            { type: 'separator' },
+            { role: 'services' },
+            { type: 'separator' },
+            { role: 'hide' },
+            { role: 'hideOthers' },
+            { role: 'unhide' },
+            { type: 'separator' },
+            { role: 'quit' },
+          ],
+        }]
+      : []),
     {
       label: 'File',
       submenu: [
@@ -478,6 +591,7 @@ function buildMenu() {
       ],
     },
     { role: 'windowMenu' },
+    ...(isMac ? [] : [{ label: 'Help', submenu: [{ label: 'Check for Updates…', click: () => checkForUpdate({ manual: true }) }] }]),
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
@@ -507,6 +621,7 @@ async function launch() {
       writeConfig({ ...readConfig(), showPhoneAddress: false })
       showPhoneAddress()
     }
+    startUpdateChecks()
   } catch (error) {
     if (quitting) return
     quitting = true
