@@ -166,6 +166,11 @@ http://wallet.localhost (and http://localhost also works). To change the name or
 `WALLET_HOST`, `WALLET_PORT` and `WALLET_URL` in `.env` (see `.env.example`), or just set
 `WALLET_HOST` and run `./start.sh`, which fills in the rest and updates `/etc/hosts`.
 
+## Phone access
+
+To open Wallet on your phone while it runs on your Mac (same Wi-Fi, data stays on the Mac),
+see [docs/phone-access.md](docs/phone-access.md).
+
 ## Using the app
 
 The dashboard has four tabs.
