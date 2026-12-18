@@ -1,8 +1,9 @@
-// Wallet desktop app: starts the Next.js/Payload server inside Electron, on this computer only
-// (127.0.0.1) unless File > Allow Access from Phone is on, and shows it in a window. Your data lives in a data folder outside the app:
+// Wallet desktop app: starts the Next.js server inside Electron, on this computer only
+// (127.0.0.1), and shows it in a window. With phone access on, it also relays connections from
+// your home network to it (network.cjs). Your data lives in a data folder outside the app:
 // by default the operating system's per-user app data folder (on macOS,
 // ~/Library/Application Support/Wallet), or another folder chosen with File > Choose Data Folder.
-const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, safeStorage, shell, systemPreferences, utilityProcess } = require('electron')
+const { app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, powerMonitor, safeStorage, shell, systemPreferences, utilityProcess } = require('electron')
 const { execFileSync } = require('node:child_process')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
@@ -11,6 +12,8 @@ const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
+const network = require('./network.cjs')
+const { trayIconPNG } = require('./tray-icon.cjs')
 const updater = require('./updater.cjs')
 
 // The port Wallet tries first. A fixed port keeps the address stable (the phone's home screen
@@ -77,11 +80,62 @@ function loadSecret(file) {
 
 // ---------- Phone access (same Wi-Fi) ----------
 
+// Phone access works only on the network it was turned on from (network.cjs): Wallet remembers
+// that network's router, and relays connections from the Wi-Fi to its server only while this
+// computer is on it. Settings from older versions without a remembered router count as off.
+const NETWORK_CHECK_MS = 30_000
+
 function phoneAccess() {
-  return readConfig().phoneAccess === true
+  const config = readConfig()
+  return config.phoneAccess === true && typeof config.homeRouter === 'string'
 }
 
-/** The address a phone on the same Wi-Fi opens, such as http://Your-Mac.local:47321. */
+let relay = null // the open relay, while on the home network
+let relayChange = Promise.resolve()
+let networkTimer = null
+
+/** "on" (relaying on the home network), "away" (on another network or none), or "off". */
+function phoneAccessState() {
+  if (!phoneAccess()) return 'off'
+  return relay ? 'on' : 'away'
+}
+
+/** Opens or closes the relay to match the current network. */
+function syncPhoneAccess() {
+  relayChange = relayChange.then(async () => {
+    let wanted = null
+    if (phoneAccess() && serverURL) {
+      const current = await network.currentNetwork()
+      if (current.router && current.router === readConfig().homeRouter && current.address) wanted = current.address
+    }
+    if (relay && relay.address !== wanted) {
+      await relay.close()
+      relay = null
+    }
+    if (wanted && !relay) {
+      const port = Number(new URL(serverURL).port)
+      const started = network.startRelay({ address: wanted, port, targetPort: port })
+      try {
+        await started.ready
+        relay = started
+      } catch {
+        // The address went away, or the port is taken on it; try again at the next check.
+      }
+    }
+    updatePhoneAccessIndicators()
+  }).catch(() => {})
+  return relayChange
+}
+
+function watchNetwork() {
+  if (networkTimer) return
+  networkTimer = setInterval(() => syncPhoneAccess(), Number(process.env.WALLET_NETWORK_CHECK_MS) || NETWORK_CHECK_MS)
+  networkTimer.unref?.()
+  // A Mac that wakes up may be somewhere else.
+  powerMonitor?.on?.('resume', () => syncPhoneAccess())
+}
+
+/** The address a phone on the same Wi-Fi opens, such as http://your-mac.local:47321. */
 function phoneAddress() {
   if (!serverURL) return null
   const port = new URL(serverURL).port
@@ -93,17 +147,23 @@ function phoneAddress() {
       // Fall back to the OS hostname.
     }
   }
-  host = host || os.hostname()
+  host = (host || os.hostname()).toLowerCase()
   if (!host.includes('.')) host += '.local'
   return `http://${host}:${port}`
 }
 
 function showPhoneAddress() {
   const address = phoneAddress()
+  const ip = relay ? `http://${relay.address}:${new URL(serverURL).port}` : null
+  const away = phoneAccessState() === 'away'
   dialog.showMessageBox(mainWindow ?? undefined, {
     type: 'info',
     message: address ? `On your phone, open ${address}` : 'Wallet is still starting.',
-    detail: 'Your phone must be on the same Wi-Fi as this computer. Open the address in Safari, log in, then tap Share > Add to Home Screen. If the name doesn’t load, use this computer’s IP address (System Settings > Wi-Fi > Details) with the same port.',
+    detail: [
+      away ? 'This computer isn’t on your home network right now, so your phone can’t reach Wallet until you’re back.' : 'Your phone must be on the same Wi-Fi as this computer.',
+      'Open the address in Safari, sign in, then tap Share > Add to Home Screen.',
+      ip ? `If the name doesn’t load, use ${ip}.` : '',
+    ].filter(Boolean).join(' '),
     buttons: ['Copy Address', 'OK'],
     defaultId: 1,
   }).then(({ response }) => {
@@ -112,26 +172,101 @@ function showPhoneAddress() {
 }
 
 async function togglePhoneAccess() {
-  const turningOn = !phoneAccess()
-  if (turningOn) {
-    const { response } = await dialog.showMessageBox(mainWindow ?? undefined, {
-      type: 'warning',
-      message: 'Allow access from your phone on this Wi-Fi?',
-      detail: 'Any device on the same network will be able to open Wallet’s login page, and the connection isn’t encrypted. Use this on your home Wi-Fi only, and turn it off before joining other networks. Wallet will restart; if macOS asks whether Wallet may accept incoming connections, choose Allow.',
-      buttons: ['Allow and Restart', 'Cancel'],
-      defaultId: 0,
-      cancelId: 1,
-    })
-    if (response === 1) {
-      buildMenu()
-      return
-    }
+  if (phoneAccess()) {
+    const { homeRouter, ...rest } = readConfig()
+    writeConfig({ ...rest, phoneAccess: false })
+    await syncPhoneAccess()
+    buildMenu()
+    return
   }
-  writeConfig({ ...readConfig(), phoneAccess: turningOn, showPhoneAddress: turningOn })
-  quitting = true
-  await stopServer()
-  app.relaunch()
-  app.exit(0)
+  const current = await network.currentNetwork()
+  if (!current.router || !current.address) {
+    await dialog.showMessageBox(mainWindow ?? undefined, {
+      type: 'warning',
+      message: 'Wallet couldn’t identify this network',
+      detail: 'Phone access is tied to the network you turn it on from, by its router. Connect this computer to your home Wi-Fi and try again.',
+      buttons: ['OK'],
+    })
+    buildMenu()
+    return
+  }
+  const { response } = await dialog.showMessageBox(mainWindow ?? undefined, {
+    type: 'warning',
+    message: 'Let your phone open Wallet on this network?',
+    detail: [
+      'Only turn this on at home. Wallet will remember this network’s router and accept connections only while this computer is on it. On any other network it stops by itself.',
+      'The connection isn’t encrypted: anyone who can see traffic on this network could capture your Wallet password. Any device on it can also reach Wallet’s sign-in page.',
+      'If macOS asks whether Wallet may accept incoming connections, choose Allow.',
+    ].join('\n\n'),
+    buttons: ['Cancel', 'Turn On'],
+    defaultId: 0,
+    cancelId: 0,
+  })
+  if (response !== 1) {
+    buildMenu()
+    return
+  }
+  writeConfig({ ...readConfig(), phoneAccess: true, homeRouter: current.router })
+  await syncPhoneAccess()
+  buildMenu()
+  showPhoneAddress()
+}
+
+// ---------- Menu bar icon ----------
+//
+// While phone access is on, Wallet shows an icon in the menu bar (the tray on Windows and Linux),
+// and closing the window leaves it running there so your phone can still reach it. Quit from the
+// icon's menu or with Wallet > Quit.
+
+let tray = null
+
+function phoneAccessLabel() {
+  return { on: 'Phone Access: On (Home Network)', away: 'Phone Access: Paused (Not on Home Network)', off: 'Phone Access: Off' }[phoneAccessState()]
+}
+
+function showWindow() {
+  if (!mainWindow) {
+    if (!serverURL) return
+    mainWindow = createWindow()
+    mainWindow.loadURL(serverURL)
+  } else {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+  }
+  app.dock?.show()
+}
+
+let shownState = null
+
+/** Shows, updates or removes the menu bar icon, and updates the File menu, when the state changes. */
+function updatePhoneAccessIndicators() {
+  const state = phoneAccessState()
+  if (state === shownState) return
+  shownState = state
+  if (state !== 'off') {
+    if (!tray) {
+      const icon = nativeImage.createFromBuffer(trayIconPNG(), { scaleFactor: 2 })
+      icon.setTemplateImage?.(true)
+      tray = new Tray(icon)
+    }
+    tray.setToolTip(`Wallet: ${phoneAccessLabel().replace('Phone Access: ', 'phone access ').toLowerCase()}`)
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open Wallet', click: () => showWindow() },
+      { type: 'separator' },
+      { label: phoneAccessLabel(), enabled: false },
+      { label: 'Phone Address…', click: () => showPhoneAddress() },
+      { label: 'Turn Off Phone Access', click: () => togglePhoneAccess() },
+      { type: 'separator' },
+      { label: 'Quit Wallet', click: () => quitApp() },
+    ]))
+  } else if (tray) {
+    tray.destroy()
+    tray = null
+    // With the icon gone, nothing would be left to reopen Wallet from.
+    if (!mainWindow) quitApp()
+  }
+  buildMenu()
 }
 
 // ---------- The server ----------
@@ -180,10 +315,9 @@ function startServer(paths, port) {
       ...process.env,
       NODE_ENV: 'production',
       NEXT_TELEMETRY_DISABLED: '1',
-      // With phone access on, the server also listens on the Wi-Fi network, and prints the
-      // address to open on the phone (src/lib/phone-access.ts).
-      HOSTNAME: phoneAccess() ? '0.0.0.0' : '127.0.0.1',
-      WALLET_PHONE_ACCESS: phoneAccess() ? 'on' : 'off',
+      // The server only ever listens on this computer. Phone access relays to it (network.cjs).
+      HOSTNAME: '127.0.0.1',
+      WALLET_PHONE_ACCESS: 'off',
       PORT: String(port),
       WALLET_PORT: String(port),
       WALLET_URL: url,
@@ -641,7 +775,8 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Open in Browser', click: () => serverURL && shell.openExternal(serverURL) },
         { type: 'separator' },
-        { label: 'Allow Access from Phone (Same Wi-Fi)', type: 'checkbox', checked: phoneAccess(), click: () => togglePhoneAccess() },
+        { label: 'Allow Access from Phone (Home Wi-Fi)', type: 'checkbox', checked: phoneAccess(), click: () => togglePhoneAccess() },
+        { label: phoneAccessLabel(), enabled: false, visible: phoneAccess() },
         { label: 'Phone Address…', enabled: phoneAccess(), click: () => showPhoneAddress() },
         { type: 'separator' },
         { label: 'Forget Touch ID Sign-in', visible: isMac, click: () => forgetTouchIdFromMenu() },
@@ -691,11 +826,8 @@ async function launch() {
     serverURL = started.url
     await waitUntilReady(serverURL)
     if (mainWindow) await mainWindow.loadURL(serverURL)
-    // Right after phone access is turned on, show the address to open on the phone.
-    if (readConfig().showPhoneAddress) {
-      writeConfig({ ...readConfig(), showPhoneAddress: false })
-      showPhoneAddress()
-    }
+    watchNetwork()
+    await syncPhoneAccess()
     startUpdateChecks()
   } catch (error) {
     if (quitting) return
@@ -708,21 +840,18 @@ async function launch() {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    if (!mainWindow) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.focus()
-  })
+  app.on('second-instance', () => showWindow())
   app.whenReady().then(launch)
   // On macOS, clicking the Dock icon with no window open brings the window back.
   app.on('activate', () => {
-    if (!mainWindow && serverURL) {
-      mainWindow = createWindow()
-      mainWindow.loadURL(serverURL)
-    }
+    if (!mainWindow && serverURL) showWindow()
   })
-  // Closing the window quits Wallet (and stops its server), on every platform.
-  app.on('window-all-closed', () => quitApp())
+  // Closing the window quits Wallet (and stops its server), unless phone access is on: then
+  // Wallet keeps running from its menu bar icon.
+  app.on('window-all-closed', () => {
+    if (tray && !quitting) app.dock?.hide()
+    else quitApp()
+  })
   app.on('before-quit', () => {
     quitting = true
     runPendingInstall()
