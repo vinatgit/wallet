@@ -1,6 +1,6 @@
 # ---- Install dependencies ----
 FROM node:24-bookworm-slim AS deps
-RUN corepack enable && corepack prepare pnpm@10.34.3 --activate
+RUN corepack enable && corepack prepare pnpm@10.34.10 --activate
 # Electron is only for the desktop app; skip downloading its binary here.
 ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
 WORKDIR /app
