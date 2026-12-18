@@ -16,9 +16,13 @@ versions pinned in `.mise.toml` (`mise install`), or install them any way you li
 
 ```bash
 pnpm install
-pnpm desktop:build     # builds the app into dist-desktop/
-pnpm desktop:install   # macOS: copies Wallet.app into /Applications
+pnpm desktop:build     # builds the app and, on macOS, a disk image into dist-desktop/
 ```
+
+Then install it either way:
+
+- Open `dist-desktop/Wallet-<version>-<arch>.dmg` and drag Wallet into Applications, or
+- run `pnpm desktop:install`, which copies Wallet.app into /Applications for you.
 
 Open Wallet from Applications, Launchpad or Spotlight, and keep it in the Dock. On first launch it
 creates an empty database and asks you to create your account. After pulling new code, run
@@ -26,8 +30,10 @@ creates an empty database and asks you to create your account. After pulling new
 
 `pnpm desktop` builds and runs the app without packaging it, which is handy while changing code.
 
-The app is signed ad hoc for the computer that built it, not with an Apple Developer ID, so build
-it on the Mac where you'll use it. Windows and Linux builds work the same way but must be made on
+The app is signed ad hoc, not with an Apple Developer ID. A disk image you build opens normally on
+your own Mac. If you give the image to someone else, macOS blocks the app the first time they
+open it; they can allow it under System Settings → Privacy & Security → Open Anyway, or build
+their own from the repo. Windows and Linux builds work the same way but must be made on
 that system, and are untested.
 
 ### Where your data lives
