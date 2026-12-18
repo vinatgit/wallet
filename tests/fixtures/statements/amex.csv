@@ -1,0 +1,6 @@
+Date,Description,Amount,Extended Details,Appears On Your Statement As,Address,City/State,Zip Code,Country,Reference,Category
+03/02/2026,AplPay UBER EATS,23.50,"Uber Eats order",UBER EATS,"1 MAIN ST","SAN FRANCISCO
+CA",94105,UNITED STATES,'320260001',Restaurant-Restaurant
+03/04/2026,WHOLE FOODS MARKET,88.12,,WHOLE FOODS,,,,,'320260002',Merchandise & Supplies-Groceries
+03/05/2026,AUTOPAY PAYMENT - THANK YOU,-400.00,,,,,,,'320260003',
+03/06/2026,WHOLE FOODS MARKET,-10.00,Return,WHOLE FOODS,,,,,'320260004',Merchandise & Supplies-Groceries

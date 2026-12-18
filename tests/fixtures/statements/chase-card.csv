@@ -1,0 +1,7 @@
+Transaction Date,Post Date,Description,Category,Type,Amount,Memo
+02/01/2026,02/02/2026,STARBUCKS STORE 00001,Food & Drink,Sale,-6.45,
+02/03/2026,02/04/2026,AMAZON MKTPL*AB12CD34,Shopping,Sale,-29.99,
+02/05/2026,02/05/2026,Payment Thank You-Mobile,,Payment,500.00,
+02/06/2026,02/07/2026,AMAZON MKTPL*AB12CD34,Shopping,Return,29.99,
+02/08/2026,02/08/2026,LATE FEE,Fees & Adjustments,Fee,-39.00,
+02/09/2026,02/10/2026,SHELL OIL 12345,Gas,Sale,-41.10,

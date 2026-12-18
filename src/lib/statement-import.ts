@@ -210,8 +210,10 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
     if (!splitAmounts) return { raw: get(row, 'Amount'), value: parseAmount(get(row, 'Amount')) }
     const credit = get(row, 'Credit')
     const debit = get(row, 'Debit')
-    if (credit) return { raw: credit, value: parseAmount(credit) }
-    return { raw: debit, value: -parseAmount(debit) }
+    // Citi writes credits as negative numbers ("-25.00") in the Credit column, so the column
+    // decides the sign, not how the number is written.
+    if (credit) return { raw: credit, value: Math.abs(parseAmount(credit)) }
+    return { raw: debit, value: -Math.abs(parseAmount(debit)) }
   }
   const descriptionOf = (row: string[]) => descriptionColumns.map(name => get(row, name)).find(Boolean) ?? ''
 
@@ -297,7 +299,8 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
       kind = 'transfer'
     } else if (style === 'card') {
       // A card's own statement: payments to it are transfers; credits are money back.
-      if (type === 'PAYMENT' || CARD_PAYMENT_RECEIVED.test(searchable) || /^payment\b/.test(searchable) || /\bbalance transfer\b/.test(searchable)) kind = 'transfer'
+      // Citi labels automatic payments "AUTOPAY ... AUTO-PMT".
+      if (type === 'PAYMENT' || CARD_PAYMENT_RECEIVED.test(searchable) || /^payment\b/.test(searchable) || /\bbalance transfer\b/.test(searchable) || (direction === 'credit' && /\b(autopay|auto-pmt)\b/.test(searchable))) kind = 'transfer'
       else if (type === 'RETURN' || type === 'REFUND') kind = 'refund'
       else if (type === 'FEE' || (direction === 'debit' && (FEE.test(searchable) || category.toLowerCase().includes('fees & adjustments')))) kind = 'fee'
       else if (direction === 'credit') kind = 'refund'
