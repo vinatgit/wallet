@@ -5,10 +5,12 @@ import { readStatement } from '../helpers/fixtures'
 import { startPayload, type TestPayload } from '../helpers/payload'
 
 // The dashboard's server actions, run against a real Payload on a fresh, migrated database.
-// Next.js's request headers are replaced by a test double so a test can be signed in or out.
+// Next.js's request cookies are replaced by a test double so a test can be signed in or out.
 
-const request = vi.hoisted(() => ({ headers: new Headers() }))
-vi.mock('next/headers', () => ({ headers: async () => request.headers }))
+const request = vi.hoisted(() => ({ cookies: new Map<string, string>() }))
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ get: (name: string) => (request.cookies.has(name) ? { name, value: request.cookies.get(name)! } : undefined) }),
+}))
 
 let app: TestPayload
 let actions: typeof import('@/app/(frontend)/actions')
@@ -25,8 +27,10 @@ afterAll(async () => {
 })
 
 async function signIn() {
-  const { token } = await app.payload.login({ collection: 'admins', data: { email: 'tester@example.com', password: 'correct horse battery' } })
-  request.headers = new Headers({ Authorization: `JWT ${token}` })
+  const { getDb } = await import('@/db')
+  const auth = await import('@/lib/auth')
+  const account = await auth.signIn(getDb(), 'tester@example.com', 'correct horse battery')
+  request.cookies = new Map([[auth.SESSION_COOKIE, await auth.sessionToken(getDb(), account.id)]])
 }
 
 /** Empties the finance collections so each test starts clean. */
@@ -56,9 +60,9 @@ beforeEach(async () => {
 
 describe('signing in', () => {
   it('refuses every action without a valid session', async () => {
-    request.headers = new Headers()
-    expect(await actions.createCategory('Food')).toEqual({ ok: false, error: 'Your session has expired. Sign in again at /admin.' })
-    request.headers = new Headers({ Authorization: 'JWT not-a-real-token' })
+    request.cookies = new Map()
+    expect(await actions.createCategory('Food')).toEqual({ ok: false, error: 'Your session has expired. Reload the page to sign in again.' })
+    request.cookies = new Map([['wallet-session', '1.99999999999999.forged']])
     expect(await actions.importStatement(csvForm('chase-card.csv', newCard))).toMatchObject({ ok: false, error: expect.stringContaining('session has expired') })
     expect((await app.payload.find({ collection: 'expense-categories', ...all })).totalDocs).toBe(0)
   })

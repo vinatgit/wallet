@@ -134,3 +134,16 @@ export const taxReturnsOtherIncome = sqliteTable('tax_returns_other_income', {
   label: text('label').notNull(),
   amount: real('amount').notNull(),
 })
+
+/** The person who signs in. The app has one account, created on first launch. */
+export const admins = sqliteTable('admins', {
+  id: integer('id').primaryKey(),
+  name: text('name'),
+  email: text('email').notNull(),
+  /** PBKDF2-SHA256 of the password (see src/lib/auth.ts). */
+  hash: text('hash'),
+  salt: text('salt'),
+  loginAttempts: real('login_attempts').default(0),
+  lockUntil: text('lock_until'),
+  ...timestamps,
+})

@@ -1,10 +1,7 @@
 'use server'
 
-import config from '@payload-config'
 import { randomBytes } from 'node:crypto'
 import { and, eq, inArray } from 'drizzle-orm'
-import { headers } from 'next/headers'
-import { getPayload } from 'payload'
 import {
   ACCOUNT_TYPES,
   expenseCategories,
@@ -23,6 +20,7 @@ import { forgetHoldingHistory, forgetMediaHistory } from '@/db/payload-history'
 import { applyChoice, isSpendingKind, isValidChoice } from '@/lib/categorize'
 import { bankCategoryNames, holderNamesFromText, parseStatementCSV } from '@/lib/statement-import'
 import { learnFromHistory, suggestFromHistory } from '@/lib/learning'
+import { currentAccount } from '@/lib/session'
 import { deleteUpload, saveUpload } from '@/lib/uploads'
 import { isManual } from '@/lib/wallet-data'
 
@@ -32,10 +30,9 @@ const CATEGORY_COLORS = ['#314b5c', '#4e7980', '#d88d5b', '#8c76a3', '#c5a14d', 
 
 // Every action checks the session first. Reads and writes then go straight to the database.
 async function signedIn() {
-  const payload = await getPayload({ config })
-  const { user } = await payload.auth({ headers: await headers() })
-  if (!user) throw new Error('Your session has expired. Sign in again at /admin.')
-  return { db: getDb(), userName: typeof user.name === 'string' ? user.name : '' }
+  const account = await currentAccount()
+  if (!account) throw new Error('Your session has expired. Reload the page to sign in again.')
+  return { db: getDb(), userName: account.name }
 }
 
 async function run(action: () => Promise<ActionResult>): Promise<ActionResult> {
