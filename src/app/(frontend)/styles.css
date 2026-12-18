@@ -434,9 +434,27 @@ td.amount.wallet-credit strong {
   text-decoration: underline;
 }
 
-.sidebar-bottom form { display: contents; }
-.sign-out { border: 0; background: none; padding: 0; color: inherit; font: inherit; }
-.sign-out:hover { text-decoration: underline; }
+.sidebar-who { min-width: 0; }
+.sidebar-who span { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Account icon menu: opens above the icon in the sidebar, below it in the phone top bar. */
+.profile-menu { position: relative; flex: 0 0 auto; }
+.profile-menu-list {
+  position: absolute; left: 0; bottom: calc(100% + 10px); z-index: 60;
+  min-width: 200px; padding: 6px;
+  background: #fff; color: #33474e; border: 1px solid #deddd7; border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(24, 40, 46, .22); font-size: 13px;
+}
+.profile-menu-who { padding: 7px 9px 9px; margin-bottom: 4px; border-bottom: 1px solid #eceae4; }
+.profile-menu-who strong, .profile-menu-who span { display: block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-menu-who strong { color: #26343a; font-size: 13px; }
+.profile-menu-who span { color: #74858a; font-size: 11px; margin-top: 2px; }
+.profile-menu form { display: contents; }
+.profile-menu-item {
+  display: block; width: 100%; padding: 8px 9px; border: 0; border-radius: 7px;
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.profile-menu-item:hover, .profile-menu-item:focus-visible { background: #f3f1eb; outline: none; }
 
 /* Your details and the account editor. */
 .account-edit { border: 0; background: none; color: inherit; font: inherit; padding: 0; }
@@ -1463,11 +1481,10 @@ td.amount.wallet-credit strong {
   }
   .nav-item { flex-direction: column; justify-content: center; gap: 3px; padding: 7px 2px; font-size: 11px; text-align: center; }
   main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
-  /* Keep the way to sign out: avatar and link at the right of the top bar. */
+  /* Keep the account icon (Profile, Sign out) at the right of the top bar. */
   .sidebar-bottom { display: flex; margin: 0 0 0 auto; padding: 0; border: 0; }
-  .sidebar-bottom strong { display: none; }
-  .sidebar-bottom span { margin: 0; font-size: 12px; }
-  .sidebar-bottom a, .sidebar-bottom .sign-out { color: #d8e2e4; }
+  .sidebar-who { display: none; }
+  .profile-menu-list { left: auto; right: 0; bottom: auto; top: calc(100% + 8px); }
 
   /* Transactions: each row becomes a two-line card, with the amount always in view. */
   .transaction-panel table { min-width: 0; }

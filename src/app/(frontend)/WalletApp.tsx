@@ -1,6 +1,6 @@
 'use client'
 
-import { signOutAction } from './auth-actions'
+import ProfileMenu from './ProfileMenu'
 import { EditAccountDialog, ProfileDialog } from './SettingsDialogs'
 import { walletDesktop } from '@/lib/desktop-bridge'
 import { useEffect, useMemo, useState, useTransition } from 'react'
@@ -434,8 +434,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <button className={`nav-item ${activeView === 'networth' ? 'active' : ''}`} onClick={() => setActiveView('networth')}><Icon name="trend"/>Net worth</button>
         </nav>
         <div className="sidebar-bottom">
-          <button type="button" className="profile-avatar" onClick={() => setShowProfile(true)} aria-label="Your details" title="Your details">{((userName || userEmail)[0] ?? 'W').toUpperCase()}</button>
-          <div><strong title={userEmail}>{userName || userEmail || 'Signed in'}</strong><span><form action={signOutAction}><button type="submit" className="sign-out">Sign out</button></form></span></div>
+          <ProfileMenu name={userName} email={userEmail} onProfile={() => setShowProfile(true)}/>
+          <div className="sidebar-who"><strong title={userEmail}>{userName || userEmail || 'Signed in'}</strong>{userName && userEmail && <span>{userEmail}</span>}</div>
         </div>
       </aside>
 
