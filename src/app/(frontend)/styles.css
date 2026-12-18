@@ -1393,3 +1393,64 @@ td.amount.wallet-credit strong {
 .networth-view { grid-template-columns: minmax(0, 1fr); }
 .networth-view > *, .nw-panel, .tax-panel { min-width: 0; }
 .nw-sticky .text-button, .nw-sticky small { margin-left: 0 !important; }
+
+/* ---------- Phones ---------- */
+@media (max-width: 760px) {
+  /* The sidebar becomes a top bar, and the tabs move to a bar fixed at the bottom of the screen. */
+  .sidebar nav {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 0;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; margin: 0;
+    background: #203944; border-top: 1px solid #3d555e;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+  }
+  .nav-item { flex-direction: column; justify-content: center; gap: 3px; padding: 7px 2px; font-size: 11px; text-align: center; }
+  main { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+  /* Keep the way to the admin panel: avatar and link at the right of the top bar. */
+  .sidebar-bottom { display: flex; margin: 0 0 0 auto; padding: 0; border: 0; }
+  .sidebar-bottom strong { display: none; }
+  .sidebar-bottom span { margin: 0; font-size: 12px; }
+  .sidebar-bottom a { color: #d8e2e4; }
+
+  /* Transactions: each row becomes a two-line card, with the amount always in view. */
+  .transaction-panel table { min-width: 0; }
+  .transaction-panel thead { display: none; }
+  .transaction-panel tbody tr {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+    grid-template-areas: "desc desc amount" "date account category";
+    column-gap: 10px; row-gap: 6px; padding: 12px 2px; border-bottom: 1px solid #edebe6;
+  }
+  .transaction-panel tbody td { padding: 0; border: 0; min-width: 0; }
+  .transaction-panel tbody td[colspan] { grid-column: 1 / -1; }
+  .transaction-panel tbody td:nth-child(1) { grid-area: date; font-size: 10px; color: #8b9699; white-space: nowrap; }
+  .transaction-panel tbody td:nth-child(2) { grid-area: desc; }
+  .transaction-panel tbody td:nth-child(3) { grid-area: category; justify-self: end; }
+  .transaction-panel tbody td:nth-child(4) { grid-area: account; }
+  .transaction-panel tbody td:nth-child(5) { grid-area: amount; align-self: start; }
+  .transaction-panel tbody td:nth-child(2) strong { font-size: 13px; }
+  .transaction-panel tbody td:nth-child(2) strong,
+  .transaction-panel tbody td:nth-child(2) span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .transaction-panel tbody td:nth-child(4) strong { font-weight: 500; color: #68787e; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .transaction-panel tbody td:nth-child(4) span { display: none; }
+  .transaction-panel tbody td:nth-child(5) strong { font-size: 13px; }
+  .transaction-panel .wallet-dropdown-trigger.pill { max-width: 130px; }
+  .table-footer { padding-left: 2px; padding-right: 2px; }
+
+  /* Accounts: the import button goes under the count instead of squeezing beside it. */
+  .accounts-summary { flex-direction: column; align-items: stretch; gap: 14px; }
+
+  /* Net worth and tax tables: a narrower name column that wraps, so two whole years fit beside it. */
+  .nw-table thead th:first-child, .nw-table tbody th[scope="row"] { min-width: 124px; max-width: 124px; }
+  .nw-table thead th:not(:first-child), .nw-table tbody td { width: 96px; min-width: 96px; }
+  .nw-name { padding: 6px 8px 6px 0; }
+  .nw-name strong { white-space: normal; overflow-wrap: anywhere; }
+  .panel-heading { flex-wrap: wrap; }
+  .nw-heading-actions { width: 100%; justify-content: space-between; }
+  .worth-legend { flex-wrap: wrap; }
+  .worth-legend small { flex-basis: 100%; margin-left: 0; }
+}
+
+@media (max-width: 380px) {
+  .nav-item { font-size: 10px; }
+  .transaction-panel tbody tr { grid-template-areas: "desc desc amount" "date account account" "category category category"; }
+  .transaction-panel tbody td:nth-child(3) { justify-self: start; }
+}
