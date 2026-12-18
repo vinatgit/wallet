@@ -138,3 +138,55 @@ test('an account can be renamed, and your details opened, from the dashboard', a
   await details.getByRole('button', { name: 'Done' }).click()
   await expect(details).toBeHidden()
 })
+
+test('past net worth balances stay locked until you unlock them', async ({ page }) => {
+  const lastYear = new Date().getFullYear() - 1
+  await signIn(page)
+  await page.getByRole('button', { name: 'Net worth', exact: true }).click()
+
+  // Filling a past year that has no value yet is allowed while locked.
+  await page.getByRole('button', { name: '+ Add balance' }).click()
+  const dialog = page.locator('.import-modal')
+  await dialog.getByRole('button', { name: 'Account', exact: true }).click()
+  await page.getByRole('option', { name: /New asset/ }).click()
+  await dialog.getByLabel('Name').fill('Index fund')
+  await dialog.getByRole('button', { name: 'Year', exact: true }).click()
+  await page.getByRole('option', { name: `Dec 31, ${lastYear}` }).click()
+  await dialog.getByLabel('Balance').fill('1000')
+  await dialog.getByRole('button', { name: 'Save balance' }).click()
+  await expect(dialog).toBeHidden()
+
+  const row = page.getByRole('row', { name: /Index fund/ })
+  const pastCell = row.locator(`[title*="Dec 31, ${lastYear}"]`)
+  await expect(pastCell).toHaveText('$1,000')
+  await expect(pastCell).toHaveClass(/locked/)
+  await pastCell.click()
+  await expect(page.getByLabel(`Index fund value for ${lastYear}`)).toHaveCount(0)
+
+  // Replacing that value from the dialog asks you to unlock first.
+  await page.getByRole('button', { name: '+ Add balance' }).click()
+  await dialog.getByRole('button', { name: 'Account', exact: true }).click()
+  await page.getByRole('option', { name: /Index fund/ }).click()
+  await dialog.getByRole('button', { name: 'Year', exact: true }).click()
+  await page.getByRole('option', { name: `Dec 31, ${lastYear}` }).click()
+  await expect(dialog.getByText(`Dec 31, ${lastYear} already has a value`)).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Save balance' })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Unlock past years' }).click()
+  await expect(dialog.getByRole('button', { name: 'Save balance' })).toBeEnabled()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  // Unlocked, a past value changes only on Enter: clicking away drops the edit.
+  const input = page.getByLabel(`Index fund value for ${lastYear}`)
+  await pastCell.click()
+  await input.fill('5000')
+  await page.getByRole('heading', { name: 'What you own and owe' }).click()
+  await expect(pastCell).toHaveText('$1,000')
+  await pastCell.click()
+  await input.fill('5000')
+  await input.press('Enter')
+  await expect(pastCell).toHaveText('$5,000')
+
+  await page.getByRole('button', { name: 'Lock past years' }).click()
+  await expect(pastCell).toHaveClass(/locked/)
+  await expect(pastCell).toHaveText('$5,000')
+})

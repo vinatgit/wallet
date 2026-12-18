@@ -1217,6 +1217,31 @@ td.amount.wallet-credit strong {
   color: #c4c8c6;
 }
 
+.nw-value.locked {
+  display: block;
+  box-sizing: border-box;
+  cursor: default;
+}
+
+.nw-value.locked:hover {
+  border-color: transparent;
+  background: transparent;
+}
+
+.nw-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.nw-lock.unlocked {
+  color: #b5562f;
+}
+
+.nw-locked-note {
+  margin: 12px 0 0;
+}
+
 .nw-input {
   width: 100%;
   box-sizing: border-box;
