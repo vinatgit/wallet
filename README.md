@@ -41,7 +41,9 @@ that system, and are untested.
 The **Desktop release** workflow builds the macOS disk image on GitHub's Mac runners, so you
 don't need Node or pnpm at all. Push a tag (`git tag v1.0.0 && git push origin v1.0.0`) to
 publish `Wallet-<version>-arm64.dmg` on the repo's Releases page, or run the workflow by hand
-from the Actions tab and download the image from the run. It's for Apple silicon Macs.
+from the Actions tab and download the image from the run. It's for Apple silicon Macs. Each run's summary shows
+the commit it built and the image's SHA-256; check your download matches with
+`shasum -a 256 Wallet-*.dmg`.
 
 Because the app isn't signed with an Apple Developer ID, macOS blocks it the first time you open
 a downloaded copy: choose System Settings → Privacy & Security → **Open Anyway**. You only do this
