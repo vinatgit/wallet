@@ -31,7 +31,7 @@ const child = spawn(process.execPath, ['server.js'], {
     WALLET_URL: `http://127.0.0.1:${port}`,
     DATABASE_URI: pathToFileURL(path.join(data, 'wallet.db')).href,
     WALLET_UPLOADS_DIR: path.join(data, 'uploads'),
-    PAYLOAD_SECRET: 'e2e-secret-not-for-real-use',
+    WALLET_SECRET: 'e2e-secret-not-for-real-use',
   },
 })
 const stop = () => child.kill()

@@ -19,18 +19,3 @@ services:
       - ./data:/app/data
       - ./uploads:/app/uploads
     restart: unless-stopped
-
-  # One-off Payload CLI commands, e.g.
-  #   docker-compose run --rm --build tools pnpm payload migrate:create <name>
-  tools:
-    profiles: ["tools"]
-    build:
-      context: .
-      target: tools
-    image: wallet-tools
-    env_file: .env
-    environment:
-      DATABASE_URI: file:/app/data/wallet.db
-    volumes:
-      - ./src:/app/src
-      - ./data:/app/data

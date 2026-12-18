@@ -1,25 +1,35 @@
-import { createClient } from '@libsql/client'
+import fs from 'node:fs'
+import path from 'node:path'
+import { createClient, type Client } from '@libsql/client'
 import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql'
+import { databaseFile, migrate } from './migrate'
 import * as schema from './schema'
 
 export * from './schema'
 
-export type Database = LibSQLDatabase<typeof schema>
+export type Database = LibSQLDatabase<typeof schema> & { $client: Client }
 
 // One connection per database file, kept across Next.js hot reloads.
 const cache = globalThis as unknown as { walletDatabases?: Map<string, Database> }
 
+const databaseURL = () => process.env.DATABASE_URI || 'file:./data/wallet.db'
+
 /** The app's SQLite database (DATABASE_URI, or ./data/wallet.db). */
 export function getDb(): Database {
-  const url = process.env.DATABASE_URI || 'file:./data/wallet.db'
+  const url = databaseURL()
   cache.walletDatabases ??= new Map()
   let db = cache.walletDatabases.get(url)
   if (!db) {
+    const file = databaseFile(url)
+    if (file) fs.mkdirSync(path.dirname(file), { recursive: true })
     const client = createClient({ url })
-    // Wait briefly instead of failing if another connection is writing at the same moment.
-    void client.execute('PRAGMA busy_timeout = 5000')
     db = drizzle(client, { schema })
     cache.walletDatabases.set(url, db)
   }
   return db
+}
+
+/** Creates the database on first launch, or brings it up to date. Run once when the server starts. */
+export async function migrateDatabase(log?: (message: string) => void) {
+  return migrate(getDb().$client, { url: databaseURL(), log })
 }

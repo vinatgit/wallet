@@ -8,7 +8,7 @@ import { PassThrough } from 'node:stream'
 import { vi } from 'vitest'
 
 // A stand-in for the parts of Electron that desktop/main.cjs uses, so the main process can run
-// in plain Node. The "server" it forks is a tiny HTTP server that answers like Payload does.
+// in plain Node. The "server" it forks is a tiny HTTP server that answers like Wallet's server does.
 
 const mainFile = path.resolve(import.meta.dirname, '..', '..', 'desktop', 'main.cjs')
 const requireFromMain = createRequire(mainFile)
@@ -105,7 +105,7 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
         },
       }) as FakeChild & { stdout: PassThrough; stderr: PassThrough; kill: () => void }
       const server = http.createServer((req, res) => {
-        res.statusCode = req.url === '/api/admins/init' ? 200 : 404
+        res.statusCode = req.url === '/api/health' ? 200 : 404
         res.end('{}')
       })
       server.listen(Number(options.env.PORT), '127.0.0.1', () => child.stdout.write('server ready\n'))

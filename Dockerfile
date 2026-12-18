@@ -7,18 +7,9 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --no-frozen-lockfile
 
-# ---- Tools: runs the Payload CLI (migrations, type generation) ----
-# Used via `docker compose run --rm tools ...`; ./src is mounted over /app/src
-# so generated files land in your project folder.
-FROM deps AS tools
-COPY . .
-CMD ["pnpm", "payload", "--help"]
-
 # ---- Build the Next.js standalone server ----
 FROM deps AS builder
 ENV NODE_ENV=production
-# Build-time placeholder only. The real secret comes from .env at runtime.
-ENV PAYLOAD_SECRET=build-time-placeholder
 ENV DATABASE_URI=file:/tmp/build.db
 COPY . .
 RUN mkdir -p public && pnpm build

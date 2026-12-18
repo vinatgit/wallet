@@ -65,7 +65,8 @@ Your data is in a folder of its own, outside the app and the repo:
 | Linux   | `~/.config/Wallet`                      |
 
 It holds `wallet.db` (the database), `uploads/` (your statement files), `payload-secret` (signs
-your login) and `logs/server.log`. Rebuilding or deleting the app never touches it. Chromium's own
+your login; the name is from when Wallet used Payload), `backups/` (a copy of the database saved
+before each update that changes it) and `logs/server.log`. Rebuilding or deleting the app never touches it. Chromium's own
 files (cache, cookies) are kept apart in the `Browser` subfolder.
 
 - **File → Open Data Folder** shows it, for backups.
@@ -86,7 +87,7 @@ mkdir -p "$DATA"
 cp data/wallet.db "$DATA/"
 cp -R uploads "$DATA/uploads"
 # Optional: keep your current login secret so you stay signed in.
-grep '^PAYLOAD_SECRET=' .env | tail -n 1 | cut -d= -f2- > "$DATA/payload-secret"
+grep -E '^(WALLET|PAYLOAD)_SECRET=' .env | tail -n 1 | cut -d= -f2- > "$DATA/payload-secret"
 ```
 
 ## Docker
@@ -141,13 +142,13 @@ Docker Desktop or OrbStack work too; they bundle all three.
 
    ```bash
    cp .env.example .env
-   echo "PAYLOAD_SECRET=$(openssl rand -hex 32)" >> .env
+   echo "WALLET_SECRET=$(openssl rand -hex 32)" >> .env
    ```
 
    Keep this secret the same from now on; changing it signs you out.
 
-2. Build and start the app. The database is created on first start, and the
-   migrations in `src/migrations/` set up its tables.
+2. Build and start the app. The database is created on first start (see
+   [Changing the data model](#changing-the-data-model)).
 
    ```bash
    docker-compose up -d --build
@@ -159,10 +160,9 @@ Docker Desktop or OrbStack work too; they bundle all three.
    echo "127.0.0.1 wallet.localhost  # Wallet app" | sudo tee -a /etc/hosts
    ```
 
-4. Open http://wallet.localhost/admin and create your administrator account, including
-   your name (the dashboard greets you by it, and imports use it to recognise transfers
-   between your own accounts). After the first account exists, sign-up is closed. The
-   dashboard at http://wallet.localhost uses the same login.
+4. Open http://wallet.localhost and create your account, including your name (imports use it
+   to recognise transfers between your own accounts). After the account exists, sign-up is
+   closed. Change your name, email or password later from the menu next to your name.
 
 ### Everyday use
 
@@ -260,32 +260,31 @@ for the same account are skipped, so overlapping statements are safe to import.
 
 ## Changing the data model
 
-After editing anything in `src/collections/`:
+The tables are described for [Drizzle](https://orm.drizzle.team) in `src/db/schema.ts`, and
+created or changed by the migrations listed in `src/db/migrate.ts`. When the server starts it runs
+any migration that hasn't run yet, each in a transaction (a failed one changes nothing), and
+records it in the `wallet_migrations` table. Before changing a database that already has data, it
+saves a copy in `backups/` next to the database.
 
-```bash
-docker-compose run --rm --build tools pnpm payload migrate:create <short-description>
-docker-compose run --rm tools pnpm payload generate:types
-docker-compose up -d --build
-```
+To change a table:
 
-Pending migrations run automatically when the app starts.
+1. Edit `src/db/schema.ts`.
+2. Add a migration in `src/db/migrations/` that makes the same change in SQL, and add it to the
+   list in `src/db/migrate.ts`. Don't edit a migration that has already run on someone's data.
+3. Run `pnpm test`. The database tests build a new database from the migrations and check that
+   every column in `schema.ts` exists in it, and that a database from the Payload versions of
+   Wallet upgrades to the same shape.
 
-**Check a generated migration before starting the app.** On SQLite, Payload sometimes drops
-tables in an order that breaks foreign keys ("FOREIGN KEY constraint failed", or "table …
-already exists" on the next start, because a half-run migration isn't rolled back). Make
-`` await db.run(sql`PRAGMA foreign_keys=OFF;`) `` the first statement of `up()`, and check that
-any `INSERT … SELECT` copying a table doesn't select a column the old table lacks. Back up
-`data/wallet.db` first.
-
-The same applies to `down()`. The database tests (`pnpm test`) run every migration on an empty
-database, check that the result matches `src/collections/` (so a forgotten migration fails), and
-roll every migration back.
+The first migration, `0001_baseline`, creates every table on a new database. On a database from
+the versions of Wallet that used Payload (1.0.x), it keeps your data as it is and drops Payload's
+own tables (its history of every save, sessions, preferences and migration log). A database from
+before Wallet 1.0.1's last Payload migration is refused: open it with 1.0.1 first.
 
 ## Tests
 
 ```bash
 pnpm typecheck   # TypeScript
-pnpm test        # unit, database (real Payload on a throwaway SQLite file) and desktop app tests
+pnpm test        # unit, database (on throwaway SQLite files) and desktop app tests
 pnpm build && pnpm test:e2e   # the built app in a real browser, on a fresh database
 ```
 

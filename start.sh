@@ -133,9 +133,10 @@ env_set() {
 }
 url_for() { if [[ "$2" == 80 ]]; then printf 'http://%s' "$1"; else printf 'http://%s:%s' "$1" "$2"; fi; }
 
-if [[ -z "$(env_get PAYLOAD_SECRET '')" ]]; then
-  env_set PAYLOAD_SECRET "$(openssl rand -hex 32)"
-  info "Generated PAYLOAD_SECRET in .env. Keep it; changing it signs you out."
+# PAYLOAD_SECRET is the same secret under its old name, from before Wallet stopped using Payload.
+if [[ -z "$(env_get WALLET_SECRET '')" && -z "$(env_get PAYLOAD_SECRET '')" ]]; then
+  env_set WALLET_SECRET "$(openssl rand -hex 32)"
+  info "Generated WALLET_SECRET in .env. Keep it; changing it signs you out."
 else
   info ".env is set up."
 fi
@@ -182,18 +183,18 @@ step "Waiting for the app"
 # Ready inside the container (independent of the port on the Mac).
 app_ready() {
   docker-compose exec -T wallet node -e \
-    "fetch('http://127.0.0.1:3000/admin/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
+    "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" \
     >/dev/null 2>&1
 }
 # Reachable from this Mac on the chosen port.
-host_ready() { curl -fsS -o /dev/null -H "Host: $HOST" "http://127.0.0.1:$PORT/admin/login" 2>/dev/null; }
+host_ready() { curl -fsS -o /dev/null -H "Host: $HOST" "http://127.0.0.1:$PORT/api/health" 2>/dev/null; }
 
 unreachable=0
 for _ in $(seq 1 120); do
   if host_ready; then
     URL="$(url_for "$HOST" "$PORT")"
     printf '\n\033[32mWallet is running at %s\033[0m\n' "$URL"
-    info "First time? Create your account at $URL/admin."
+    info "First time? $URL asks you to create your account."
     info "Logs: docker-compose logs -f wallet    Stop: ./stop.sh"
     open "$URL"
     exit 0
