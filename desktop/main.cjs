@@ -1,17 +1,19 @@
 // Wallet desktop app: starts the Next.js/Payload server inside Electron, on this computer only
-// (127.0.0.1), and shows it in a window. Your data lives in a data folder outside the app:
+// (127.0.0.1) unless File > Allow Access from Phone is on, and shows it in a window. Your data lives in a data folder outside the app:
 // by default the operating system's per-user app data folder (on macOS,
 // ~/Library/Application Support/Wallet), or another folder chosen with File > Choose Data Folder.
-const { app, BrowserWindow, Menu, dialog, shell, utilityProcess } = require('electron')
+const { app, BrowserWindow, Menu, clipboard, dialog, shell, utilityProcess } = require('electron')
+const { execFileSync } = require('node:child_process')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const http = require('node:http')
 const net = require('node:net')
+const os = require('node:os')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
-// The port Wallet tries first. A fixed port keeps the address stable (phone access through
-// Tailscale points at it); if another program has it, any free port is used instead.
+// The port Wallet tries first. A fixed port keeps the address stable (the phone's home screen
+// icon points at it); if another program has it, any free port is used instead.
 const PREFERRED_PORT = 47321
 const READY_TIMEOUT_MS = 120_000
 
@@ -71,6 +73,65 @@ function loadSecret(file) {
   return secret
 }
 
+// ---------- Phone access (same Wi-Fi) ----------
+
+function phoneAccess() {
+  return readConfig().phoneAccess === true
+}
+
+/** The address a phone on the same Wi-Fi opens, such as http://Your-Mac.local:47321. */
+function phoneAddress() {
+  if (!serverURL) return null
+  const port = new URL(serverURL).port
+  let host = null
+  if (process.platform === 'darwin') {
+    try {
+      host = execFileSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', timeout: 2000 }).trim()
+    } catch {
+      // Fall back to the OS hostname.
+    }
+  }
+  host = host || os.hostname()
+  if (!host.includes('.')) host += '.local'
+  return `http://${host}:${port}`
+}
+
+function showPhoneAddress() {
+  const address = phoneAddress()
+  dialog.showMessageBox(mainWindow ?? undefined, {
+    type: 'info',
+    message: address ? `On your phone, open ${address}` : 'Wallet is still starting.',
+    detail: 'Your phone must be on the same Wi-Fi as this computer. Open the address in Safari, log in, then tap Share > Add to Home Screen. If the name doesn’t load, use this computer’s IP address (System Settings > Wi-Fi > Details) with the same port.',
+    buttons: ['Copy Address', 'OK'],
+    defaultId: 1,
+  }).then(({ response }) => {
+    if (response === 0 && address) clipboard.writeText(address)
+  })
+}
+
+async function togglePhoneAccess() {
+  const turningOn = !phoneAccess()
+  if (turningOn) {
+    const { response } = await dialog.showMessageBox(mainWindow ?? undefined, {
+      type: 'warning',
+      message: 'Allow access from your phone on this Wi-Fi?',
+      detail: 'Any device on the same network will be able to open Wallet’s login page, and the connection isn’t encrypted. Use this on your home Wi-Fi only, and turn it off before joining other networks. Wallet will restart; if macOS asks whether Wallet may accept incoming connections, choose Allow.',
+      buttons: ['Allow and Restart', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+    })
+    if (response === 1) {
+      buildMenu()
+      return
+    }
+  }
+  writeConfig({ ...readConfig(), phoneAccess: turningOn, showPhoneAddress: turningOn })
+  quitting = true
+  await stopServer()
+  app.relaunch()
+  app.exit(0)
+}
+
 // ---------- The server ----------
 
 function serverFolder() {
@@ -117,7 +178,10 @@ function startServer(paths, port) {
       ...process.env,
       NODE_ENV: 'production',
       NEXT_TELEMETRY_DISABLED: '1',
-      HOSTNAME: '127.0.0.1',
+      // With phone access on, the server also listens on the Wi-Fi network, and accepts logins
+      // from this computer's network addresses (src/lib/trusted-origins.ts).
+      HOSTNAME: phoneAccess() ? '0.0.0.0' : '127.0.0.1',
+      WALLET_PHONE_ACCESS: phoneAccess() ? 'on' : 'off',
       PORT: String(port),
       WALLET_PORT: String(port),
       WALLET_URL: url,
@@ -305,6 +369,9 @@ function buildMenu() {
         { type: 'separator' },
         { label: 'Open in Browser', click: () => serverURL && shell.openExternal(serverURL) },
         { type: 'separator' },
+        { label: 'Allow Access from Phone (Same Wi-Fi)', type: 'checkbox', checked: phoneAccess(), click: () => togglePhoneAccess() },
+        { label: 'Phone Address…', enabled: phoneAccess(), click: () => showPhoneAddress() },
+        { type: 'separator' },
         isMac ? { role: 'close' } : { role: 'quit' },
       ],
     },
@@ -349,6 +416,11 @@ async function launch() {
     serverURL = started.url
     await waitUntilReady(serverURL)
     if (mainWindow) await mainWindow.loadURL(serverURL)
+    // Right after phone access is turned on, show the address to open on the phone.
+    if (readConfig().showPhoneAddress) {
+      writeConfig({ ...readConfig(), showPhoneAddress: false })
+      showPhoneAddress()
+    }
   } catch (error) {
     if (quitting) return
     quitting = true

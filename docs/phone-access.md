@@ -19,21 +19,19 @@ the network can reach it.
 
 ## Turning it on
 
-Wallet needs two things: to listen on the network, and to accept logins from the address the
-phone uses.
-
 ### Desktop app
 
-Start the app with these two settings (an on/off switch in the app's menu will set them for
-you once the desktop app supports it):
-
-- `HOSTNAME=0.0.0.0`: listen on the network as well as on this Mac.
-- `WALLET_PHONE_ACCESS=on`: accept logins from this Mac's network addresses on Wallet's port
-  (47321). At startup Wallet prints the address to open, such as
-  `http://Vinayaks-MacBook-Pro.local:47321`.
+Choose **File > Allow Access from Phone (Same Wi-Fi)**. Wallet asks you to confirm, then
+restarts listening on the network as well, and shows the address to open on your phone, such
+as `http://Your-Mac.local:47321`. Find it again any time under **File > Phone Address…**.
 
 The first time, macOS asks whether Wallet may accept incoming network connections: choose
 **Allow**.
+
+The setting is remembered across launches. Behind the scenes it starts the server with
+`HOSTNAME=0.0.0.0` (listen on the network) and `WALLET_PHONE_ACCESS=on` (accept logins from
+this computer's `.local` name and IP addresses on Wallet's port), so you can do the same when
+running the server by hand.
 
 ### Docker setup
 
@@ -54,10 +52,10 @@ Leave out the port if Wallet uses port 80. Otherwise add it, such as `http://You
    like an app. On Android, use Chrome's menu, then *Add to Home screen*.
 
 If the `.local` name doesn't load, use the Mac's IP address instead. You can find it in System
-Settings > Wi-Fi > Details. Wallet prints both at startup. The IP can change when the router
+Settings > Wi-Fi > Details. The IP can change when the router
 restarts, so the `.local` name is the better one to save.
 
 ## Turning it off
 
-Start Wallet without those settings (desktop app), or remove the two lines from `.env` and
-run `./start.sh` again (Docker). Wallet goes back to listening on `127.0.0.1` only.
+Uncheck **File > Allow Access from Phone** (desktop app), or remove the two lines from `.env`
+and run `./start.sh` again (Docker). Wallet goes back to listening on `127.0.0.1` only.
