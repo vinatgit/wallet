@@ -22,7 +22,7 @@ import { extraTrustedOrigins } from './lib/trusted-origins'
 const appURL = process.env.NEXT_PUBLIC_SERVER_URL || 'http://localhost:3000'
 const port = process.env.WALLET_PORT && process.env.WALLET_PORT !== '80' ? `:${process.env.WALLET_PORT}` : ''
 // Pages allowed to use the login cookie: the app's own address, localhost on the same port, and
-// extra addresses such as the phone's Tailscale address (see src/lib/trusted-origins.ts).
+// extra addresses such as the one a phone uses on the same Wi-Fi (see src/lib/trusted-origins.ts).
 const trustedOrigins = [...new Set([appURL, `http://localhost${port}`, `http://127.0.0.1${port}`, ...extraTrustedOrigins()])]
 
 const filename = fileURLToPath(import.meta.url)

@@ -1,39 +1,60 @@
 import { execFileSync } from 'node:child_process'
+import os from 'node:os'
 
 // Extra addresses (besides the app's own local address) that may use the login cookie.
-// Payload rejects a logged-in request whose Origin isn't on its csrf list, so the phone's
-// Tailscale address (https://<mac>.<tailnet>.ts.net) has to be listed here.
+// Payload rejects a logged-in request whose Origin isn't on its csrf list, so the address a
+// phone opens Wallet at has to be listed here.
 //
-// - WALLET_TRUSTED_ORIGINS: comma-separated origins, e.g. "https://my-mac.tail1234.ts.net".
-// - The Tailscale address of this computer is added automatically when the Tailscale CLI
-//   answers. Set WALLET_TAILSCALE=off to skip that.
+// - WALLET_TRUSTED_ORIGINS: comma-separated origins, e.g. "http://my-mac.local:47321".
+// - WALLET_PHONE_ACCESS=on: also trust this computer's own network addresses (its .local name
+//   and its IPv4 addresses) on Wallet's port, so a phone on the same Wi-Fi can log in. The
+//   server must also listen on the network (HOSTNAME=0.0.0.0) for the phone to reach it.
 export function extraTrustedOrigins(): string[] {
   const fromEnv = (process.env.WALLET_TRUSTED_ORIGINS || '')
     .split(',')
     .map((origin) => origin.trim().replace(/\/+$/, ''))
     .filter(Boolean)
-  const tailscale = process.env.WALLET_TAILSCALE === 'off' ? undefined : tailscaleOrigin()
-  return tailscale ? [...fromEnv, tailscale] : fromEnv
+  return phoneAccessEnabled() ? [...fromEnv, ...localNetworkOrigins()] : fromEnv
 }
 
-// The Mac App Store and standalone Tailscale apps don't put the CLI on PATH.
-const TAILSCALE_CLIS = ['tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']
+function phoneAccessEnabled(): boolean {
+  return ['on', '1', 'true', 'yes'].includes((process.env.WALLET_PHONE_ACCESS || '').toLowerCase())
+}
 
-// https://<this machine's MagicDNS name>, as served by `tailscale serve`, or undefined if
-// Tailscale isn't installed, isn't running, or has no MagicDNS name.
-function tailscaleOrigin(): string | undefined {
-  for (const cli of TAILSCALE_CLIS) {
+let loggedAddress = false
+
+// http://<name>.local:<port> and http://<ip>:<port> for each IPv4 address on the network.
+function localNetworkOrigins(): string[] {
+  const port = process.env.WALLET_PORT || process.env.PORT || '3000'
+  const portSuffix = port === '80' ? '' : `:${port}`
+  const hosts = [localHostName(), ...ipv4Addresses()].filter((host): host is string => Boolean(host))
+  const origins = hosts.map((host) => `http://${host}${portSuffix}`)
+  if (origins.length && !loggedAddress) {
+    loggedAddress = true
+    console.log(`Phone access is on. On a phone on the same Wi-Fi, open ${origins[0]}`)
+  }
+  return origins
+}
+
+// The name other devices on the network resolve over Bonjour, e.g. "Vinayaks-MacBook.local".
+// On macOS this is the "Local hostname" in System Settings > General > Sharing.
+function localHostName(): string | undefined {
+  if (process.platform === 'darwin') {
     try {
-      const out = execFileSync(cli, ['status', '--json', '--peers=false'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 2000,
-      })
-      const dnsName = JSON.parse(out)?.Self?.DNSName
-      if (typeof dnsName === 'string' && dnsName.length > 1) return `https://${dnsName.replace(/\.$/, '')}`
+      const name = execFileSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', timeout: 2000 }).trim()
+      if (name) return `${name}.local`
     } catch {
-      // Not installed or not running: try the next location.
+      // Fall back to the OS hostname below.
     }
   }
-  return undefined
+  const hostname = os.hostname()
+  if (!hostname) return undefined
+  return hostname.includes('.') ? hostname : `${hostname}.local`
+}
+
+function ipv4Addresses(): string[] {
+  return Object.values(os.networkInterfaces())
+    .flat()
+    .filter((address) => address && address.family === 'IPv4' && !address.internal)
+    .map((address) => address!.address)
 }

@@ -102,8 +102,8 @@ http://wallet.localhost (and http://localhost also works). To change the name or
 
 ## Phone access
 
-To open Wallet on your phone over Tailscale (HTTPS, private to your own devices, data
-stays on the Mac), see [docs/phone-access.md](docs/phone-access.md).
+To open Wallet on your phone while it runs on your Mac (same Wi-Fi, data stays on the Mac),
+see [docs/phone-access.md](docs/phone-access.md).
 
 ## Using the app
 

@@ -1,58 +1,63 @@
-# Phone access over Tailscale
+# Phone access on the same Wi-Fi
 
-Open Wallet on your phone while it keeps running on your Mac. The database, uploaded
-statements and all calculations stay on the Mac; the phone only holds its login cookie.
-The Mac must be awake with Wallet running.
+Open Wallet on your phone while it runs on your Mac. The database, uploaded statements and
+all calculations stay on the Mac; the phone only holds its login cookie. Nothing needs to be
+installed on the phone. The phone and the Mac must be on the same Wi-Fi, and the Mac must be
+awake with Wallet running.
 
-[Tailscale](https://tailscale.com) puts your Mac and phone on a private, encrypted network
-(your "tailnet"). `tailscale serve` then gives Wallet an HTTPS address that only your own
-devices can open, such as `https://my-mac.tail1234.ts.net`. Nothing is exposed to the
-internet, no router or DNS changes are needed, and it works away from home too.
+Phone access is **off by default**: Wallet only listens on `127.0.0.1`, so nothing else on
+the network can reach it.
 
-## One-time setup
+## What to know first
 
-1. **Install Tailscale on the Mac and the phone** from https://tailscale.com/download and sign
-   in to the same account on both. The free Personal plan is enough.
-2. **Turn on HTTPS for your tailnet.** In the Tailscale admin console, open
-   [DNS](https://login.tailscale.com/admin/dns), check that MagicDNS is on, and click
-   *Enable HTTPS* under HTTPS Certificates. (If you skip this, the next step tells you to.)
-3. **Share Wallet with your tailnet.** With Wallet running, from this folder:
+- **Home Wi-Fi only.** When phone access is on, any device on the same network can open
+  Wallet's login page. That's fine at home. Turn it off before you take the Mac to a café,
+  office or hotel network.
+- **Plain HTTP.** The connection between the phone and the Mac is not encrypted by Wallet.
+  Your Wi-Fi password protects it from outsiders, but other devices on your own network could
+  in principle see your Wallet password and pages as they pass.
 
-   ```bash
-   ./scripts/phone-access.sh on
-   ```
+## Turning it on
 
-   This runs `tailscale serve --bg --https=443 http://127.0.0.1:47321` and prints the
-   address. The setting survives restarts of the Mac and of Tailscale. Wallet itself still
-   listens on `127.0.0.1` only; Tailscale receives the HTTPS connection and hands it to it.
-   The desktop app uses port 47321. For the Docker setup, use the port from `.env`, for
-   example `WALLET_LOCAL_PORT=80 ./scripts/phone-access.sh on`.
+Wallet needs two things: to listen on the network, and to accept logins from the address the
+phone uses.
 
-   The first HTTPS request can take a few seconds while Tailscale fetches the certificate.
-4. **Restart Wallet once.** At startup Wallet asks Tailscale for this Mac's address and
-   accepts logins from it. If the Tailscale CLI can't be reached, list the address yourself:
-   set `WALLET_TRUSTED_ORIGINS=https://my-mac.tail1234.ts.net` in Wallet's environment
-   (comma-separate several). Set `WALLET_TAILSCALE=off` to skip the automatic lookup.
-5. **On the phone:** open the address in Safari and log in. Then tap Share, then
-   **Add to Home Screen**. Wallet gets its own icon and opens full screen like an app.
-   On Android, use Chrome's menu, then *Add to Home screen* / *Install app*.
+### Desktop app
 
-## Everyday use
+Start the app with these two settings (an on/off switch in the app's menu will set them for
+you once the desktop app supports it):
 
-Open Wallet from the phone's home screen. If it doesn't load, check that the Mac is awake,
-Wallet is running, and Tailscale is connected on both devices.
+- `HOSTNAME=0.0.0.0`: listen on the network as well as on this Mac.
+- `WALLET_PHONE_ACCESS=on`: accept logins from this Mac's network addresses on Wallet's port
+  (47321). At startup Wallet prints the address to open, such as
+  `http://Vinayaks-MacBook-Pro.local:47321`.
+
+The first time, macOS asks whether Wallet may accept incoming network connections: choose
+**Allow**.
+
+### Docker setup
+
+Add these lines to `.env`, using your Mac's Local hostname (System Settings > General >
+Sharing, at the bottom) and Wallet's port, then run `./start.sh` again:
 
 ```bash
-./scripts/phone-access.sh status   # what Tailscale is serving
-./scripts/phone-access.sh off      # stop sharing Wallet with your tailnet
+WALLET_BIND=0.0.0.0
+WALLET_TRUSTED_ORIGINS=http://Your-Mac.local
 ```
 
-If you rename the Mac in Tailscale, its address changes: restart Wallet so it accepts the
-new address, and add the new address to the phone's home screen.
+Leave out the port if Wallet uses port 80. Otherwise add it, such as `http://Your-Mac.local:3000`.
 
-## Who can reach it
+## On the phone
 
-Only devices signed in to your tailnet. If you share your tailnet with other people, they
-could reach the address too and would still need your Wallet login. Use Tailscale
-[access controls](https://tailscale.com/kb/1018/acls) to limit that if needed. Never use
-`tailscale funnel` for Wallet: that would publish it on the public internet.
+1. Open the address, for example `http://Your-Mac.local:47321`, in Safari and log in.
+2. Tap Share, then **Add to Home Screen**. Wallet gets its own icon and opens full screen
+   like an app. On Android, use Chrome's menu, then *Add to Home screen*.
+
+If the `.local` name doesn't load, use the Mac's IP address instead. You can find it in System
+Settings > Wi-Fi > Details. Wallet prints both at startup. The IP can change when the router
+restarts, so the `.local` name is the better one to save.
+
+## Turning it off
+
+Start Wallet without those settings (desktop app), or remove the two lines from `.env` and
+run `./start.sh` again (Docker). Wallet goes back to listening on `127.0.0.1` only.
