@@ -277,6 +277,23 @@ already exists" on the next start, because a half-run migration isn't rolled bac
 any `INSERT … SELECT` copying a table doesn't select a column the old table lacks. Back up
 `data/wallet.db` first.
 
+The same applies to `down()`. The database tests (`pnpm test`) run every migration on an empty
+database, check that the result matches `src/collections/` (so a forgotten migration fails), and
+roll every migration back.
+
+## Tests
+
+```bash
+pnpm typecheck   # TypeScript
+pnpm test        # unit, database (real Payload on a throwaway SQLite file) and desktop app tests
+pnpm build && pnpm test:e2e   # the built app in a real browser, on a fresh database
+```
+
+The tests never touch your data: each run makes its own temporary database and folders. Bank
+exports used by the tests are small made-up files in `tests/fixtures/statements/`, one per
+supported format. GitHub Actions runs all of the above on every pull request (`.github/workflows/tests.yml`).
+For the browser tests, run `pnpm exec playwright install chromium` once.
+
 ## Disk space
 
 Images and build cache live inside the Docker engine's VM, not in this folder. Rebuilds
