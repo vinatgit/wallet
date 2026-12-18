@@ -10,7 +10,11 @@
     "payload": "payload",
     "desktop": "pnpm build && node scripts/desktop-prepare.mjs && electron desktop",
     "desktop:build": "pnpm build && node scripts/desktop-prepare.mjs && electron-builder --config electron-builder.yml",
-    "desktop:install": "node scripts/desktop-install.mjs"
+    "desktop:install": "node scripts/desktop-install.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@payloadcms/db-sqlite": "4.0.0-beta.3",
@@ -25,6 +29,7 @@
     "sharp": "^0.35.4"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@tailwindcss/postcss": "^4.0.0",
     "@types/node": "24.12.3",
     "@types/react": "19.3.0",
@@ -33,7 +38,8 @@
     "electron-builder": "26.18.0",
     "postcss": "^8.5.0",
     "tailwindcss": "^4.0.0",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=24.0.0"

@@ -401,6 +401,8 @@ export async function down({ db, payload, req }: MigrateDownArgs): Promise<void>
   await db.run(sql`CREATE INDEX \`_asset_snapshots_v_rels_parent_idx\` ON \`_asset_snapshots_v_rels\` (\`parent_id\`);`)
   await db.run(sql`CREATE INDEX \`_asset_snapshots_v_rels_path_idx\` ON \`_asset_snapshots_v_rels\` (\`path\`);`)
   await db.run(sql`CREATE INDEX \`_asset_snapshots_v_rels_admins_id_idx\` ON \`_asset_snapshots_v_rels\` (\`admins_id\`);`)
+  // Foreign keys off first: dropping these tables deletes their rows, which other tables point at.
+  await db.run(sql`PRAGMA foreign_keys=OFF;`)
   await db.run(sql`DROP TABLE \`holdings\`;`)
   await db.run(sql`DROP TABLE \`holdings_rels\`;`)
   await db.run(sql`DROP TABLE \`_holdings_v\`;`)
@@ -440,7 +442,7 @@ export async function down({ db, payload, req }: MigrateDownArgs): Promise<void>
   	FOREIGN KEY (\`capital_gain_records_id\`) REFERENCES \`capital_gain_records\`(\`id\`) ON UPDATE no action ON DELETE cascade
   );
   `)
-  await db.run(sql`INSERT INTO \`__new_payload_locked_documents_rels\`("id", "order", "parent_id", "path", "admins_id", "media_id", "financial_accounts_id", "expense_categories_id", "statements_id", "transactions_id", "liability_accounts_id", "liability_snapshots_id", "asset_snapshots_id", "income_tax_records_id", "capital_gain_records_id") SELECT "id", "order", "parent_id", "path", "admins_id", "media_id", "financial_accounts_id", "expense_categories_id", "statements_id", "transactions_id", "liability_accounts_id", "liability_snapshots_id", "asset_snapshots_id", "income_tax_records_id", "capital_gain_records_id" FROM \`payload_locked_documents_rels\`;`)
+  await db.run(sql`INSERT INTO \`__new_payload_locked_documents_rels\`("id", "order", "parent_id", "path", "admins_id", "media_id", "financial_accounts_id", "expense_categories_id", "statements_id", "transactions_id", "liability_accounts_id", "liability_snapshots_id", "asset_snapshots_id", "income_tax_records_id", "capital_gain_records_id") SELECT "id", "order", "parent_id", "path", "admins_id", "media_id", "financial_accounts_id", "expense_categories_id", "statements_id", "transactions_id", NULL, NULL, NULL, "income_tax_records_id", "capital_gain_records_id" FROM \`payload_locked_documents_rels\`;`)
   await db.run(sql`DROP TABLE \`payload_locked_documents_rels\`;`)
   await db.run(sql`ALTER TABLE \`__new_payload_locked_documents_rels\` RENAME TO \`payload_locked_documents_rels\`;`)
   await db.run(sql`PRAGMA foreign_keys=ON;`)

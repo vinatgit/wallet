@@ -946,6 +946,8 @@ export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
 }
 
 export async function down({ db, payload, req }: MigrateDownArgs): Promise<void> {
+  // Foreign keys off while dropping: each drop deletes rows that tables dropped later still point at.
+  await db.run(sql`PRAGMA foreign_keys=OFF;`)
   await db.run(sql`DROP TABLE \`admins_sessions\`;`)
   await db.run(sql`DROP TABLE \`admins\`;`)
   await db.run(sql`DROP TABLE \`admins_rels\`;`)
@@ -1000,4 +1002,5 @@ export async function down({ db, payload, req }: MigrateDownArgs): Promise<void>
   await db.run(sql`DROP TABLE \`payload_migrations\`;`)
   await db.run(sql`DROP TABLE \`payload_llm_instructions\`;`)
   await db.run(sql`DROP TABLE \`payload_llm_instructions_rels\`;`)
+  await db.run(sql`PRAGMA foreign_keys=ON;`)
 }

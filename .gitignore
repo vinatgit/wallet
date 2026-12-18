@@ -25,3 +25,7 @@ backups/
 # Desktop app build output (pnpm desktop:build)
 build/
 dist-desktop/
+
+# Test output
+test-results/
+playwright-report/

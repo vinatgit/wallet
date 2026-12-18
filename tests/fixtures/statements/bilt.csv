@@ -1,0 +1,4 @@
+Transaction Date,Posted Date,Description,Amount,Card Last 4,Name on Card,Raw Merchant Name
+08/01/2026,08/02/2026,Rent Payment,2000.00,0000,JANE TESTER,BILT RENT
+08/03/2026,08/03/2026,Blue Bottle Coffee,5.75,0000,JANE TESTER,SQ *BLUE BOTTLE COFFEE
+08/05/2026,08/05/2026,Payment,-2005.75,0000,JANE TESTER,

@@ -1,0 +1,282 @@
+import fs from 'node:fs'
+import net from 'node:net'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { eventually, fakeElectron, tempLayout } from './fake-electron'
+
+// desktop/main.cjs, the desktop app's main process, run against a fake Electron (fake-electron.ts).
+
+let layout: ReturnType<typeof tempLayout>
+let fake: ReturnType<typeof fakeElectron> | null = null
+
+beforeEach(() => {
+  layout = tempLayout()
+  vi.stubEnv('WALLET_DATA_DIR', '')
+})
+
+afterEach(async () => {
+  await fake?.cleanup()
+  fake = null
+  layout.remove()
+  vi.unstubAllEnvs()
+})
+
+function launch(options: Partial<Parameters<typeof fakeElectron>[0]> = {}) {
+  fake = fakeElectron({ userData: layout.userData, resources: layout.resources, ...options })
+  fake.start()
+  return fake
+}
+
+const writeConfig = (config: object) => {
+  fs.mkdirSync(layout.userData, { recursive: true })
+  fs.writeFileSync(path.join(layout.userData, 'config.json'), JSON.stringify(config))
+}
+const readConfig = () => JSON.parse(fs.readFileSync(path.join(layout.userData, 'config.json'), 'utf8'))
+
+/** Launches and waits until the window shows the app. */
+async function launched(options: Parameters<typeof launch>[0] = {}) {
+  const app = launch(options)
+  await eventually(() => expect(app.windows[0]?.loadURL).toHaveBeenCalledWith(expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/)))
+  const url = app.windows[0].loadURL.mock.calls.at(-1)![0] as string
+  return { app, url, child: app.children[0], env: app.children[0].env }
+}
+
+describe('first launch', () => {
+  it('keeps data in the app\'s own folder, with a new login secret, and starts the server there', async () => {
+    const { app, url, env, child } = await launched()
+    const secretFile = path.join(layout.userData, 'payload-secret')
+    const secret = fs.readFileSync(secretFile, 'utf8').trim()
+    expect(secret).toMatch(/^[0-9a-f]{64}$/)
+    if (process.platform !== 'win32') expect(fs.statSync(secretFile).mode & 0o777).toBe(0o600)
+
+    expect(child.entry).toBe(path.join(layout.resources, 'server', 'server.js'))
+    expect(env).toMatchObject({
+      NODE_ENV: 'production',
+      HOSTNAME: '127.0.0.1',
+      WALLET_PHONE_ACCESS: 'off',
+      WALLET_URL: url,
+      PORT: new URL(url).port,
+      WALLET_PORT: new URL(url).port,
+      DATABASE_URI: pathToFileURL(path.join(layout.userData, 'wallet.db')).href,
+      WALLET_UPLOADS_DIR: path.join(layout.userData, 'uploads'),
+      PAYLOAD_SECRET: secret,
+    })
+    expect(fs.existsSync(path.join(layout.userData, 'uploads'))).toBe(true)
+    // Chromium's own files go in a subfolder, away from your data.
+    expect(app.app.setPath).toHaveBeenCalledWith('sessionData', path.join(layout.userData, 'Browser'))
+
+    // The window shows a loading page first, then the app.
+    expect(app.windows).toHaveLength(1)
+    expect(app.windows[0].loadURL.mock.calls[0][0]).toMatch(/^data:text\/html/)
+    // The server's output goes to the log in the data folder.
+    await eventually(() => expect(fs.readFileSync(path.join(layout.userData, 'logs', 'server.log'), 'utf8')).toContain('server ready'))
+  })
+
+  it('reuses the login secret on later launches', async () => {
+    fs.mkdirSync(layout.userData, { recursive: true })
+    fs.writeFileSync(path.join(layout.userData, 'payload-secret'), 'existing-secret\n')
+    const { env } = await launched()
+    expect(env.PAYLOAD_SECRET).toBe('existing-secret')
+  })
+
+  it('uses WALLET_DATA_DIR, then the folder chosen in the menu, for data', async () => {
+    const chosen = path.join(layout.root, 'chosen')
+    writeConfig({ dataDir: chosen })
+    let { env } = await launched()
+    expect(env.DATABASE_URI).toBe(pathToFileURL(path.join(chosen, 'wallet.db')).href)
+    await fake!.cleanup()
+
+    const fromEnv = path.join(layout.root, 'from-env')
+    vi.stubEnv('WALLET_DATA_DIR', fromEnv)
+    ;({ env } = await launched())
+    expect(env.DATABASE_URI).toBe(pathToFileURL(path.join(fromEnv, 'wallet.db')).href)
+  })
+
+  it('moves to another port when the usual one is taken', async () => {
+    const blocker = net.createServer()
+    const blocked = await new Promise<boolean>(resolve => {
+      blocker.once('error', () => resolve(false))
+      blocker.listen(47321, '127.0.0.1', () => resolve(true))
+    })
+    try {
+      const { url } = await launched()
+      if (blocked) expect(new URL(url).port).not.toBe('47321')
+    } finally {
+      if (blocked) await new Promise(resolve => blocker.close(resolve))
+    }
+  })
+
+  it('quits when another copy of Wallet is already open', async () => {
+    const app = launch({ singleInstance: false })
+    expect(app.app.quit).toHaveBeenCalled()
+    expect(app.electron.utilityProcess.fork).not.toHaveBeenCalled()
+  })
+
+  it('says why when the server is missing', async () => {
+    fs.rmSync(path.join(layout.resources, 'server', 'server.js'))
+    const app = launch()
+    await eventually(() => expect(app.electron.dialog.showErrorBox).toHaveBeenCalled())
+    expect(app.electron.dialog.showErrorBox).toHaveBeenCalledWith('Wallet couldn’t start', expect.stringContaining('server isn\'t built'))
+    expect(app.app.quit).toHaveBeenCalled()
+  })
+})
+
+describe('the window', () => {
+  it('keeps Wallet\'s own pages in the window and sends other links to the browser', async () => {
+    const { app, url } = await launched()
+    const [window] = app.windows
+    const { shell } = app.electron
+
+    expect(window.navigate(`${url}/admin`).prevented).toBe(false)
+    expect(window.navigate('https://example.com/help').prevented).toBe(true)
+    expect(shell.openExternal).toHaveBeenCalledWith('https://example.com/help')
+
+    expect(window.openWindow('mailto:someone@example.com')).toEqual({ action: 'deny' })
+    expect(shell.openExternal).toHaveBeenCalledWith('mailto:someone@example.com')
+    // Anything that isn't a web or mail link is never opened.
+    window.openWindow('file:///etc/passwd')
+    expect(shell.openExternal).not.toHaveBeenCalledWith('file:///etc/passwd')
+
+    // A link to Wallet itself that asks for a new window opens in this one.
+    expect(window.openWindow(`${url}/admin`)).toEqual({ action: 'deny' })
+    expect(window.loadURL).toHaveBeenLastCalledWith(`${url}/admin`)
+  })
+
+  it('runs web pages isolated from Node', async () => {
+    const { app } = await launched()
+    expect(app.windows[0].options.webPreferences).toEqual({ contextIsolation: true, nodeIntegration: false, sandbox: true })
+  })
+
+  it('closing the window quits Wallet and stops its server', async () => {
+    const { app, child } = await launched()
+    app.app.emit('window-all-closed')
+    await eventually(() => expect(child.killed).toBe(true))
+    expect(app.app.quit).toHaveBeenCalled()
+  })
+
+  it('offers to restart when the server stops unexpectedly', async () => {
+    const { app, child } = await launched({ answers: { messageBox: [0] } })
+    child.crash(1)
+    await eventually(() => expect(app.app.relaunch).toHaveBeenCalled())
+    expect(app.electron.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({ message: 'Wallet stopped unexpectedly.' }))
+    expect(app.app.quit).toHaveBeenCalled()
+  })
+})
+
+describe('phone access', () => {
+  it('is off by default: the server listens only on this computer', async () => {
+    const { app, env } = await launched()
+    expect(env.HOSTNAME).toBe('127.0.0.1')
+    expect(app.menuItem('File', 'Allow Access from Phone (Same Wi-Fi)').checked).toBe(false)
+    expect(app.menuItem('File', 'Phone Address…').enabled).toBe(false)
+  })
+
+  it('turning it on asks first, then restarts listening on the network and shows the address', async () => {
+    let { app, child } = await launched({ answers: { messageBox: [0] } })
+    await app.menuItem('File', 'Allow Access from Phone (Same Wi-Fi)').click!()
+    expect(app.electron.dialog.showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ message: 'Allow access from your phone on this Wi-Fi?' }))
+    expect(readConfig()).toMatchObject({ phoneAccess: true, showPhoneAddress: true })
+    expect(child.killed).toBe(true)
+    expect(app.app.relaunch).toHaveBeenCalled()
+    expect(app.app.exit).toHaveBeenCalledWith(0)
+    await fake!.cleanup()
+
+    // The relaunch.
+    let env
+    ;({ app, env } = await launched())
+    expect(env).toMatchObject({ HOSTNAME: '0.0.0.0', WALLET_PHONE_ACCESS: 'on' })
+    await eventually(() => expect(app.electron.dialog.showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      message: expect.stringMatching(new RegExp(`^On your phone, open http://.+:${env.PORT}$`)),
+    })))
+    // The address is shown once, right after turning it on.
+    expect(readConfig()).toMatchObject({ phoneAccess: true, showPhoneAddress: false })
+    expect(app.menuItem('File', 'Allow Access from Phone (Same Wi-Fi)').checked).toBe(true)
+    expect(app.menuItem('File', 'Phone Address…').enabled).toBe(true)
+  })
+
+  it('cancelling leaves it off', async () => {
+    const { app, child } = await launched({ answers: { messageBox: [1] } })
+    await app.menuItem('File', 'Allow Access from Phone (Same Wi-Fi)').click!()
+    expect(fs.existsSync(path.join(layout.userData, 'config.json'))).toBe(false)
+    expect(child.killed).toBe(false)
+    expect(app.app.relaunch).not.toHaveBeenCalled()
+  })
+
+  it('turning it off needs no confirmation', async () => {
+    writeConfig({ phoneAccess: true })
+    const { app } = await launched()
+    await app.menuItem('File', 'Allow Access from Phone (Same Wi-Fi)').click!()
+    expect(readConfig()).toMatchObject({ phoneAccess: false, showPhoneAddress: false })
+    expect(app.electron.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(app.app.relaunch).toHaveBeenCalled()
+  })
+})
+
+describe('Choose Data Folder', () => {
+  const seedData = () => {
+    fs.mkdirSync(path.join(layout.userData, 'uploads'), { recursive: true })
+    fs.writeFileSync(path.join(layout.userData, 'wallet.db'), 'database')
+    fs.writeFileSync(path.join(layout.userData, 'uploads', 'statement.csv'), 'csv')
+    fs.writeFileSync(path.join(layout.userData, 'payload-secret'), 'secret\n')
+  }
+
+  it('copies your data to the new folder and switches to it', async () => {
+    seedData()
+    const target = path.join(layout.root, 'new-folder')
+    const { app } = await launched({ answers: { openDialog: [target], messageBox: [0] } })
+    await app.menuItem('File', 'Choose Data Folder…').click!()
+    expect(fs.readFileSync(path.join(target, 'wallet.db'), 'utf8')).toBe('database')
+    expect(fs.readFileSync(path.join(target, 'uploads', 'statement.csv'), 'utf8')).toBe('csv')
+    expect(fs.readFileSync(path.join(target, 'payload-secret'), 'utf8')).toBe('secret\n')
+    // The old folder is left as it is.
+    expect(fs.existsSync(path.join(layout.userData, 'wallet.db'))).toBe(true)
+    expect(readConfig().dataDir).toBe(target)
+    expect(app.app.relaunch).toHaveBeenCalled()
+  })
+
+  it('can start empty in the new folder', async () => {
+    seedData()
+    const target = path.join(layout.root, 'empty-folder')
+    const { app } = await launched({ answers: { openDialog: [target], messageBox: [1] } })
+    await app.menuItem('File', 'Choose Data Folder…').click!()
+    expect(fs.existsSync(path.join(target, 'wallet.db'))).toBe(false)
+    expect(readConfig().dataDir).toBe(target)
+  })
+
+  it('uses a folder that already has Wallet data without copying over it', async () => {
+    seedData()
+    const target = path.join(layout.root, 'existing')
+    fs.mkdirSync(target)
+    fs.writeFileSync(path.join(target, 'wallet.db'), 'other database')
+    const { app } = await launched({ answers: { openDialog: [target], messageBox: [0] } })
+    await app.menuItem('File', 'Choose Data Folder…').click!()
+    expect(app.electron.dialog.showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ message: 'That folder already has Wallet data.' }))
+    expect(fs.readFileSync(path.join(target, 'wallet.db'), 'utf8')).toBe('other database')
+    expect(readConfig().dataDir).toBe(target)
+  })
+
+  it('does nothing when cancelled or when the same folder is chosen', async () => {
+    seedData()
+    const { app, child } = await launched({ answers: { openDialog: [layout.userData] } })
+    await app.menuItem('File', 'Choose Data Folder…').click!()
+    await app.menuItem('File', 'Choose Data Folder…').click!()
+    expect(fs.existsSync(path.join(layout.userData, 'config.json'))).toBe(false)
+    expect(child.killed).toBe(false)
+    expect(app.app.relaunch).not.toHaveBeenCalled()
+  })
+})
+
+describe('menu', () => {
+  it('opens the dashboard, admin panel, data folder and browser', async () => {
+    const { app, url } = await launched()
+    app.menuItem('View', 'Admin Panel').click!()
+    expect(app.windows[0].loadURL).toHaveBeenLastCalledWith(`${url}/admin`)
+    app.menuItem('View', 'Dashboard').click!()
+    expect(app.windows[0].loadURL).toHaveBeenLastCalledWith(url)
+    app.menuItem('File', 'Open Data Folder').click!()
+    expect(app.electron.shell.openPath).toHaveBeenCalledWith(layout.userData)
+    app.menuItem('File', 'Open in Browser').click!()
+    expect(app.electron.shell.openExternal).toHaveBeenCalledWith(url)
+  })
+})

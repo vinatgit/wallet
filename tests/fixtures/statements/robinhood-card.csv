@@ -1,0 +1,5 @@
+Date,Time,Cardholder,Amount,Points,Balance,Status,Type,Merchant,Description
+2026-09-01,10:00:00,Jane Tester,25.00,75,25.00,Posted,Purchase,Local Diner,Local Diner
+2026-09-02,11:00:00,Jane Tester,-25.00,0,0.00,Posted,Payment,Robinhood,Payment
+2026-09-03,12:00:00,Jane Tester,9.99,30,9.99,Pending,Purchase,Music Service,Music Service
+2026-09-04,12:00:00,Jane Tester,-4.00,0,5.99,Posted,Refund,Local Diner,Local Diner refund
