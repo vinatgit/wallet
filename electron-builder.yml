@@ -24,7 +24,9 @@ mac:
     - dmg
 dmg:
   title: Wallet
-  artifactName: Wallet-${version}-${arch}.dmg
+  # No version in the name, so the latest release always has the same download link:
+  # https://github.com/<owner>/<repo>/releases/latest/download/Wallet-arm64.dmg
+  artifactName: Wallet-${arch}.dmg
 win:
   target:
     - dir

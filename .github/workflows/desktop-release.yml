@@ -1,5 +1,5 @@
 # Builds the Wallet desktop app's macOS disk image on GitHub's Mac runners.
-# - Push a tag like v1.0.0 to publish Wallet-<version>-arm64.dmg on a GitHub Release.
+# - Push a tag like v1.0.0 to publish Wallet-arm64.dmg on a GitHub Release.
 # - Or run it by hand (Actions → Desktop release → Run workflow) to get the .dmg as a
 #   downloadable workflow artifact, kept 7 days, without making a release.
 # It doesn't run on every push or pull request: on a private repo, Mac runner minutes come out of

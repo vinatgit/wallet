@@ -21,7 +21,7 @@ pnpm desktop:build     # builds the app and, on macOS, a disk image into dist-de
 
 Then install it either way:
 
-- Open `dist-desktop/Wallet-<version>-<arch>.dmg` and drag Wallet into Applications, or
+- Open `dist-desktop/Wallet-<arch>.dmg` and drag Wallet into Applications, or
 - run `pnpm desktop:install`, which copies Wallet.app into /Applications for you.
 
 Open Wallet from Applications, Launchpad or Spotlight, and keep it in the Dock. On first launch it
@@ -40,8 +40,13 @@ that system, and are untested.
 
 The **Desktop release** workflow builds the macOS disk image on GitHub's Mac runners, so you
 don't need Node or pnpm at all. Push a tag (`git tag v1.0.0 && git push origin v1.0.0`) to
-publish `Wallet-<version>-arm64.dmg` on the repo's Releases page, or run the workflow by hand
-from the Actions tab and download the image from the run. It's for Apple silicon Macs. Each run's summary shows
+publish `Wallet-arm64.dmg` on the repo's Releases page, or run the workflow by hand
+from the Actions tab and download the image from the run (run downloads need a GitHub login and
+expire after 7 days). It's for Apple silicon Macs.
+
+The latest release's image always has the same link, which you can share:
+`https://github.com/vinatgit/wallet/releases/latest/download/Wallet-arm64.dmg`. Release downloads
+need no GitHub account when the repo is public. Each run's summary shows
 the commit it built and the image's SHA-256; check your download matches with
 `shasum -a 256 Wallet-*.dmg`.
 
