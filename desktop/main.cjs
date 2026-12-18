@@ -11,6 +11,7 @@ const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
+const updater = require('./updater.cjs')
 
 // The port Wallet tries first. A fixed port keeps the address stable (the phone's home screen
 // icon points at it); if another program has it, any free port is used instead.
@@ -387,10 +388,11 @@ async function forgetTouchIdFromMenu() {
 
 // ---------- Updates ----------
 //
-// Wallet is signed ad hoc, not with an Apple Developer ID, so it can't install updates itself.
-// Instead it asks GitHub for the latest release when it starts (and from Check for Updates…), and
-// if that is newer, offers to download its disk image. Your data is outside the app, so dragging
-// the new Wallet into Applications over the old one keeps it.
+// Wallet asks GitHub for the latest release when it starts, every few hours, and from Check for
+// Updates…. If that is newer, it offers to install it: on macOS it downloads and verifies the disk
+// image itself and swaps the new app in (updater.cjs), which avoids macOS asking you to allow the
+// app again. If that isn't possible, it opens the download in your browser instead. Your data is
+// outside the app either way.
 
 const RELEASES_REPO = 'vinatgit/wallet'
 const UPDATE_TIMEOUT_MS = 15_000
@@ -426,10 +428,14 @@ async function latestRelease() {
   const release = await response.json()
   const version = String(release.tag_name ?? '').replace(/^v/, '')
   if (!parseVersion(version)) throw new Error('The latest release has no version number')
-  const asset = (release.assets ?? []).find(item => item.name === `Wallet-${process.arch}.dmg`)
+  const assetURL = name => {
+    const url = (release.assets ?? []).find(item => item.name === name)?.browser_download_url
+    return typeof url === 'string' && url.startsWith('https://') ? url : null
+  }
+  const dmgName = `Wallet-${process.arch}.dmg`
+  const dmg = assetURL(dmgName)
   const page = typeof release.html_url === 'string' && release.html_url.startsWith('https://') ? release.html_url : null
-  const download = asset?.browser_download_url?.startsWith('https://') ? asset.browser_download_url : page
-  return { version, download, page }
+  return { version, download: dmg ?? page, page, dmg, dmgName, sums: assetURL('SHA256SUMS.txt') }
 }
 
 let checkingForUpdate = false
@@ -463,15 +469,84 @@ async function checkForUpdate({ manual = false } = {}) {
     const { response } = await dialog.showMessageBox({
       type: 'info',
       message: `Wallet ${latest.version} is available`,
-      detail: `You have ${current}. Download the new version, open it, and drag Wallet into Applications to replace this one. Your data stays where it is.`,
-      buttons: ['Download', 'Later', 'Skip This Version'],
+      detail: `You have ${current}. Your data stays where it is.`,
+      buttons: [canInstallItself(latest) ? 'Install' : 'Download', 'Later', 'Skip This Version'],
       defaultId: 0,
       cancelId: 1,
     })
-    if (response === 0 && latest.download) shell.openExternal(latest.download)
+    if (response === 0) await installUpdate(latest)
     if (response === 2) writeConfig({ ...readConfig(), skippedVersion: latest.version })
   } finally {
     checkingForUpdate = false
+  }
+}
+
+// An update ready to swap in when Wallet quits: { staged, bundle, dir, relaunch }.
+let pendingInstall = null
+
+/** Whether Wallet can install this release itself (otherwise the browser downloads it). */
+function canInstallItself(latest) {
+  return process.platform === 'darwin' && app.isPackaged && Boolean(latest.dmg && latest.sums)
+}
+
+function downloadInBrowser(latest) {
+  if (latest.download) shell.openExternal(latest.download)
+}
+
+/** Downloads, verifies and prepares the release, then restarts into it (now or at quit). */
+async function installUpdate(latest) {
+  if (!canInstallItself(latest)) return downloadInBrowser(latest)
+  const fallback = async reason => {
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      message: 'Wallet couldn’t install the update itself',
+      detail: `${reason}\n\nDownload it in your browser instead? Then open it and drag Wallet into Applications.`,
+      buttons: ['Download in Browser', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+    })
+    if (response === 0) downloadInBrowser(latest)
+  }
+  const bundle = updater.appBundlePath(process.execPath)
+  if (!bundle) return fallback('Wallet isn’t running from an app.')
+  const problem = updater.cannotReplace(bundle)
+  if (problem) return fallback(problem)
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallet-update-'))
+  let staged
+  try {
+    mainWindow?.setProgressBar(0)
+    const dmg = await updater.downloadVerified({ url: latest.dmg, sumsURL: latest.sums, name: latest.dmgName, dir, onProgress: fraction => mainWindow?.setProgressBar(fraction) })
+    staged = await updater.prepareUpdate({ dmg, dir, version: latest.version })
+    fs.rmSync(dmg, { force: true })
+  } catch (error) {
+    fs.rmSync(dir, { recursive: true, force: true })
+    return fallback(error.message)
+  } finally {
+    mainWindow?.setProgressBar(-1)
+  }
+
+  const { response } = await dialog.showMessageBox({
+    type: 'info',
+    message: `Wallet ${latest.version} is ready to install`,
+    detail: 'Wallet will quit, replace itself with the new version and open again. Your data stays where it is. If you choose Later, it installs the next time you quit Wallet.',
+    buttons: ['Restart Now', 'Later'],
+    defaultId: 0,
+    cancelId: 1,
+  })
+  pendingInstall = { staged, bundle, dir, relaunch: response === 0 }
+  if (response === 0) quitApp()
+}
+
+/** Starts swapping in a prepared update; it finishes after Wallet has quit. */
+function runPendingInstall() {
+  if (!pendingInstall) return
+  const install = pendingInstall
+  pendingInstall = null
+  try {
+    updater.launchInstaller({ ...install, pid: process.pid, logFile: path.join(appFolder, 'logs', 'update.log') })
+  } catch {
+    // The old version stays; the update is offered again next launch.
   }
 }
 
@@ -650,6 +725,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => quitApp())
   app.on('before-quit', () => {
     quitting = true
+    runPendingInstall()
   })
   app.on('will-quit', event => {
     if (!server) return

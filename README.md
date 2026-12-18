@@ -57,13 +57,29 @@ once per install.
 ### Updates
 
 When Wallet starts, and every 6 hours while it's open, it asks GitHub for the latest release. If
-there's a newer version it shows
-**Wallet x.y.z is available**: **Download** opens the new disk image in your browser; open it and
-drag Wallet into Applications to replace the old one. Your data is outside the app, so it stays
-as it is. **Later** waits until the next launch to ask again about that version, **Skip This
-Version** stops the prompt for it altogether, and **Wallet → Check for Updates…**
-checks at any time. The app can't install updates by itself, because macOS only allows that for
-apps signed with an Apple Developer ID.
+there's a newer version it shows **Wallet x.y.z is available**. **Later** waits until the next
+launch to ask again about that version, **Skip This Version** stops the prompt for it altogether,
+and **Wallet → Check for Updates…** checks at any time.
+
+On a Mac, **Install** updates Wallet in place:
+
+1. Wallet downloads the release's disk image itself and checks its SHA-256 against the
+   `SHA256SUMS.txt` published with the release.
+2. It copies the new Wallet.app out of the image and checks its signature and version.
+3. When you choose **Restart Now** (or the next time you quit, if you choose **Later**), Wallet
+   quits, the new version replaces it, and it opens again. If the copy fails, the old version is
+   put back. A log is kept in `~/Library/Application Support/Wallet/logs/update.log`.
+
+You don't need to allow the new version in Privacy & Security: macOS only asks about apps that a
+browser (or another app that marks its downloads) downloaded, and Wallet doesn't mark its own. You
+still allow Wallet once, the first time you install it from a browser download. After an update,
+macOS may ask once whether Wallet can use "Wallet Safe Storage" in your Keychain (for Touch ID
+sign-in); choose **Always Allow**.
+
+If Wallet can't update itself (for example it isn't in a folder you can write to, or it's running
+straight from Downloads), it says why and offers to download the image in your browser instead;
+open it and drag Wallet into Applications. Your data is outside the app, so it stays as it is
+either way.
 
 Only the app built from a release tag knows its version, so builds from a manual workflow run or
 `pnpm desktop:build` report 1.0.0 and will always see the latest release as newer. If you build
