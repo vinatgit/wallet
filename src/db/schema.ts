@@ -1,0 +1,136 @@
+import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+
+// The app's tables, described for Drizzle exactly as they already exist in wallet.db (they were
+// created by the migrations in src/migrations). Nothing here changes the database: column names,
+// types and nullability mirror what is on disk, so an existing wallet.db works as is.
+//
+// Dates and timestamps are ISO 8601 strings (e.g. 2026-01-02T12:00:00.000Z). updated_at is bumped
+// on every update; the dashboard uses it to tell imported rows from rows you have edited.
+
+const now = () => new Date().toISOString()
+
+const timestamps = {
+  updatedAt: text('updated_at').notNull().$defaultFn(now).$onUpdateFn(now),
+  createdAt: text('created_at').notNull().$defaultFn(now),
+}
+
+export const ACCOUNT_TYPES = ['checking', 'savings', 'credit-card', 'cash', 'brokerage'] as const
+export const HOLDING_TYPES = [
+  'checking', 'savings', 'cash', 'brokerage', 'retirement', 'crypto', 'property', 'vehicle',
+  'credit-card', 'mortgage', 'auto-loan', 'student-loan', 'personal-loan', 'other',
+] as const
+
+export const financialAccounts = sqliteTable('financial_accounts', {
+  id: integer('id').primaryKey(),
+  nickname: text('nickname').notNull(),
+  institution: text('institution').notNull(),
+  accountType: text('account_type', { enum: ACCOUNT_TYPES }).notNull(),
+  lastFour: text('last_four'),
+  currency: text('currency').notNull().default('USD'),
+  /** false once the account is closed; its history still counts. */
+  active: integer('active', { mode: 'boolean' }).default(true),
+  ...timestamps,
+})
+
+export const expenseCategories = sqliteTable('expense_categories', {
+  id: integer('id').primaryKey(),
+  name: text('name').notNull(),
+  color: text('color').notNull().default('#80969b'),
+  active: integer('active', { mode: 'boolean' }).default(true),
+  ...timestamps,
+})
+
+/** A saved upload: the original CSV of a statement import, kept in the uploads folder. */
+export const media = sqliteTable('media', {
+  id: integer('id').primaryKey(),
+  alt: text('alt').notNull(),
+  url: text('url'),
+  filename: text('filename'),
+  mimeType: text('mime_type'),
+  filesize: real('filesize'),
+  originalFilename: text('original_filename'),
+  originalUrl: text('original_url'),
+  originalMimeType: text('original_mime_type'),
+  originalFilesize: real('original_filesize'),
+  ...timestamps,
+})
+
+export const statements = sqliteTable('statements', {
+  id: integer('id').primaryKey(),
+  displayName: text('display_name').notNull(),
+  accountId: integer('account_id').notNull(),
+  fileId: integer('file_id').notNull(),
+  periodStart: text('period_start').notNull(),
+  periodEnd: text('period_end').notNull(),
+  status: text('status', { enum: ['pending', 'review', 'imported', 'failed'] }).notNull().default('pending'),
+  importedCount: real('imported_count').default(0),
+  skippedCount: real('skipped_count').default(0),
+  ...timestamps,
+})
+
+export const transactions = sqliteTable('transactions', {
+  id: integer('id').primaryKey(),
+  accountId: integer('account_id').notNull(),
+  statementId: integer('statement_id'),
+  date: text('date').notNull(),
+  description: text('description').notNull(),
+  merchant: text('merchant'),
+  amount: real('amount').notNull(),
+  direction: text('direction', { enum: ['debit', 'credit'] }).notNull(),
+  kind: text('kind', { enum: ['expense', 'income', 'transfer', 'refund', 'fee'] }).notNull(),
+  categoryId: integer('category_id'),
+  /** The category from the bank's export, as imported. */
+  bankCategory: text('bank_category'),
+  transferAccountId: integer('transfer_account_id'),
+  transferPairKey: text('transfer_pair_key'),
+  /** The duplicate-detection key: account id, date, direction, cents, description and occurrence. */
+  externalId: text('external_id'),
+  notes: text('notes'),
+  ...timestamps,
+})
+
+/** Something you own or owe, tracked for net worth. */
+export const holdings = sqliteTable('holdings', {
+  id: integer('id').primaryKey(),
+  name: text('name').notNull(),
+  side: text('side', { enum: ['asset', 'liability'] }).notNull(),
+  holdingType: text('holding_type', { enum: HOLDING_TYPES }).notNull(),
+  institution: text('institution'),
+  /** The imported bank or card account this tracks, if any. */
+  accountId: integer('account_id'),
+  closed: integer('closed', { mode: 'boolean' }).default(false),
+  notes: text('notes'),
+  ...timestamps,
+})
+
+/** A holding's value for one year: the year-end value, or the latest value for the current year. */
+export const holdingBalances = sqliteTable('holding_balances', {
+  id: integer('id').primaryKey(),
+  holdingId: integer('holding_id').notNull(),
+  year: integer('year').notNull(),
+  asOf: text('as_of').notNull(),
+  /** Always positive; liabilities are subtracted in net worth. */
+  value: real('value').notNull(),
+  ...timestamps,
+})
+
+export const taxReturns = sqliteTable('tax_returns', {
+  id: integer('id').primaryKey(),
+  year: integer('year').notNull(),
+  wages: real('wages'),
+  interestIncome: real('interest_income'),
+  /** Net gain, or a loss as a negative number. */
+  capitalGains: real('capital_gains'),
+  taxPaid: real('tax_paid'),
+  notes: text('notes'),
+  ...timestamps,
+})
+
+/** A tax return's other income lines, in order. */
+export const taxReturnsOtherIncome = sqliteTable('tax_returns_other_income', {
+  order: integer('_order').notNull(),
+  parentId: integer('_parent_id').notNull(),
+  id: text('id').primaryKey(),
+  label: text('label').notNull(),
+  amount: real('amount').notNull(),
+})
