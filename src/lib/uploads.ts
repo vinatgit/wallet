@@ -28,5 +28,6 @@ export async function saveUpload(originalName: string, data: Buffer): Promise<st
 
 /** Removes a saved upload; a file that is already gone is fine. */
 export async function deleteUpload(filename: string) {
-  await fs.rm(path.join(uploadsDir(), path.basename(filename)), { force: true })
+  // The folder is only known at runtime; tell the bundler not to trace the whole project for it.
+  await fs.rm(path.join(/*turbopackIgnore: true*/ uploadsDir(), path.basename(filename)), { force: true })
 }
