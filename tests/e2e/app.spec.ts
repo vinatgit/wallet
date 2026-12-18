@@ -9,10 +9,12 @@ const statements = path.resolve(import.meta.dirname, '..', 'fixtures', 'statemen
 test.describe.configure({ mode: 'serial' })
 
 test('the server has run every migration and serves its app metadata', async ({ request }) => {
-  // No admin yet on a fresh database.
-  const init = await request.get('/api/admins/init')
-  expect(init.ok()).toBe(true)
-  expect(await init.json()).toEqual({ initialized: false })
+  // No account yet on a fresh database.
+  const health = await request.get('/api/health')
+  expect(health.ok()).toBe(true)
+  expect(await health.json()).toEqual({ ok: true, hasAccount: false })
+  // The admin panel is gone.
+  expect((await request.get('/admin')).status()).toBe(404)
 
   const manifest = await request.get('/manifest.webmanifest')
   expect(manifest.ok()).toBe(true)
@@ -118,4 +120,21 @@ test('the other views open', async ({ page }) => {
   await page.getByRole('button', { name: 'Overview', exact: true }).click()
   await expect(page.getByText('STARBUCKS STORE 00001').first()).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test('an account can be renamed, and your details opened, from the dashboard', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit Test card' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Edit Test card' })
+  await dialog.getByLabel('Nickname').fill('Sapphire')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('heading', { name: 'Sapphire' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Your details' }).click()
+  const details = page.getByRole('dialog', { name: 'Your details' })
+  await expect(details.getByLabel('Name')).toHaveValue(user.name)
+  await details.getByRole('button', { name: 'Done' }).click()
+  await expect(details).toBeHidden()
 })

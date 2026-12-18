@@ -1,6 +1,7 @@
 'use client'
 
 import { signOutAction } from './auth-actions'
+import { EditAccountDialog, ProfileDialog } from './SettingsDialogs'
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import type { AccountData, StatementData, TransactionData, WalletData } from '@/lib/wallet-data'
@@ -96,6 +97,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [notice, setNotice] = useState<{ type: 'ok' | 'error'; text: string } | null>(null)
+  const [showProfile, setShowProfile] = useState(false)
+  const [editingAccount, setEditingAccount] = useState<AccountData | null>(null)
 
   const categoriesById = useMemo(() => new Map(data.categories.map(category => [category.id, category])), [data.categories])
   const accountsById = useMemo(() => new Map(data.accounts.map(account => [account.id, account])), [data.accounts])
@@ -288,7 +291,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   }
 
   const renderAccountCard = (account: (typeof data.accounts)[number], index: number) => <article className={`account-card ${account.closed ? 'closed' : ''}`} key={account.id}>
-    <div className="account-card-top"><span className="account-logo" style={{ backgroundColor: ACCOUNT_COLORS[index % ACCOUNT_COLORS.length] }}><Icon name={account.accountType === 'credit-card' ? 'card' : 'wallet'}/></span><a href={`/admin/collections/financial-accounts/${account.id}`} aria-label={`Edit ${account.nickname}`}>•••</a></div>
+    <div className="account-card-top"><span className="account-logo" style={{ backgroundColor: ACCOUNT_COLORS[index % ACCOUNT_COLORS.length] }}><Icon name={account.accountType === 'credit-card' ? 'card' : 'wallet'}/></span><button type="button" className="account-edit" onClick={() => setEditingAccount(account)} aria-label={`Edit ${account.nickname}`}>•••</button></div>
     <p>{account.institution}</p>
     <h3>{account.nickname}</h3>
     <span>{ACCOUNT_TYPE_LABELS[account.accountType]}{account.lastFour ? ` •• ${account.lastFour}` : ''}{account.closed ? ' · Closed' : ''}</span>
@@ -425,7 +428,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         </nav>
         <div className="sidebar-bottom">
           <div className="profile-avatar">{((userName || userEmail)[0] ?? 'W').toUpperCase()}</div>
-          <div><strong title={userEmail}>{userName || userEmail || 'Signed in'}</strong><span><form action={signOutAction}><button type="submit" className="sign-out">Sign out</button></form></span></div>
+          <div><strong title={userEmail}>{userName || userEmail || 'Signed in'}</strong><span><button type="button" className="sign-out" onClick={() => setShowProfile(true)}>Your details</button> · <form action={signOutAction}><button type="submit" className="sign-out">Sign out</button></form></span></div>
         </div>
       </aside>
 
@@ -811,6 +814,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
       </div>}
 
 
+      {showProfile && <ProfileDialog name={userName} email={userEmail} notice={notice} onClose={() => { setShowProfile(false); setNotice(null) }} act={act} pending={pending}/>}
+      {editingAccount && <EditAccountDialog account={editingAccount} onClose={() => setEditingAccount(null)} act={act} pending={pending}/>}
     </div>
   )
 }

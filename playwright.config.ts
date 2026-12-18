@@ -23,7 +23,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'node scripts/e2e-server.mjs',
-    url: `${baseURL}/api/admins/init`,
+    url: `${baseURL}/api/health`,
     env: { PORT: String(port) },
     timeout: 120_000,
     reuseExistingServer: false,

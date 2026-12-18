@@ -15,12 +15,13 @@ import {
   taxReturnsOtherIncome,
   transactions,
   type Database,
+  admins,
 } from '@/db'
-import { forgetHoldingHistory, forgetMediaHistory } from '@/db/payload-history'
 import { applyChoice, isSpendingKind, isValidChoice } from '@/lib/categorize'
 import { bankCategoryNames, holderNamesFromText, parseStatementCSV } from '@/lib/statement-import'
 import { learnFromHistory, suggestFromHistory } from '@/lib/learning'
-import { currentAccount } from '@/lib/session'
+import { checkPassword, hashPassword, normalizeEmail, verifyPassword } from '@/lib/auth'
+import { currentAccount, startSession } from '@/lib/session'
 import { deleteUpload, saveUpload } from '@/lib/uploads'
 import { isManual } from '@/lib/wallet-data'
 
@@ -32,7 +33,7 @@ const CATEGORY_COLORS = ['#314b5c', '#4e7980', '#d88d5b', '#8c76a3', '#c5a14d', 
 async function signedIn() {
   const account = await currentAccount()
   if (!account) throw new Error('Your session has expired. Reload the page to sign in again.')
-  return { db: getDb(), userName: account.name }
+  return { db: getDb(), userName: account.name, account }
 }
 
 async function run(action: () => Promise<ActionResult>): Promise<ActionResult> {
@@ -211,6 +212,52 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
   })
 }
 
+// ---------- Your account (the sign-in) ----------
+
+export async function updateProfile(input: { name: string; email: string }): Promise<ActionResult> {
+  return run(async () => {
+    const { db, account } = await signedIn()
+    const name = input.name.trim()
+    const email = normalizeEmail(input.email)
+    if (!name) throw new Error('Please enter your name.')
+    if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.')
+    await db.update(admins).set({ name, email }).where(eq(admins.id, account.id))
+    return { ok: true, message: 'Saved your details.' }
+  })
+}
+
+/** Changes the password. Every other signed-in browser or phone has to sign in again. */
+export async function changePassword(current: string, next: string): Promise<ActionResult> {
+  return run(async () => {
+    const { db, account } = await signedIn()
+    const row = found((await db.select().from(admins).where(eq(admins.id, account.id)))[0])
+    if (!(await verifyPassword(current, row))) throw new Error('Your current password is incorrect.')
+    checkPassword(next)
+    await db.update(admins).set(await hashPassword(next)).where(eq(admins.id, account.id))
+    await startSession(account.id)
+    return { ok: true, message: 'Changed your password.' }
+  })
+}
+
+// ---------- Bank and card accounts ----------
+
+export type FinancialAccountInput = { nickname: string; institution: string; accountType: string; lastFour: string }
+
+export async function updateFinancialAccount(id: number, input: FinancialAccountInput): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    const nickname = input.nickname.trim()
+    const institution = input.institution.trim()
+    const lastFour = input.lastFour.trim()
+    if (!nickname || !institution) throw new Error('Give the account a nickname and institution.')
+    if (!(ACCOUNT_TYPES as readonly string[]).includes(input.accountType)) throw new Error('Choose an account type.')
+    if (lastFour && !/^\d{1,4}$/.test(lastFour)) throw new Error('The last four should be up to four digits.')
+    const accountType = input.accountType as (typeof ACCOUNT_TYPES)[number]
+    found((await db.update(financialAccounts).set({ nickname, institution, accountType, lastFour: lastFour || null }).where(eq(financialAccounts.id, id)).returning())[0])
+    return { ok: true, message: `Saved ${nickname}.` }
+  })
+}
+
 // ---------- Correcting an import ----------
 
 /** Moves every transaction from one statement import to a different account. */
@@ -259,10 +306,7 @@ export async function undoStatement(statementId: number): Promise<ActionResult> 
     const removed = await db.transaction(async tx => {
       const rows = await tx.delete(transactions).where(eq(transactions.statementId, statementId)).returning({ id: transactions.id })
       await tx.delete(statements).where(eq(statements.id, statementId))
-      if (file) {
-        await forgetMediaHistory(tx, file.id)
-        await tx.delete(media).where(eq(media.id, file.id))
-      }
+      if (file) await tx.delete(media).where(eq(media.id, file.id))
       return rows.length
     })
     // The file may already be gone; the import itself has been removed.
@@ -460,7 +504,6 @@ export async function deleteHolding(id: number): Promise<ActionResult> {
     const holding = found((await db.select().from(holdings).where(eq(holdings.id, id)))[0])
     await db.transaction(async tx => {
       await tx.delete(holdingBalances).where(eq(holdingBalances.holdingId, id))
-      await forgetHoldingHistory(tx, id)
       await tx.delete(holdings).where(eq(holdings.id, id))
     })
     return { ok: true, message: `Deleted ${holding.name}.` }

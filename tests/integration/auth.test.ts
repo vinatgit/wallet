@@ -1,16 +1,16 @@
 import crypto from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { startPayload, type TestPayload } from '../helpers/payload'
+import { startDatabase, type TestDatabase } from '../helpers/database'
 
 // Accounts, passwords and session cookies, on a fresh migrated database.
 
-let app: TestPayload
+let app: TestDatabase
 let db: typeof import('@/db')
 let auth: typeof import('@/lib/auth')
 
 beforeAll(async () => {
-  app = await startPayload()
+  app = await startDatabase()
   db = await import('@/db')
   auth = await import('@/lib/auth')
 })
@@ -40,12 +40,6 @@ describe('creating the account', () => {
     await expect(auth.createAccount(db.getDb(), { ...jane, password: 'short' })).rejects.toThrow('at least 8 characters')
     expect(await auth.accountCount(db.getDb())).toBe(0)
   })
-
-  it('is readable by Payload, which still has its admin panel until it is removed', async () => {
-    await auth.createAccount(db.getDb(), jane)
-    const { user } = await app.payload.login({ collection: 'admins', data: { email: 'jane@example.com', password: jane.password } })
-    expect(user).toMatchObject({ email: 'jane@example.com', name: 'Jane' })
-  })
 })
 
 describe('signing in', () => {
@@ -57,7 +51,10 @@ describe('signing in', () => {
   })
 
   it('signs in an account that Payload created, with the same password', async () => {
-    await app.payload.create({ collection: 'admins', data: { email: 'old@example.com', password: 'payload password', name: 'Old' }, overrideAccess: true })
+    // Payload's current format: "pbkdf2-sha256-v1:" + 600,000 iterations, 32-byte key.
+    const salt = crypto.randomBytes(32).toString('hex')
+    const hash = `pbkdf2-sha256-v1:${crypto.pbkdf2Sync('payload password', salt, 600_000, 32, 'sha256').toString('hex')}`
+    await db.getDb().insert(db.admins).values({ email: 'old@example.com', name: 'Old', hash, salt })
     expect(await auth.signIn(db.getDb(), 'old@example.com', 'payload password')).toMatchObject({ name: 'Old' })
   })
 

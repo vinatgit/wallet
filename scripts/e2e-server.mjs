@@ -25,13 +25,15 @@ const child = spawn(process.execPath, ['server.js'], {
     ...process.env,
     NODE_ENV: 'production',
     NEXT_TELEMETRY_DISABLED: '1',
-    HOSTNAME: '127.0.0.1',
+    // Listens on the network too, like the desktop app with phone access on, so a test can open
+    // it at this computer's network address (tests/e2e/phone.spec.ts).
+    HOSTNAME: '0.0.0.0',
     PORT: port,
     WALLET_PORT: port,
     WALLET_URL: `http://127.0.0.1:${port}`,
     DATABASE_URI: pathToFileURL(path.join(data, 'wallet.db')).href,
     WALLET_UPLOADS_DIR: path.join(data, 'uploads'),
-    PAYLOAD_SECRET: 'e2e-secret-not-for-real-use',
+    WALLET_SECRET: 'e2e-secret-not-for-real-use',
   },
 })
 const stop = () => child.kill()

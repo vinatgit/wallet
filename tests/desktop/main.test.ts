@@ -60,7 +60,7 @@ describe('first launch', () => {
       WALLET_PORT: new URL(url).port,
       DATABASE_URI: pathToFileURL(path.join(layout.userData, 'wallet.db')).href,
       WALLET_UPLOADS_DIR: path.join(layout.userData, 'uploads'),
-      PAYLOAD_SECRET: secret,
+      WALLET_SECRET: secret,
     })
     expect(fs.existsSync(path.join(layout.userData, 'uploads'))).toBe(true)
     // Chromium's own files go in a subfolder, away from your data.
@@ -77,7 +77,7 @@ describe('first launch', () => {
     fs.mkdirSync(layout.userData, { recursive: true })
     fs.writeFileSync(path.join(layout.userData, 'payload-secret'), 'existing-secret\n')
     const { env } = await launched()
-    expect(env.PAYLOAD_SECRET).toBe('existing-secret')
+    expect(env.WALLET_SECRET).toBe('existing-secret')
   })
 
   it('uses WALLET_DATA_DIR, then the folder chosen in the menu, for data', async () => {
@@ -268,10 +268,9 @@ describe('Choose Data Folder', () => {
 })
 
 describe('menu', () => {
-  it('opens the dashboard, admin panel, data folder and browser', async () => {
+  it('opens the dashboard, data folder and browser', async () => {
     const { app, url } = await launched()
-    app.menuItem('View', 'Admin Panel').click!()
-    expect(app.windows[0].loadURL).toHaveBeenLastCalledWith(`${url}/admin`)
+    expect(() => app.menuItem('View', 'Admin Panel')).toThrow()
     app.menuItem('View', 'Dashboard').click!()
     expect(app.windows[0].loadURL).toHaveBeenLastCalledWith(url)
     app.menuItem('File', 'Open Data Folder').click!()

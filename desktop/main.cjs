@@ -55,6 +55,7 @@ function dataPaths(dir) {
     dir,
     db: path.join(dir, 'wallet.db'),
     uploads: path.join(dir, 'uploads'),
+    // Named from when Wallet used Payload; kept so existing data folders keep their sessions.
     secret: path.join(dir, 'payload-secret'),
     logs: path.join(dir, 'logs'),
   }
@@ -178,8 +179,8 @@ function startServer(paths, port) {
       ...process.env,
       NODE_ENV: 'production',
       NEXT_TELEMETRY_DISABLED: '1',
-      // With phone access on, the server also listens on the Wi-Fi network, and accepts logins
-      // from this computer's network addresses (src/lib/trusted-origins.ts).
+      // With phone access on, the server also listens on the Wi-Fi network, and prints the
+      // address to open on the phone (src/lib/phone-access.ts).
       HOSTNAME: phoneAccess() ? '0.0.0.0' : '127.0.0.1',
       WALLET_PHONE_ACCESS: phoneAccess() ? 'on' : 'off',
       PORT: String(port),
@@ -187,7 +188,7 @@ function startServer(paths, port) {
       WALLET_URL: url,
       DATABASE_URI: pathToFileURL(paths.db).href,
       WALLET_UPLOADS_DIR: paths.uploads,
-      PAYLOAD_SECRET: loadSecret(paths.secret),
+      WALLET_SECRET: loadSecret(paths.secret),
     },
   })
   child.stdout?.pipe(log, { end: false })
@@ -215,15 +216,15 @@ function stopServer() {
 }
 
 /**
- * Waits until the server answers. Asking for /api/admins/init makes Payload start up, which
- * runs any pending database migrations, so the first page opens without a long pause.
+ * Waits until the server answers /api/health. The server brings the database up to date before
+ * it answers anything (src/instrumentation.ts), so the first page opens without a long pause.
  */
 async function waitUntilReady(url) {
   const deadline = Date.now() + READY_TIMEOUT_MS
   while (Date.now() < deadline) {
     if (!server) throw new Error('The Wallet server stopped while starting.')
     const status = await new Promise(resolve => {
-      const req = http.get(`${url}/api/admins/init`, res => {
+      const req = http.get(`${url}/api/health`, res => {
         res.resume()
         resolve(res.statusCode)
       })
@@ -380,7 +381,6 @@ function buildMenu() {
       label: 'View',
       submenu: [
         { label: 'Dashboard', accelerator: 'CmdOrCtrl+1', click: () => serverURL && mainWindow?.loadURL(serverURL) },
-        { label: 'Admin Panel', accelerator: 'CmdOrCtrl+2', click: () => serverURL && mainWindow?.loadURL(`${serverURL}/admin`) },
         { type: 'separator' },
         { role: 'reload' },
         { role: 'toggleDevTools' },

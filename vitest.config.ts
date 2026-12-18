@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
-  // @/… and @payload-config, as in tsconfig.json.
+  // @/…, as in tsconfig.json.
   resolve: { tsconfigPaths: true },
   test: {
     projects: [
@@ -14,7 +14,7 @@ export default defineConfig({
         },
       },
       {
-        // Real Payload instances on throwaway SQLite databases: slower, and each file gets its own database.
+        // Throwaway SQLite databases: slower, and each file gets its own database.
         extends: true,
         test: {
           name: 'integration',

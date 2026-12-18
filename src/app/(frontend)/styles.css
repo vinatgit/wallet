@@ -437,6 +437,15 @@ td.amount.wallet-credit strong {
 .sign-out { border: 0; background: none; padding: 0; color: inherit; font: inherit; }
 .sign-out:hover { text-decoration: underline; }
 
+/* Your details and the account editor. */
+.account-edit { border: 0; background: none; color: inherit; font: inherit; padding: 0; }
+.settings-form { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid #ebe8e2; }
+.settings-actions { display: flex; justify-content: flex-end; }
+.settings-note { color: #758287; font-size: 11px; margin: 10px 0 16px; }
+.settings-notice { margin: 0 0 4px !important; padding: 9px 12px; border-radius: 8px; font-size: 12px; }
+.settings-notice.ok { background: #e5f1ec; color: #2f6455; }
+.settings-notice.error { background: #fbe9e3; color: #9a3d22; }
+
 /* Sign in and create account. */
 .auth-page { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; max-width: none; }
 .auth-card {

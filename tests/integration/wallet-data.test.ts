@@ -1,15 +1,15 @@
 import { getTableConfig, type SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { startPayload, type TestPayload } from '../helpers/payload'
+import { startDatabase, type TestDatabase } from '../helpers/database'
 
 // loadWalletData reads the tables the migrations create, through Drizzle, on a fresh database.
 
-let app: TestPayload
+let app: TestDatabase
 let db: typeof import('@/db')
 let loadWalletData: typeof import('@/lib/wallet-data').loadWalletData
 
 beforeAll(async () => {
-  app = await startPayload()
+  app = await startDatabase()
   db = await import('@/db')
   ;({ loadWalletData } = await import('@/lib/wallet-data'))
 })
@@ -68,12 +68,6 @@ describe('loadWalletData', () => {
     expect(data.taxReturns).toEqual([
       { id: 40, year: 2025, wages: 10, interestIncome: 0, capitalGains: 0, taxPaid: 0, otherIncome: [{ label: 'Gift', amount: 5 }, { label: 'Prize', amount: -1 }], notes: '' },
     ])
-  })
-
-  it('reads rows that Payload wrote the same way', async () => {
-    const category = await app.payload.create({ collection: 'expense-categories', data: { name: 'Travel', color: '#123456' }, overrideAccess: true })
-    const data = await loadWalletData(db.getDb())
-    expect(data.categories).toContainEqual({ id: category.id, name: 'Travel', color: '#123456' })
   })
 })
 

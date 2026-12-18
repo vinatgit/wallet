@@ -1,111 +1,144 @@
-import { createPayloadRequest } from 'payload'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { migrations } from '@/migrations'
-import { schemaChangesNeeded, sqlite, startPayload, tableNames, type TestPayload } from '../helpers/payload'
+import fs from 'node:fs'
+import path from 'node:path'
+import { createClient } from '@libsql/client'
+import { afterAll, describe, expect, it } from 'vitest'
+import { fixturesDir } from '../helpers/fixtures'
+import { startDatabase, type TestDatabase } from '../helpers/database'
 
-// A first launch of the desktop app (or a fresh clone) starts from an empty database and runs
-// every migration in order. These tests do the same on a throwaway database.
+// How the database is created on a first launch, and how a database from the Payload versions of
+// Wallet (up to 1.0.x) is upgraded, each on a throwaway database.
 
-let app: TestPayload
-
-beforeAll(async () => {
-  app = await startPayload({ migrate: false })
-})
-
+const opened: TestDatabase[] = []
 afterAll(async () => {
-  await app?.close()
+  for (const database of opened) await database.close()
 })
 
-describe('migrations on a fresh, empty database', () => {
-  it('are listed in order, each with up and down', () => {
-    const names = migrations.map(m => m.name)
-    expect(names).toEqual([...names].sort())
-    expect(new Set(names).size).toBe(names.length)
-    for (const migration of migrations) {
-      expect(typeof migration.up).toBe('function')
-      expect(typeof migration.down).toBe('function')
-    }
+async function open(options?: Parameters<typeof startDatabase>[0]) {
+  const database = await startDatabase(options)
+  opened.push(database)
+  const { getDb, migrateDatabase } = await import('@/db')
+  const client = getDb().$client
+  const rows = async (sql: string) => (await client.execute(sql)).rows.map(row => ({ ...row }))
+  return { ...database, client, rows, migrate: () => migrateDatabase(() => {}) }
+}
+
+type Opened = Awaited<ReturnType<typeof open>>
+
+const tableNames = async (db: Opened) =>
+  (await db.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")).map(row => String(row.name))
+
+/** Each table's columns and indexes, to compare two databases' shapes. */
+async function shape(db: Opened) {
+  const result: Record<string, unknown> = {}
+  for (const table of await tableNames(db)) {
+    const columns = (await db.rows(`PRAGMA table_info(\`${table}\`)`)).map(c => [c.name, c.type, c.notnull, c.dflt_value, c.pk]).sort()
+    const indexes = (await db.rows(`SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = '${table}' AND sql IS NOT NULL ORDER BY name`)).map(i => i.sql)
+    const keys = (await db.rows(`PRAGMA foreign_key_list(\`${table}\`)`)).map(k => [k.from, k.table, k.to, k.on_delete]).sort()
+    result[table] = { columns, indexes, keys }
+  }
+  return result
+}
+
+const payloadEraSchema = fs.readFileSync(path.join(fixturesDir, 'payload-era-schema.sql'), 'utf8')
+
+const WALLET_TABLES = ['admins', 'expense_categories', 'financial_accounts', 'holding_balances', 'holdings', 'media', 'statements', 'tax_returns', 'tax_returns_other_income', 'transactions', 'wallet_migrations']
+
+describe('a new, empty database', () => {
+  it('gets every table, once', async () => {
+    const db = await open({ migrate: false })
+    expect(await db.migrate()).toEqual(['0001_baseline'])
+    expect(await tableNames(db)).toEqual(WALLET_TABLES)
+    expect(await db.migrate()).toEqual([])
+    // Nothing to back up on a first launch.
+    expect(fs.existsSync(path.join(db.dir, 'backups'))).toBe(false)
   })
 
-  it('all run, in one batch', async () => {
-    const { payload } = app
-    expect(await tableNames(payload)).toEqual([])
-    await sqlite(payload).migrate({ migrations })
-    const ran = await payload.find({ collection: 'payload-migrations', pagination: false, sort: 'name', overrideAccess: true })
-    expect(ran.docs.map(doc => [doc.name, doc.batch])).toEqual(migrations.map(m => [m.name, 1]))
+  it('is created along with its folder', async () => {
+    const db = await open({ migrate: false })
+    const nested = path.join(db.dir, 'a', 'b', 'wallet.db')
+    process.env.DATABASE_URI = `file:${nested}`
+    const { migrateDatabase } = await import('@/db')
+    await migrateDatabase(() => {})
+    expect(fs.existsSync(nested)).toBe(true)
+  })
+})
+
+/** A Payload-era database with a little of everything in it, including Payload's own history rows. */
+async function payloadEraDatabase() {
+  const db = await open({ migrate: false, sql: payloadEraSchema })
+  await db.client.executeMultiple(`
+    INSERT INTO admins (id, email, name, hash, salt, login_attempts, reset_password_token) VALUES (1, 'jane@example.com', 'Jane', 'pbkdf2-sha256-v1:abc', 'salt', 0, 'old-token');
+    INSERT INTO admins_sessions (_order, _parent_id, id, expires_at) VALUES (1, 1, 'session', '2030-01-01T00:00:00.000Z');
+    INSERT INTO financial_accounts (id, nickname, institution, account_type) VALUES (1, 'Checking', 'Bank', 'checking');
+    INSERT INTO expense_categories (id, name) VALUES (1, 'Food');
+    INSERT INTO media (id, alt, filename) VALUES (1, 'jan.csv', 'jan-original.csv');
+    INSERT INTO statements (id, display_name, account_id, file_id, period_start, period_end) VALUES (1, 'jan.csv', 1, 1, '2026-01-01', '2026-01-31');
+    INSERT INTO _statements_v (parent_id, version_display_name, version_account_id, version_file_id, version_period_start, version_period_end, version_status) VALUES (1, 'jan.csv', 1, 1, '2026-01-01', '2026-01-31', 'imported');
+    INSERT INTO transactions (id, account_id, statement_id, date, description, amount, direction, kind, category_id, bank_category) VALUES (1, 1, 1, '2026-01-02T12:00:00.000Z', 'CAFE', 4.5, 'debit', 'expense', 1, 'Dining');
+    INSERT INTO holdings (id, name, side, holding_type) VALUES (1, 'House', 'asset', 'property');
+    INSERT INTO holding_balances (id, holding_id, year, as_of, value) VALUES (1, 1, 2025, '2025-12-31', 100);
+    INSERT INTO tax_returns (id, year, wages) VALUES (1, 2025, 10);
+    INSERT INTO tax_returns_other_income (_order, _parent_id, id, label, amount) VALUES (1, 1, 'a', 'Gift', 5);
+    INSERT INTO payload_preferences (key, value) VALUES ('nav', '{}');
+  `)
+  return db
+}
+
+describe('a database from the Payload versions of Wallet', () => {
+  it('keeps every row of your data', async () => {
+    const db = await payloadEraDatabase()
+    const before = Object.fromEntries(await Promise.all(WALLET_TABLES.filter(t => t !== 'admins' && t !== 'wallet_migrations').map(async t => [t, await db.rows(`SELECT * FROM \`${t}\` ORDER BY 1`)])))
+    expect(await db.migrate()).toEqual(['0001_baseline'])
+    for (const [table, rows] of Object.entries(before)) expect(await db.rows(`SELECT * FROM \`${table}\` ORDER BY 1`), table).toEqual(rows)
   })
 
-  it('create a table for every collection', async () => {
-    const tables = await tableNames(app.payload)
-    for (const table of [
-      'admins', 'admins_sessions', 'media', 'financial_accounts', 'expense_categories', 'statements', 'transactions',
-      'holdings', 'holding_balances', 'tax_returns', 'tax_returns_other_income',
-      'payload_locked_documents', 'payload_locked_documents_rels', 'payload_preferences', 'payload_preferences_rels', 'payload_migrations',
-    ]) expect(tables).toContain(table)
+  it("drops Payload's own tables, and its password-reset columns, keeping the sign-in", async () => {
+    const db = await payloadEraDatabase()
+    await db.migrate()
+    expect(await tableNames(db)).toEqual(WALLET_TABLES)
+    expect(await db.rows('SELECT id, email, name, hash, salt FROM admins')).toEqual([{ id: 1, email: 'jane@example.com', name: 'Jane', hash: 'pbkdf2-sha256-v1:abc', salt: 'salt' }])
+    expect((await db.rows('PRAGMA table_info(admins)')).map(c => c.name)).not.toContain('reset_password_token')
+    expect(await db.rows('PRAGMA foreign_key_check')).toEqual([])
   })
 
-  it('leave the database matching the collections in payload.config.ts (no missing migration)', async () => {
-    // Drizzle compares the live database with the schema Payload builds from the config. Any
-    // statement it would run means a collection changed without a migration to go with it:
-    // run `pnpm payload migrate:create` and commit the new migration.
-    expect(await schemaChangesNeeded(app.payload)).toEqual([])
+  it('ends up the same shape as a new database', async () => {
+    const upgraded = await payloadEraDatabase()
+    await upgraded.migrate()
+    const fresh = await open()
+    expect(await shape(upgraded)).toEqual(await shape(fresh))
   })
 
-  it('running them again changes nothing', async () => {
-    const { payload } = app
-    await sqlite(payload).migrate({ migrations })
-    const ran = await payload.find({ collection: 'payload-migrations', pagination: false, overrideAccess: true })
-    expect(ran.totalDocs).toBe(migrations.length)
+  it('saves a copy of the database first', async () => {
+    const db = await payloadEraDatabase()
+    await db.migrate()
+    const backups = fs.readdirSync(path.join(db.dir, 'backups'))
+    expect(backups).toHaveLength(1)
+    expect(backups[0]).toMatch(/^wallet-.*-before-0001_baseline\.db$/)
+    const copy = createClient({ url: `file:${path.join(db.dir, 'backups', backups[0])}` })
+    const tables = (await copy.execute("SELECT name FROM sqlite_master WHERE type = 'table'")).rows.map(row => String(row.name))
+    expect(tables).toContain('payload_migrations')
+    expect((await copy.execute('SELECT count(*) AS n FROM transactions')).rows[0].n).toBe(1)
+    copy.close()
   })
 
-  it('leave a database every collection can be written to and read from', async () => {
-    const { payload } = app
-    const account = await payload.create({ collection: 'financial-accounts', data: { nickname: 'Test checking', institution: 'Test Bank', accountType: 'checking', currency: 'USD' }, overrideAccess: true })
-    const category = await payload.create({ collection: 'expense-categories', data: { name: 'Groceries', color: '#314b5c' }, overrideAccess: true })
-    const csv = Buffer.from('Date,Description,Amount\n01/02/2026,GROCER,12.50\n')
-    const file = await payload.create({ collection: 'media', data: { alt: 'January' }, file: { data: csv, mimetype: 'text/csv', name: 'january.csv', size: csv.length }, overrideAccess: true })
-    const statement = await payload.create({
-      collection: 'statements',
-      data: { displayName: 'January', file: file.id, account: account.id, periodStart: '2026-01-01T12:00:00.000Z', periodEnd: '2026-01-31T12:00:00.000Z', status: 'imported' },
-      overrideAccess: true,
-    })
-    const transaction = await payload.create({
-      collection: 'transactions',
-      data: {
-        date: '2026-01-02T12:00:00.000Z', description: 'GROCER', amount: 12.5, direction: 'debit', kind: 'expense',
-        account: account.id, category: category.id, statement: statement.id, bankCategory: 'Groceries', externalId: `${account.id}|x`,
-      },
-      overrideAccess: true,
-    })
-    const holding = await payload.create({ collection: 'holdings', data: { name: 'House', side: 'asset', holdingType: 'property' }, overrideAccess: true })
-    await payload.create({ collection: 'holding-balances', data: { holding: holding.id, year: 2025, value: 100000, asOf: '2025-12-31T12:00:00.000Z' }, overrideAccess: true })
-    await payload.create({ collection: 'tax-returns', data: { year: 2025, wages: 1000, otherIncome: [{ label: 'Gift', amount: 10 }] }, overrideAccess: true })
-    await payload.create({ collection: 'admins', data: { email: 'tester@example.com', password: 'correct horse battery', name: 'Jane Tester' }, overrideAccess: true })
-
-    const found = await payload.findByID({ collection: 'transactions', id: transaction.id, depth: 1, overrideAccess: true })
-    expect(found).toMatchObject({ description: 'GROCER', amount: 12.5, bankCategory: 'Groceries', category: { name: 'Groceries' }, account: { nickname: 'Test checking' } })
-    const taxes = await payload.find({ collection: 'tax-returns', overrideAccess: true })
-    expect(taxes.docs[0].otherIncome).toMatchObject([{ label: 'Gift', amount: 10 }])
+  it('refuses a database from before the last Payload migration, and changes nothing', async () => {
+    const db = await payloadEraDatabase()
+    await db.client.execute("DELETE FROM payload_migrations WHERE name = '20261028_061322_tax_returns'")
+    await expect(db.migrate()).rejects.toThrow('Open it once with Wallet 1.0.1')
+    expect(await tableNames(db)).toContain('payload_preferences')
+    expect(await db.rows('SELECT * FROM wallet_migrations')).toEqual([])
   })
+})
 
-  it('can all be rolled back, newest first, to an empty database', async () => {
-    const { payload } = app
-    // Each migration's down(), newest first, as `payload migrate:reset` runs them.
-    const req = await createPayloadRequest({ payload })
-    for (const migration of [...migrations].reverse()) await migration.down({ db: sqlite(payload).drizzle, payload, req } as never)
-    // The first migration's down() drops the migrations table too.
-    expect(await tableNames(payload)).toEqual([])
-  })
-
-  it('run again cleanly after a rollback', async () => {
-    const { payload } = app
-    await sqlite(payload).migrate({ migrations })
-    expect(await schemaChangesNeeded(payload)).toEqual([])
-  })
-
-  it('the missing-migration check above really notices a schema difference', async () => {
-    const { payload } = app
-    await sqlite(payload).execute({ drizzle: sqlite(payload).drizzle, raw: 'ALTER TABLE `transactions` DROP COLUMN `bank_category`' })
-    expect((await schemaChangesNeeded(payload)).join('\n')).toMatch(/bank_category/)
+describe('the migration runner', () => {
+  it('rolls back a migration that fails, and leaves it to run again', async () => {
+    const db = await open()
+    const { migrate } = await import('@/db/migrate')
+    const failing = { name: '0002_test', up: async (tx: import('@libsql/client').Transaction) => { await tx.execute('CREATE TABLE half_done (id integer)'); throw new Error('boom') } }
+    await expect(migrate(db.client, { list: [failing], log: () => {} })).rejects.toThrow('boom')
+    expect(await tableNames(db)).not.toContain('half_done')
+    expect((await db.rows('SELECT name FROM wallet_migrations')).map(row => row.name)).toEqual(['0001_baseline'])
+    // Foreign keys are back on afterwards.
+    expect(await db.rows('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }])
   })
 })
