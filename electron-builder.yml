@@ -1,0 +1,29 @@
+# Packages the desktop app: `pnpm desktop:build`. The Electron app itself is in desktop/;
+# the Next.js server is gathered by scripts/desktop-prepare.mjs.
+appId: com.wallet.desktop
+productName: Wallet
+directories:
+  app: desktop
+  buildResources: build
+  output: dist-desktop
+# The app itself is just these two files. The server and its dependencies are copied into
+# Resources/server by scripts/desktop-after-pack.cjs, so the project's node_modules aren't bundled.
+files:
+  - main.cjs
+  - package.json
+  - "!**/node_modules/**"
+afterPack: scripts/desktop-after-pack.cjs
+icon: build/icon.png
+mac:
+  category: public.app-category.finance
+  # Built on your own Mac only, so it is signed ad hoc ("-"), not with an Apple Developer ID.
+  identity: "-"
+  target:
+    - dir
+win:
+  target:
+    - dir
+linux:
+  category: Office
+  target:
+    - dir

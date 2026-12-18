@@ -1,14 +1,80 @@
 # Wallet
 
-Private personal finance, expenditure and net worth tracker. Runs locally in Docker;
-the database and uploaded statements live in this project folder.
+Private personal finance, expenditure and net worth tracker. It runs on your own computer,
+either as a desktop app (Wallet.app) or in Docker. Your financial data never goes into the repo.
+
+## Desktop app
+
+Wallet.app runs the app's server inside itself, reachable only from your computer
+(`127.0.0.1`), and shows it in its own window. Quitting Wallet stops the server. There's no Docker,
+no `/etc/hosts` entry and no password prompt.
+
+### Build and install
+
+You need Node 24 and pnpm 10, only to build the app. [mise](https://mise.jdx.dev) installs the
+versions pinned in `.mise.toml` (`mise install`), or install them any way you like.
+
+```bash
+pnpm install
+pnpm desktop:build     # builds the app into dist-desktop/
+pnpm desktop:install   # macOS: copies Wallet.app into /Applications
+```
+
+Open Wallet from Applications, Launchpad or Spotlight, and keep it in the Dock. On first launch it
+creates an empty database and asks you to create your account. After pulling new code, run
+`pnpm desktop:build` and `pnpm desktop:install` again (quit Wallet first); your data is untouched.
+
+`pnpm desktop` builds and runs the app without packaging it, which is handy while changing code.
+
+The app is signed ad hoc for the computer that built it, not with an Apple Developer ID, so build
+it on the Mac where you'll use it. Windows and Linux builds work the same way but must be made on
+that system, and are untested.
+
+### Where your data lives
+
+Your data is in a folder of its own, outside the app and the repo:
+
+| System  | Data folder                             |
+| ------- | --------------------------------------- |
+| macOS   | `~/Library/Application Support/Wallet`  |
+| Windows | `%APPDATA%\Wallet`                      |
+| Linux   | `~/.config/Wallet`                      |
+
+It holds `wallet.db` (the database), `uploads/` (your statement files), `payload-secret` (signs
+your login) and `logs/server.log`. Rebuilding or deleting the app never touches it. Chromium's own
+files (cache, cookies) are kept apart in the `Browser` subfolder.
+
+- **File → Open Data Folder** shows it, for backups.
+- **File → Choose Data Folder…** moves Wallet to another folder, such as one in iCloud Drive, and
+  offers to copy your data there.
+- Set `WALLET_DATA_DIR` to use another folder for one run, e.g. for testing.
+
+To back up, quit Wallet and copy the data folder.
+
+### Moving from the Docker setup
+
+Stop Docker's copy (`./stop.sh`), then copy your data into the desktop app's folder before its
+first launch:
+
+```bash
+DATA="$HOME/Library/Application Support/Wallet"
+mkdir -p "$DATA"
+cp data/wallet.db "$DATA/"
+cp -R uploads "$DATA/uploads"
+# Optional: keep your current login secret so you stay signed in.
+grep '^PAYLOAD_SECRET=' .env | tail -n 1 | cut -d= -f2- > "$DATA/payload-secret"
+```
+
+## Docker
+
+The Docker setup keeps the database and uploaded statements in this project folder:
 
 - `data/wallet.db`: the SQLite database
 - `uploads/`: uploaded statement files
 
 Both are gitignored so your financial data is never committed.
 
-## Quick start
+### Quick start
 
 ```bash
 ./start.sh
@@ -33,7 +99,7 @@ added and removed each time, both scripts ask for your Mac password.
 
 The sections below describe the same steps by hand.
 
-## Requirements
+### Requirements
 
 A Docker engine, the `docker` CLI and `docker-compose`. On macOS with Homebrew:
 
@@ -45,7 +111,7 @@ brew services start colima          # optional: start Colima automatically at lo
 
 Docker Desktop or OrbStack work too; they bundle all three.
 
-## First-time setup
+### First-time setup
 
 1. Create your `.env` and set a secret:
 
@@ -74,7 +140,7 @@ Docker Desktop or OrbStack work too; they bundle all three.
    between your own accounts). After the first account exists, sign-up is closed. The
    dashboard at http://wallet.localhost uses the same login.
 
-## Everyday use
+### Everyday use
 
 ```bash
 docker-compose up -d --build   # start, rebuilding the image if the code changed
@@ -195,6 +261,7 @@ This never touches `data/` or `uploads/`.
 
 ## Backup and moving to another computer
 
-Stop the app first (`docker-compose down`), then copy `data/` and `uploads/`
+For the desktop app, copy its data folder (see above). For Docker, stop the app first
+(`docker-compose down`), then copy `data/` and `uploads/`
 (and your `.env`). A copy of `data/wallet.db` is the whole database. On the new computer, clone the repo, put those back, and run
 `docker-compose up -d --build`.
