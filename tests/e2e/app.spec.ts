@@ -48,7 +48,8 @@ test('on first launch the dashboard asks you to create the account', async ({ pa
   await expect(page.getByText(user.name)).toBeVisible()
 
   // Signing out goes to the login page, and the account can't be created twice.
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Sign out' }).click()
   await expect(page).toHaveURL(/\/login/)
   await page.goto('/create-account')
   await expect(page).toHaveURL(/\/login/)
@@ -132,7 +133,11 @@ test('an account can be renamed, and your details opened, from the dashboard', a
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('heading', { name: 'Sapphire' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Your details' }).click()
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  const menu = page.getByRole('menu', { name: 'Account menu' })
+  await expect(menu.getByText(user.email)).toBeVisible()
+  await menu.getByRole('menuitem', { name: 'Profile' }).click()
+  await expect(menu).toBeHidden()
   const details = page.getByRole('dialog', { name: 'Your details' })
   await expect(details.getByLabel('Name')).toHaveValue(user.name)
   await details.getByRole('button', { name: 'Done' }).click()

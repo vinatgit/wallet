@@ -15,6 +15,16 @@ test('every view fits the phone screen without sideways scrolling', async ({ pag
     await button.click()
     expect(await overflow(), `${view} is wider than the screen`).toBeLessThanOrEqual(1)
   }
+
+  // The account icon in the top bar opens Profile and Sign out, inside the screen.
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  const menu = page.getByRole('menu', { name: 'Account menu' })
+  await expect(menu.getByRole('menuitem', { name: 'Profile' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
+  const box = await menu.boundingBox()
+  expect(box!.x).toBeGreaterThanOrEqual(0)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  expect(await overflow()).toBeLessThanOrEqual(1)
 })
 
 test('the page can be added to the home screen', async ({ page }) => {
