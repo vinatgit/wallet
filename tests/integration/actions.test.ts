@@ -189,6 +189,28 @@ describe('moveStatement and undoStatement', () => {
   })
 })
 
+describe('rows saved by Payload, with their history', () => {
+  it('can still be undone and deleted', async () => {
+    // Payload kept a history row for every save; some of its columns can't be emptied.
+    const account = await app.payload.create({ collection: 'financial-accounts', data: { nickname: 'Old', institution: 'Bank', accountType: 'checking', currency: 'USD' }, overrideAccess: true })
+    const csv = Buffer.from('Date,Description,Amount\n01/02/2026,GROCER,12.50\n')
+    const file = await app.payload.create({ collection: 'media', data: { alt: 'old.csv' }, file: { data: csv, mimetype: 'text/csv', name: 'old.csv', size: csv.length }, overrideAccess: true })
+    const statement = await app.payload.create({
+      collection: 'statements',
+      data: { displayName: 'old.csv', file: file.id, account: account.id, periodStart: '2026-01-01T12:00:00.000Z', periodEnd: '2026-01-31T12:00:00.000Z', status: 'imported' },
+      overrideAccess: true,
+    })
+    await app.payload.create({ collection: 'transactions', data: { date: '2026-01-02T12:00:00.000Z', description: 'GROCER', amount: 12.5, direction: 'debit', kind: 'expense', account: account.id, statement: statement.id }, overrideAccess: true })
+    expect(await actions.undoStatement(statement.id)).toEqual({ ok: true, message: 'Removed old.csv and its 1 transaction.' })
+    expect((await app.payload.find({ collection: 'media', ...all })).totalDocs).toBe(0)
+
+    const holding = await app.payload.create({ collection: 'holdings', data: { name: 'Car', side: 'asset', holdingType: 'vehicle' }, overrideAccess: true })
+    await app.payload.create({ collection: 'holding-balances', data: { holding: holding.id, year: 2025, asOf: '2025-12-31T12:00:00.000Z', value: 9000 }, overrideAccess: true })
+    expect(await actions.deleteHolding(holding.id)).toEqual({ ok: true, message: 'Deleted Car.' })
+    expect((await app.payload.find({ collection: 'holdings', ...all })).totalDocs).toBe(0)
+  })
+})
+
 describe('categories', () => {
   it('creates, renames and deletes categories, leaving their transactions uncategorized', async () => {
     expect(await actions.createCategory('  Food  ')).toEqual({ ok: true })

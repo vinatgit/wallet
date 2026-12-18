@@ -1,4 +1,5 @@
-import type { Payload } from 'payload'
+import { asc, desc } from 'drizzle-orm'
+import { expenseCategories, financialAccounts, holdingBalances, holdings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
 
 // Plain, serializable shapes passed from the server page to the client dashboard.
 
@@ -89,98 +90,87 @@ export type WalletData = {
   taxReturns: TaxReturnData[]
 }
 
-/** A relationship field holds either an id or the populated document. */
-export function relationId(value: unknown): Id | null {
-  if (value === null || value === undefined) return null
-  if (typeof value === 'number') return value
-  if (typeof value === 'string') return Number(value)
-  if (typeof value === 'object' && 'id' in value) return Number((value as { id: unknown }).id)
-  return null
-}
-
 /** The import never re-saves a row, so a later update means it was edited (e.g. recategorized). */
-export const isManual = (doc: { createdAt: string; updatedAt: string }) => Date.parse(doc.updatedAt) - Date.parse(doc.createdAt) > 5000
+export const isManual = (row: { createdAt: string; updatedAt: string }) => Date.parse(row.updatedAt) - Date.parse(row.createdAt) > 5000
 
 const day = (value: unknown) => (typeof value === 'string' ? value.slice(0, 10) : '')
 
-export async function loadWalletData(payload: Payload): Promise<WalletData> {
-  const all = { depth: 0, pagination: false, overrideAccess: true } as const
-
-  const [accounts, categories, transactions, statements, holdings, holdingBalances, taxReturns] = await Promise.all([
-    payload.find({ collection: 'financial-accounts', sort: 'nickname', ...all }),
-    payload.find({ collection: 'expense-categories', sort: 'name', ...all }),
-    payload.find({ collection: 'transactions', sort: '-date', ...all }),
-    payload.find({ collection: 'statements', sort: '-createdAt', limit: 50, depth: 0, overrideAccess: true }),
-    payload.find({ collection: 'holdings', sort: 'name', ...all }),
-    payload.find({ collection: 'holding-balances', sort: 'year', ...all }),
-    payload.find({ collection: 'tax-returns', sort: '-year', ...all }),
+export async function loadWalletData(db: Database): Promise<WalletData> {
+  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows] = await Promise.all([
+    db.select().from(financialAccounts).orderBy(asc(financialAccounts.nickname)),
+    db.select().from(expenseCategories).orderBy(asc(expenseCategories.name)),
+    db.select().from(transactions).orderBy(desc(transactions.date), desc(transactions.id)),
+    db.select().from(statements).orderBy(desc(statements.createdAt)).limit(50),
+    db.select().from(holdings).orderBy(asc(holdings.name)),
+    db.select().from(holdingBalances).orderBy(asc(holdingBalances.year)),
+    db.select().from(taxReturns).orderBy(desc(taxReturns.year)),
+    db.select().from(taxReturnsOtherIncome).orderBy(asc(taxReturnsOtherIncome.order)),
   ])
 
   const countByAccount = new Map<Id, number>()
-  const transactionData: TransactionData[] = transactions.docs.map(doc => {
-    const accountId = relationId(doc.account)
-    if (accountId !== null) countByAccount.set(accountId, (countByAccount.get(accountId) ?? 0) + 1)
+  const transactionData: TransactionData[] = transactionRows.map(row => {
+    countByAccount.set(row.accountId, (countByAccount.get(row.accountId) ?? 0) + 1)
     return {
-      id: doc.id,
-      date: day(doc.date),
-      description: doc.description,
-      merchant: doc.merchant ?? '',
-      amount: doc.amount,
-      direction: doc.direction,
-      kind: doc.kind,
-      categoryId: relationId(doc.category),
-      accountId,
-      statementId: relationId(doc.statement),
-      notes: doc.notes ?? '',
-      manual: isManual(doc),
-      bankCategory: doc.bankCategory ?? '',
+      id: row.id,
+      date: day(row.date),
+      description: row.description,
+      merchant: row.merchant ?? '',
+      amount: row.amount,
+      direction: row.direction,
+      kind: row.kind,
+      categoryId: row.categoryId,
+      accountId: row.accountId,
+      statementId: row.statementId,
+      notes: row.notes ?? '',
+      manual: isManual(row),
+      bankCategory: row.bankCategory ?? '',
     }
   })
 
   return {
-    accounts: accounts.docs.map(doc => ({
-      id: doc.id,
-      nickname: doc.nickname,
-      institution: doc.institution,
-      accountType: doc.accountType,
-      lastFour: doc.lastFour ?? '',
-      transactionCount: countByAccount.get(doc.id) ?? 0,
-      closed: doc.active === false,
+    accounts: accountRows.map(row => ({
+      id: row.id,
+      nickname: row.nickname,
+      institution: row.institution,
+      accountType: row.accountType,
+      lastFour: row.lastFour ?? '',
+      transactionCount: countByAccount.get(row.id) ?? 0,
+      closed: row.active === false,
     })),
-    categories: categories.docs.map(doc => ({ id: doc.id, name: doc.name, color: doc.color })),
+    categories: categoryRows.map(row => ({ id: row.id, name: row.name, color: row.color })),
     transactions: transactionData,
-    statements: statements.docs.map(doc => ({
-      id: doc.id,
-      displayName: doc.displayName,
-      accountId: relationId(doc.account),
-      periodStart: day(doc.periodStart),
-      periodEnd: day(doc.periodEnd),
-      status: doc.status,
-      importedCount: doc.importedCount ?? 0,
-      skippedCount: doc.skippedCount ?? 0,
-      createdAt: doc.createdAt,
+    statements: statementRows.map(row => ({
+      id: row.id,
+      displayName: row.displayName,
+      accountId: row.accountId,
+      periodStart: day(row.periodStart),
+      periodEnd: day(row.periodEnd),
+      status: row.status,
+      importedCount: row.importedCount ?? 0,
+      skippedCount: row.skippedCount ?? 0,
+      createdAt: row.createdAt,
     })),
-    holdings: holdings.docs.map(doc => ({
-      id: doc.id,
-      name: doc.name,
-      side: doc.side,
-      holdingType: doc.holdingType,
-      institution: doc.institution ?? '',
-      accountId: relationId(doc.account),
-      closed: Boolean(doc.closed),
-      balances: holdingBalances.docs
-        .filter(balance => relationId(balance.holding) === doc.id)
+    holdings: holdingRows.map(row => ({
+      id: row.id,
+      name: row.name,
+      side: row.side,
+      holdingType: row.holdingType,
+      institution: row.institution ?? '',
+      accountId: row.accountId,
+      closed: Boolean(row.closed),
+      balances: balanceRows
+        .filter(balance => balance.holdingId === row.id)
         .map(balance => ({ year: balance.year, value: balance.value, asOf: day(balance.asOf) })),
     })),
-    taxReturns: taxReturns.docs.map(doc => ({
-      id: doc.id,
-      year: doc.year,
-      wages: doc.wages ?? 0,
-      interestIncome: doc.interestIncome ?? 0,
-      capitalGains: doc.capitalGains ?? 0,
-      taxPaid: doc.taxPaid ?? 0,
-      otherIncome: (doc.otherIncome ?? []).map(item => ({ label: item.label, amount: item.amount })),
-      notes: doc.notes ?? '',
+    taxReturns: taxReturnRows.map(row => ({
+      id: row.id,
+      year: row.year,
+      wages: row.wages ?? 0,
+      interestIncome: row.interestIncome ?? 0,
+      capitalGains: row.capitalGains ?? 0,
+      taxPaid: row.taxPaid ?? 0,
+      otherIncome: otherIncomeRows.filter(item => item.parentId === row.id).map(item => ({ label: item.label, amount: item.amount })),
+      notes: row.notes ?? '',
     })),
   }
 }
