@@ -404,24 +404,18 @@ describe('updates', () => {
     // Asking from the menu still offers it.
     await third.app.menuItem('Help', 'Check for Updates…').click!()
     expect(updatePrompt(third.app)).toBeTruthy()
-  })
+  }, 20_000) // three launches
 
-  it('stays quiet at launch when up to date, offline, or not packaged', async () => {
-    const upToDate = await launched({ version: '1.2.0' })
+  // One launch per case: each waits for the server to start, which is slow on CI.
+  it.each([
+    ['up to date', { version: '1.2.0' }, 200],
+    ['offline', {}, 500],
+    ['not packaged (pnpm desktop)', { isPackaged: false }, 200],
+  ] as const)('stays quiet at launch when %s', async (_case, options, status) => {
+    latest.status = status
+    const { app } = await launched(options)
     await new Promise(resolve => setTimeout(resolve, 300))
-    expect(upToDate.app.electron.dialog.showMessageBox).not.toHaveBeenCalled()
-    await upToDate.app.cleanup()
-
-    latest.status = 500
-    const offline = await launched()
-    await new Promise(resolve => setTimeout(resolve, 300))
-    expect(offline.app.electron.dialog.showMessageBox).not.toHaveBeenCalled()
-    await offline.app.cleanup()
-
-    latest.status = 200
-    const dev = await launched({ isPackaged: false })
-    await new Promise(resolve => setTimeout(resolve, 300))
-    expect(dev.app.electron.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(app.electron.dialog.showMessageBox).not.toHaveBeenCalled()
   })
 
   it('Check for Updates… says when you are up to date or it can\'t reach GitHub', async () => {
