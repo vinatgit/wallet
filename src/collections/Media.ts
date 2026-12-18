@@ -11,6 +11,8 @@ export const Media: CollectionConfig = {
   },
   fields: [{ name: 'alt', type: 'text', required: true }],
   upload: {
-    staticDir: path.resolve(process.cwd(), 'uploads'),
+    // The desktop app keeps uploads in its data folder (WALLET_UPLOADS_DIR); Docker and
+    // `pnpm dev` use uploads/ in the project folder.
+    staticDir: process.env.WALLET_UPLOADS_DIR || path.resolve(process.cwd(), 'uploads'),
   },
 }

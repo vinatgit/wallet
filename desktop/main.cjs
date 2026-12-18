@@ -1,0 +1,386 @@
+// Wallet desktop app: starts the Next.js/Payload server inside Electron, on this computer only
+// (127.0.0.1), and shows it in a window. Your data lives in a data folder outside the app:
+// by default the operating system's per-user app data folder (on macOS,
+// ~/Library/Application Support/Wallet), or another folder chosen with File > Choose Data Folder.
+const { app, BrowserWindow, Menu, dialog, shell, utilityProcess } = require('electron')
+const crypto = require('node:crypto')
+const fs = require('node:fs')
+const http = require('node:http')
+const net = require('node:net')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+
+// The port Wallet tries first. A fixed port keeps the address stable (phone access through
+// Tailscale points at it); if another program has it, any free port is used instead.
+const PREFERRED_PORT = 47321
+const READY_TIMEOUT_MS = 120_000
+
+app.setName('Wallet')
+
+// Chromium's own files (cache, cookies) go in a subfolder of the app's folder, so the data
+// folder holds only Wallet's data.
+const appFolder = app.getPath('userData')
+app.setPath('sessionData', path.join(appFolder, 'Browser'))
+const configFile = path.join(appFolder, 'config.json')
+
+let mainWindow = null
+let server = null
+let serverURL = null
+let quitting = false
+
+// ---------- Settings and the data folder ----------
+
+function readConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(configFile, 'utf8'))
+  } catch {
+    return {}
+  }
+}
+
+function writeConfig(config) {
+  fs.mkdirSync(appFolder, { recursive: true })
+  fs.writeFileSync(configFile, JSON.stringify(config, null, 2) + '\n')
+}
+
+/** The data folder: WALLET_DATA_DIR if set, then the one chosen in the menu, then the default. */
+function dataFolder() {
+  return process.env.WALLET_DATA_DIR || readConfig().dataDir || appFolder
+}
+
+function dataPaths(dir) {
+  return {
+    dir,
+    db: path.join(dir, 'wallet.db'),
+    uploads: path.join(dir, 'uploads'),
+    secret: path.join(dir, 'payload-secret'),
+    logs: path.join(dir, 'logs'),
+  }
+}
+
+/** The secret that signs logins, created on first launch and kept with the data. */
+function loadSecret(file) {
+  try {
+    const secret = fs.readFileSync(file, 'utf8').trim()
+    if (secret) return secret
+  } catch {
+    // Not created yet.
+  }
+  const secret = crypto.randomBytes(32).toString('hex')
+  fs.writeFileSync(file, secret + '\n', { mode: 0o600 })
+  return secret
+}
+
+// ---------- The server ----------
+
+function serverFolder() {
+  // Packaged: copied into the app's Resources. `pnpm desktop`: built by scripts/desktop-prepare.mjs.
+  return app.isPackaged ? path.join(process.resourcesPath, 'server') : path.join(__dirname, '..', 'build', 'desktop-server')
+}
+
+function canListen(port) {
+  return new Promise(resolve => {
+    const probe = net.createServer()
+    probe.once('error', () => resolve(false))
+    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)))
+  })
+}
+
+async function choosePort() {
+  if (await canListen(PREFERRED_PORT)) return PREFERRED_PORT
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer()
+    probe.once('error', reject)
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address()
+      probe.close(() => resolve(port))
+    })
+  })
+}
+
+function startServer(paths, port) {
+  const folder = serverFolder()
+  const entry = path.join(folder, 'server.js')
+  if (!fs.existsSync(entry)) throw new Error(`The Wallet server isn't built (${entry} is missing). Run pnpm desktop:build.`)
+
+  fs.mkdirSync(paths.uploads, { recursive: true })
+  fs.mkdirSync(paths.logs, { recursive: true })
+  const log = fs.createWriteStream(path.join(paths.logs, 'server.log'), { flags: 'a' })
+  log.write(`\n--- Wallet started ${new Date().toISOString()} on port ${port} ---\n`)
+
+  const url = `http://127.0.0.1:${port}`
+  const child = utilityProcess.fork(entry, [], {
+    cwd: folder,
+    serviceName: 'Wallet server',
+    stdio: 'pipe',
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      NEXT_TELEMETRY_DISABLED: '1',
+      HOSTNAME: '127.0.0.1',
+      PORT: String(port),
+      WALLET_PORT: String(port),
+      WALLET_URL: url,
+      DATABASE_URI: pathToFileURL(paths.db).href,
+      WALLET_UPLOADS_DIR: paths.uploads,
+      PAYLOAD_SECRET: loadSecret(paths.secret),
+    },
+  })
+  child.stdout?.pipe(log, { end: false })
+  child.stderr?.pipe(log, { end: false })
+  child.on('exit', code => {
+    log.end(`--- Wallet server exited with code ${code} ---\n`)
+    if (server === child) server = null
+    if (!quitting) serverStopped(paths, code)
+  })
+  return { child, url }
+}
+
+function stopServer() {
+  const child = server
+  server = null
+  if (!child) return Promise.resolve()
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, 5000)
+    child.once('exit', () => {
+      clearTimeout(timer)
+      resolve()
+    })
+    child.kill()
+  })
+}
+
+/**
+ * Waits until the server answers. Asking for /api/admins/init makes Payload start up, which
+ * runs any pending database migrations, so the first page opens without a long pause.
+ */
+async function waitUntilReady(url) {
+  const deadline = Date.now() + READY_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    if (!server) throw new Error('The Wallet server stopped while starting.')
+    const status = await new Promise(resolve => {
+      const req = http.get(`${url}/api/admins/init`, res => {
+        res.resume()
+        resolve(res.statusCode)
+      })
+      req.on('error', () => resolve(0))
+      req.setTimeout(30_000, () => req.destroy())
+    })
+    if (status && status < 500) return
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+  throw new Error('The Wallet server took too long to start.')
+}
+
+async function serverStopped(paths, code) {
+  const logFile = path.join(paths.logs, 'server.log')
+  const { response } = await dialog.showMessageBox({
+    type: 'error',
+    message: 'Wallet stopped unexpectedly.',
+    detail: `The server exited with code ${code}. Details are in ${logFile}.`,
+    buttons: ['Restart Wallet', 'Show Log', 'Quit'],
+    defaultId: 0,
+  })
+  if (response === 1) shell.showItemInFolder(logFile)
+  if (response === 0) {
+    app.relaunch()
+  }
+  quitApp()
+}
+
+// ---------- The window ----------
+
+const loadingPage = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
+<meta name="color-scheme" content="light dark">
+<body style="margin:0;height:100vh;display:grid;place-items:center;font:15px -apple-system,system-ui,sans-serif;color:#667">
+<p>Starting Wallet…</p></body>`)}`
+
+function isAppURL(target) {
+  try {
+    return serverURL !== null && new URL(target).origin === new URL(serverURL).origin
+  } catch {
+    return false
+  }
+}
+
+function openExternally(target) {
+  if (/^https?:|^mailto:/i.test(target)) shell.openExternal(target)
+}
+
+function createWindow() {
+  const win = new BrowserWindow({
+    width: 1360,
+    height: 900,
+    minWidth: 380,
+    minHeight: 500,
+    title: 'Wallet',
+    show: false,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  })
+  win.once('ready-to-show', () => win.show())
+  // Only Wallet's own pages open in the window; other links go to your browser.
+  win.webContents.on('will-navigate', (event, target) => {
+    if (!isAppURL(target) && !target.startsWith('data:')) {
+      event.preventDefault()
+      openExternally(target)
+    }
+  })
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isAppURL(url)) win.loadURL(url)
+    else openExternally(url)
+    return { action: 'deny' }
+  })
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null
+  })
+  win.loadURL(loadingPage)
+  return win
+}
+
+// ---------- Menu ----------
+
+async function chooseDataFolder() {
+  const current = dataFolder()
+  const result = await dialog.showOpenDialog(mainWindow ?? undefined, {
+    title: 'Choose Data Folder',
+    message: 'Choose the folder where Wallet keeps your database and statements.',
+    defaultPath: current,
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  const chosen = result.filePaths[0]
+  if (result.canceled || !chosen || path.resolve(chosen) === path.resolve(current)) return
+
+  const to = dataPaths(chosen)
+  const from = dataPaths(current)
+  let copy = false
+  if (fs.existsSync(to.db)) {
+    const { response } = await dialog.showMessageBox(mainWindow ?? undefined, {
+      type: 'question',
+      message: 'That folder already has Wallet data.',
+      detail: 'Wallet will restart and use the data in that folder. Your current data folder is left as it is.',
+      buttons: ['Use That Folder', 'Cancel'],
+      defaultId: 0,
+      cancelId: 1,
+    })
+    if (response === 1) return
+  } else if (fs.existsSync(from.db)) {
+    const { response } = await dialog.showMessageBox(mainWindow ?? undefined, {
+      type: 'question',
+      message: 'Copy your data to the new folder?',
+      detail: 'Copy brings your database, uploaded statements and login secret along. The old folder is left as it is, so you can delete it yourself once you have checked the new one.',
+      buttons: ['Copy Data', 'Start Empty', 'Cancel'],
+      defaultId: 0,
+      cancelId: 2,
+    })
+    if (response === 2) return
+    copy = response === 0
+  }
+
+  quitting = true
+  await stopServer()
+  try {
+    if (copy) {
+      fs.mkdirSync(to.dir, { recursive: true })
+      fs.copyFileSync(from.db, to.db, fs.constants.COPYFILE_EXCL)
+      if (fs.existsSync(from.uploads)) fs.cpSync(from.uploads, to.uploads, { recursive: true, errorOnExist: false, force: false })
+      if (fs.existsSync(from.secret)) fs.copyFileSync(from.secret, to.secret, fs.constants.COPYFILE_EXCL)
+    }
+    writeConfig({ ...readConfig(), dataDir: chosen })
+  } catch (error) {
+    dialog.showErrorBox('Wallet couldn’t switch data folders', `${error.message}\n\nWallet will keep using ${current}.`)
+  }
+  app.relaunch()
+  app.exit(0)
+}
+
+function buildMenu() {
+  const isMac = process.platform === 'darwin'
+  const template = [
+    ...(isMac ? [{ role: 'appMenu' }] : []),
+    {
+      label: 'File',
+      submenu: [
+        { label: 'Open Data Folder', click: () => shell.openPath(dataFolder()) },
+        { label: 'Choose Data Folder…', click: () => chooseDataFolder() },
+        { type: 'separator' },
+        { label: 'Open in Browser', click: () => serverURL && shell.openExternal(serverURL) },
+        { type: 'separator' },
+        isMac ? { role: 'close' } : { role: 'quit' },
+      ],
+    },
+    { role: 'editMenu' },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'Dashboard', accelerator: 'CmdOrCtrl+1', click: () => serverURL && mainWindow?.loadURL(serverURL) },
+        { label: 'Admin Panel', accelerator: 'CmdOrCtrl+2', click: () => serverURL && mainWindow?.loadURL(`${serverURL}/admin`) },
+        { type: 'separator' },
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+        { type: 'separator' },
+        { role: 'togglefullscreen' },
+      ],
+    },
+    { role: 'windowMenu' },
+  ]
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+// ---------- Startup and shutdown ----------
+
+function quitApp() {
+  quitting = true
+  app.quit()
+}
+
+async function launch() {
+  buildMenu()
+  mainWindow = createWindow()
+  const paths = dataPaths(dataFolder())
+  try {
+    fs.mkdirSync(paths.dir, { recursive: true })
+    const port = await choosePort()
+    const started = startServer(paths, port)
+    server = started.child
+    serverURL = started.url
+    await waitUntilReady(serverURL)
+    if (mainWindow) await mainWindow.loadURL(serverURL)
+  } catch (error) {
+    if (quitting) return
+    quitting = true
+    dialog.showErrorBox('Wallet couldn’t start', `${error.message}\n\nData folder: ${paths.dir}\nLog: ${path.join(paths.logs, 'server.log')}`)
+    app.quit()
+  }
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  })
+  app.whenReady().then(launch)
+  // On macOS, clicking the Dock icon with no window open brings the window back.
+  app.on('activate', () => {
+    if (!mainWindow && serverURL) {
+      mainWindow = createWindow()
+      mainWindow.loadURL(serverURL)
+    }
+  })
+  // Closing the window quits Wallet (and stops its server), on every platform.
+  app.on('window-all-closed', () => quitApp())
+  app.on('before-quit', () => {
+    quitting = true
+  })
+  app.on('will-quit', event => {
+    if (!server) return
+    event.preventDefault()
+    stopServer().then(() => app.quit())
+  })
+}
