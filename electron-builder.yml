@@ -1,5 +1,6 @@
 # Packages the desktop app: `pnpm desktop:build`. The Electron app itself is in desktop/;
-# the Next.js server is gathered by scripts/desktop-prepare.mjs.
+# the Next.js server is gathered by scripts/desktop-prepare.mjs. electron-builder never publishes
+# anything itself (--publish never); the Desktop release workflow attaches the image to a Release.
 appId: com.wallet.desktop
 productName: Wallet
 directories:
@@ -18,6 +19,9 @@ mac:
   category: public.app-category.finance
   # Built on your own Mac only, so it is signed ad hoc ("-"), not with an Apple Developer ID.
   identity: "-"
+  # Hardened runtime is only needed for Apple notarization. With ad hoc signing it makes macOS
+  # refuse to load the app's native modules (library validation), so it stays off.
+  hardenedRuntime: false
   # A disk image to install from: open it and drag Wallet into Applications. The unpacked
   # Wallet.app is also left in dist-desktop/mac-<arch>/ (pnpm desktop:install uses it).
   target:
