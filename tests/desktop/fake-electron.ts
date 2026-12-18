@@ -23,9 +23,12 @@ export type FakeWindow = {
 
 export type FakeChild = EventEmitter & { env: Record<string, string>; entry: string; killed: boolean; crash: (code: number) => void }
 
-export type Answers = { messageBox?: number[]; openDialog?: string[] }
+export type Answers = { messageBox?: number[]; openDialog?: string[]; touchId?: boolean[] }
 
-export function fakeElectron({ userData, resources, singleInstance = true, answers = {} }: { userData: string; resources: string; singleInstance?: boolean; answers?: Answers }) {
+/** Touch ID on the fake Mac: whether it has a sensor, and whether safeStorage can encrypt. */
+export type FakeTouchId = { canPrompt: boolean; encryption: boolean }
+
+export function fakeElectron({ userData, resources, singleInstance = true, answers = {}, touchId = { canPrompt: true, encryption: true } }: { userData: string; resources: string; singleInstance?: boolean; answers?: Answers; touchId?: FakeTouchId }) {
   const appEvents = new EventEmitter()
   const windows: FakeWindow[] = []
   const children: FakeChild[] = []
@@ -33,6 +36,8 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
   let menu: Array<{ label?: string; submenu?: Array<{ label?: string; click?: () => unknown; checked?: boolean; enabled?: boolean }> }> = []
   const messageBoxAnswers = [...(answers.messageBox ?? [])]
   const openDialogAnswers = [...(answers.openDialog ?? [])]
+  const touchIdAnswers = [...(answers.touchId ?? [])]
+  const ipcHandlers = new Map<string, (event: { senderFrame: { url: string } }, ...args: unknown[]) => unknown>()
 
   const app = Object.assign(appEvents, {
     isPackaged: true,
@@ -135,6 +140,31 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
     },
     shell: { openExternal: vi.fn(), openPath: vi.fn(), showItemInFolder: vi.fn() },
     utilityProcess,
+    ipcMain: { handle: vi.fn((channel: string, handler: (event: { senderFrame: { url: string } }, ...args: unknown[]) => unknown) => ipcHandlers.set(channel, handler)) },
+    systemPreferences: {
+      canPromptTouchID: vi.fn(() => touchId.canPrompt),
+      // Resolves when the finger is accepted; rejects when cancelled.
+      promptTouchID: vi.fn(async () => {
+        if (!(touchIdAnswers.shift() ?? true)) throw new Error('Touch ID cancelled')
+      }),
+    },
+    // "Encrypts" by reversing and tagging, so a test can tell the file isn't plain text.
+    safeStorage: {
+      isEncryptionAvailable: vi.fn(() => touchId.encryption),
+      encryptString: vi.fn((text: string) => Buffer.from(`enc:${[...text].reverse().join('')}`)),
+      decryptString: vi.fn((data: Buffer) => {
+        const text = data.toString()
+        if (!text.startsWith('enc:')) throw new Error('Could not decrypt')
+        return [...text.slice(4)].reverse().join('')
+      }),
+    },
+  }
+
+  /** Calls an IPC handler as a page at `from` would through desktop/preload.cjs. */
+  const invoke = async (from: string, channel: string, ...args: unknown[]) => {
+    const handler = ipcHandlers.get(channel)
+    if (!handler) throw new Error(`No handler for ${channel}`)
+    return handler({ senderFrame: { url: from } }, ...args)
   }
 
   /** Loads desktop/main.cjs (afresh) against this fake Electron. */
@@ -161,7 +191,7 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
     delete requireFromMain.cache[mainFile]
   }
 
-  return { electron, app, windows, children, menuItem, start, cleanup }
+  return { electron, app, windows, children, menuItem, invoke, start, cleanup }
 }
 
 /** A temporary folder layout: the app's own folder, a packaged server, and a data folder. */
