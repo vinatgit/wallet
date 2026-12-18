@@ -56,10 +56,12 @@ once per install.
 
 ### Updates
 
-When Wallet starts, it asks GitHub for the latest release. If there's a newer version it shows
+When Wallet starts, and every 6 hours while it's open, it asks GitHub for the latest release. If
+there's a newer version it shows
 **Wallet x.y.z is available**: **Download** opens the new disk image in your browser; open it and
 drag Wallet into Applications to replace the old one. Your data is outside the app, so it stays
-as it is. **Skip This Version** stops the prompt for that version; **Wallet → Check for Updates…**
+as it is. **Later** waits until the next launch to ask again about that version, **Skip This
+Version** stops the prompt for it altogether, and **Wallet → Check for Updates…**
 checks at any time. The app can't install updates by itself, because macOS only allows that for
 apps signed with an Apple Developer ID.
 

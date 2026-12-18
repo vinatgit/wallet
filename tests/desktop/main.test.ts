@@ -382,6 +382,26 @@ describe('updates', () => {
     }))
   })
 
+  it('checks again while open, but offers each version only once', async () => {
+    vi.stubEnv('WALLET_UPDATE_INTERVAL_MS', '50')
+    latest.body = { tag_name: 'v1.0.1', html_url: 'https://github.com/vinatgit/wallet/releases/tag/v1.0.1', assets: [] }
+    const { app } = await launched({ answers: { messageBox: [1, 1] } })
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(updatePrompt(app)).toBeUndefined()
+
+    // A release comes out while Wallet is open: the next check offers it, and Later is final
+    // until the next launch.
+    latest.body = { tag_name: 'v1.2.0', html_url: 'https://github.com/vinatgit/wallet/releases/tag/v1.2.0', assets: [] }
+    await eventually(() => expect(updatePrompt(app)).toBeTruthy())
+    await new Promise(resolve => setTimeout(resolve, 300))
+    const prompts = app.electron.dialog.showMessageBox.mock.calls.filter(call => (call as unknown as [{ message?: string }])[0]?.message?.includes('is available'))
+    expect(prompts).toHaveLength(1)
+
+    // An even newer one is offered too.
+    latest.body = { tag_name: 'v1.3.0', html_url: 'https://github.com/vinatgit/wallet/releases/tag/v1.3.0', assets: [] }
+    await eventually(() => expect(app.electron.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Wallet 1.3.0 is available' })))
+  })
+
   it('falls back to the release page when there is no disk image for this Mac', async () => {
     latest.body = { tag_name: 'v1.2.0', html_url: 'https://github.com/vinatgit/wallet/releases/tag/v1.2.0', assets: [] }
     const { app } = await launched({ answers: { messageBox: [0] } })

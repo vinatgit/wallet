@@ -394,6 +394,8 @@ async function forgetTouchIdFromMenu() {
 
 const RELEASES_REPO = 'vinatgit/wallet'
 const UPDATE_TIMEOUT_MS = 15_000
+// While Wallet stays open it checks again this often (WALLET_UPDATE_INTERVAL_MS overrides it).
+const UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000
 
 /** Where to ask for the latest release. WALLET_UPDATE_URL=off turns checking off. */
 function latestReleaseURL() {
@@ -431,10 +433,13 @@ async function latestRelease() {
 }
 
 let checkingForUpdate = false
+// The version already offered since Wallet started, so the regular checks ask only once about it.
+let offeredVersion = null
 
 /**
- * Looks for a newer release. At startup (manual false) it stays quiet unless there is one you
- * haven't skipped; from the menu it always says what it found.
+ * Looks for a newer release. At startup and on the regular checks (manual false) it stays quiet
+ * unless there is one you haven't skipped or already been offered; from the menu it always says
+ * what it found.
  */
 async function checkForUpdate({ manual = false } = {}) {
   if (checkingForUpdate) return
@@ -453,7 +458,8 @@ async function checkForUpdate({ manual = false } = {}) {
       if (manual) await dialog.showMessageBox({ type: 'info', message: 'Wallet is up to date', detail: `You have the latest version, ${current}.`, buttons: ['OK'] })
       return
     }
-    if (!manual && readConfig().skippedVersion === latest.version) return
+    if (!manual && (readConfig().skippedVersion === latest.version || offeredVersion === latest.version)) return
+    offeredVersion = latest.version
     const { response } = await dialog.showMessageBox({
       type: 'info',
       message: `Wallet ${latest.version} is available`,
@@ -467,6 +473,13 @@ async function checkForUpdate({ manual = false } = {}) {
   } finally {
     checkingForUpdate = false
   }
+}
+
+/** Checks at launch, then every few hours while Wallet is open. */
+function startUpdateChecks() {
+  checkForUpdate().catch(() => {})
+  const interval = Number(process.env.WALLET_UPDATE_INTERVAL_MS) || UPDATE_INTERVAL_MS
+  setInterval(() => checkForUpdate().catch(() => {}), interval).unref?.()
 }
 
 // ---------- Menu ----------
@@ -608,7 +621,7 @@ async function launch() {
       writeConfig({ ...readConfig(), showPhoneAddress: false })
       showPhoneAddress()
     }
-    checkForUpdate().catch(() => {})
+    startUpdateChecks()
   } catch (error) {
     if (quitting) return
     quitting = true
