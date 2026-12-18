@@ -34,14 +34,16 @@ function localHostName(): string | undefined {
   if (process.platform === 'darwin') {
     try {
       const name = execFileSync('scutil', ['--get', 'LocalHostName'], { encoding: 'utf8', timeout: 2000 }).trim()
-      if (name) return `${name}.local`
+      // Lowercase, as browsers show it (e.g. vinayaks-macbook.local).
+      if (name) return `${name.toLowerCase()}.local`
     } catch {
       // Fall back to the OS hostname below.
     }
   }
   const hostname = os.hostname()
   if (!hostname) return undefined
-  return hostname.includes('.') ? hostname : `${hostname}.local`
+  const lower = hostname.toLowerCase()
+  return lower.includes('.') ? lower : `${lower}.local`
 }
 
 function ipv4Addresses(): string[] {

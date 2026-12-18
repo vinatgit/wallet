@@ -45,7 +45,7 @@ describe('phoneAddresses', () => {
   })
 
   it.runIf(process.platform !== 'darwin')('leaves out port 80 and keeps hostnames that already have a domain', async () => {
-    vi.mocked(os.hostname).mockReturnValue('laptop.home.arpa')
+    vi.mocked(os.hostname).mockReturnValue('Laptop.Home.arpa')
     vi.stubEnv('WALLET_PHONE_ACCESS', 'true')
     vi.stubEnv('WALLET_PORT', '80')
     const { phoneAddresses } = await load()
