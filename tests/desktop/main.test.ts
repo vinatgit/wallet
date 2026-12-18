@@ -170,51 +170,143 @@ describe('the window', () => {
 })
 
 describe('phone access', () => {
-  it('is off by default: the server listens only on this computer', async () => {
-    const { app, env } = await launched()
+  const HOME = { router: 'a4:2b:b0:01:02:03', address: '127.0.0.2' }
+  const CAFE = { router: '00:11:22:33:44:55', address: '127.0.0.3' }
+  const TOGGLE = 'Allow Access from Phone (Home Wi-Fi)'
+
+  beforeEach(() => {
+    vi.stubEnv('WALLET_NETWORK_CHECK_MS', '50')
+  })
+
+  /** Whether a phone at `address` gets an answer from Wallet on its port. */
+  const reachable = (address: string, port: string) =>
+    new Promise<boolean>(resolve => {
+      const req = http.get({ host: address, port, path: '/api/health', timeout: 1000 }, res => {
+        res.resume()
+        resolve(res.statusCode === 200)
+      })
+      req.on('error', () => resolve(false))
+      req.on('timeout', () => {
+        req.destroy()
+        resolve(false)
+      })
+    })
+
+  it('is off by default: the server listens only on this computer, with no menu bar icon', async () => {
+    const { app, env, url } = await launched({ network: HOME })
     expect(env.HOSTNAME).toBe('127.0.0.1')
-    expect(app.menuItem('File', 'Allow Access from Phone (Same Wi-Fi)').checked).toBe(false)
+    expect(app.menuItem('File', TOGGLE).checked).toBe(false)
     expect(app.menuItem('File', 'Phone Address…').enabled).toBe(false)
+    expect(app.trays).toHaveLength(0)
+    expect(await reachable(HOME.address, new URL(url).port)).toBe(false)
   })
 
-  it('turning it on asks first, then restarts listening on the network and shows the address', async () => {
-    let { app, child } = await launched({ answers: { messageBox: [0] } })
-    await app.menuItem('File', 'Allow Access from Phone (Same Wi-Fi)').click!()
-    expect(app.electron.dialog.showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ message: 'Allow access from your phone on this Wi-Fi?' }))
-    expect(readConfig()).toMatchObject({ phoneAccess: true, showPhoneAddress: true })
-    expect(child.killed).toBe(true)
-    expect(app.app.relaunch).toHaveBeenCalled()
-    expect(app.app.exit).toHaveBeenCalledWith(0)
-    await fake!.cleanup()
-
-    // The relaunch.
-    let env
-    ;({ app, env } = await launched())
-    expect(env).toMatchObject({ HOSTNAME: '0.0.0.0', WALLET_PHONE_ACCESS: 'on' })
-    await eventually(() => expect(app.electron.dialog.showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      message: expect.stringMatching(new RegExp(`^On your phone, open http://.+:${env.PORT}$`)),
-    })))
-    // The address is shown once, right after turning it on.
-    expect(readConfig()).toMatchObject({ phoneAccess: true, showPhoneAddress: false })
-    expect(app.menuItem('File', 'Allow Access from Phone (Same Wi-Fi)').checked).toBe(true)
-    expect(app.menuItem('File', 'Phone Address…').enabled).toBe(true)
-  })
-
-  it('cancelling leaves it off', async () => {
-    const { app, child } = await launched({ answers: { messageBox: [1] } })
-    await app.menuItem('File', 'Allow Access from Phone (Same Wi-Fi)').click!()
+  it('turning it on warns first, with Cancel as the default, and cancelling leaves it off', async () => {
+    const { app, child } = await launched({ network: HOME, answers: { messageBox: [0] } })
+    await app.menuItem('File', TOGGLE).click!()
+    expect(app.electron.dialog.showMessageBox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      message: 'Let your phone open Wallet on this network?',
+      detail: expect.stringContaining('could capture your Wallet password'),
+      buttons: ['Cancel', 'Turn On'],
+      defaultId: 0,
+      cancelId: 0,
+    }))
     expect(fs.existsSync(path.join(layout.userData, 'config.json'))).toBe(false)
+    expect(app.trays).toHaveLength(0)
+    expect(child.killed).toBe(false)
+  })
+
+  it('remembers the home router and relays from the network without restarting', async () => {
+    const { app, url, child } = await launched({ network: HOME, answers: { messageBox: [1] } })
+    const port = new URL(url).port
+    await app.menuItem('File', TOGGLE).click!()
+    expect(readConfig()).toMatchObject({ phoneAccess: true, homeRouter: HOME.router })
     expect(child.killed).toBe(false)
     expect(app.app.relaunch).not.toHaveBeenCalled()
+    expect(await reachable(HOME.address, port)).toBe(true)
+    // It shows the address to open, and that it's on, in the menu and the menu bar.
+    expect(app.electron.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ message: expect.stringMatching(new RegExp(`^On your phone, open http://.+:${port}$`)) }))
+    expect(app.menuItem('File', TOGGLE).checked).toBe(true)
+    expect(app.menuItem('File', 'Phone Access: On (Home Network)').visible).toBe(true)
+    expect(app.trays).toHaveLength(1)
+    expect(app.trays[0].item('Phone Access: On (Home Network)').enabled).toBe(false)
   })
 
-  it('turning it off needs no confirmation', async () => {
+  it('stops on another network and starts again back home', async () => {
+    writeConfig({ phoneAccess: true, homeRouter: HOME.router })
+    const { app, url } = await launched({ network: HOME })
+    const port = new URL(url).port
+    await eventually(async () => expect(await reachable(HOME.address, port)).toBe(true))
+
+    app.moveTo(CAFE)
+    await eventually(() => expect(app.trays[0].template.some(item => item.label === 'Phone Access: Paused (Not on Home Network)')).toBe(true))
+    expect(await reachable(HOME.address, port)).toBe(false)
+    expect(await reachable(CAFE.address, port)).toBe(false)
+
+    app.moveTo(HOME)
+    await eventually(async () => expect(await reachable(HOME.address, port)).toBe(true))
+    expect(app.trays[0].template.some(item => item.label === 'Phone Access: On (Home Network)')).toBe(true)
+  })
+
+  it('stays off at launch away from home, and treats settings without a home router as off', async () => {
+    writeConfig({ phoneAccess: true, homeRouter: HOME.router })
+    const away = await launched({ network: CAFE })
+    await eventually(() => expect(away.app.trays[0]?.template.some(item => item.label === 'Phone Access: Paused (Not on Home Network)')).toBe(true))
+    expect(await reachable(CAFE.address, new URL(away.url).port)).toBe(false)
+    await away.app.cleanup()
+
+    // Phone access turned on by an older version, before it was tied to a network.
     writeConfig({ phoneAccess: true })
-    const { app } = await launched()
-    await app.menuItem('File', 'Allow Access from Phone (Same Wi-Fi)').click!()
-    expect(readConfig()).toMatchObject({ phoneAccess: false, showPhoneAddress: false })
+    const old = await launched({ network: HOME })
+    expect(old.app.menuItem('File', TOGGLE).checked).toBe(false)
+    expect(await reachable(HOME.address, new URL(old.url).port)).toBe(false)
+  })
+
+  it('won\'t turn on when it can\'t identify the network', async () => {
+    const { app } = await launched({ network: { router: null, address: null } })
+    await app.menuItem('File', TOGGLE).click!()
+    expect(app.electron.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ message: 'Wallet couldn’t identify this network' }))
+    expect(fs.existsSync(path.join(layout.userData, 'config.json'))).toBe(false)
+  })
+
+  it('turning it off needs no confirmation, closes the relay and forgets the network', async () => {
+    writeConfig({ phoneAccess: true, homeRouter: HOME.router })
+    const { app, url } = await launched({ network: HOME })
+    const port = new URL(url).port
+    await eventually(async () => expect(await reachable(HOME.address, port)).toBe(true))
+    await app.menuItem('File', TOGGLE).click!()
+    expect(readConfig().phoneAccess).toBe(false)
+    expect(readConfig().homeRouter).toBeUndefined()
     expect(app.electron.dialog.showMessageBox).not.toHaveBeenCalled()
-    expect(app.app.relaunch).toHaveBeenCalled()
+    expect(await reachable(HOME.address, port)).toBe(false)
+    expect(app.trays[0].destroyed).toBe(true)
+  })
+
+  it('keeps running in the menu bar when the window closes, and quits from there', async () => {
+    writeConfig({ phoneAccess: true, homeRouter: HOME.router })
+    const { app, url, child } = await launched({ network: HOME })
+    await eventually(() => expect(app.trays).toHaveLength(1))
+    app.windows[0].emit('closed')
+    app.app.emit('window-all-closed')
+    expect(app.app.quit).not.toHaveBeenCalled()
+    expect(child.killed).toBe(false)
+    expect(app.app.dock.hide).toHaveBeenCalled()
+
+    // Open Wallet brings a window back.
+    app.trays[0].item('Open Wallet').click!()
+    expect(app.windows).toHaveLength(2)
+    expect(app.windows[1].loadURL).toHaveBeenLastCalledWith(url)
+    expect(app.app.dock.show).toHaveBeenCalled()
+
+    app.trays[0].item('Quit Wallet').click!()
+    await eventually(() => expect(child.killed).toBe(true))
+  })
+
+  it('without phone access, closing the window still quits', async () => {
+    const { app, child } = await launched({ network: HOME })
+    app.windows[0].emit('closed')
+    app.app.emit('window-all-closed')
+    await eventually(() => expect(child.killed).toBe(true))
   })
 })
 

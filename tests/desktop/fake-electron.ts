@@ -12,6 +12,7 @@ import { vi } from 'vitest'
 
 const mainFile = path.resolve(import.meta.dirname, '..', '..', 'desktop', 'main.cjs')
 const requireFromMain = createRequire(mainFile)
+const networkFile = path.resolve(import.meta.dirname, '..', '..', 'desktop', 'network.cjs')
 
 export type FakeWindow = {
   options: { webPreferences?: Record<string, unknown> }
@@ -28,18 +29,57 @@ export type Answers = { messageBox?: number[]; openDialog?: string[]; touchId?: 
 /** Touch ID on the fake Mac: whether it has a sensor, and whether safeStorage can encrypt. */
 export type FakeTouchId = { canPrompt: boolean; encryption: boolean }
 
-export function fakeElectron({ userData, resources, singleInstance = true, answers = {}, touchId = { canPrompt: true, encryption: true }, version = '1.0.1', isPackaged = true }: { userData: string; resources: string; singleInstance?: boolean; answers?: Answers; touchId?: FakeTouchId; version?: string; isPackaged?: boolean }) {
+/** The network the fake computer is on: its router's MAC address and its own address there. */
+export type FakeNetwork = { router: string | null; address: string | null }
+
+type MenuTemplate = Array<{ label?: string; click?: () => unknown; enabled?: boolean; visible?: boolean; type?: string }>
+
+export type FakeTray = { template: MenuTemplate; tooltip: string; destroyed: boolean; item: (label: string) => MenuTemplate[number] }
+
+export function fakeElectron({ userData, resources, singleInstance = true, answers = {}, touchId = { canPrompt: true, encryption: true }, version = '1.0.1', isPackaged = true, network = { router: null, address: null } }: { userData: string; resources: string; singleInstance?: boolean; answers?: Answers; touchId?: FakeTouchId; version?: string; isPackaged?: boolean; network?: FakeNetwork }) {
   const appEvents = new EventEmitter()
   const windows: FakeWindow[] = []
   const children: FakeChild[] = []
   const servers: http.Server[] = []
-  let menu: Array<{ label?: string; submenu?: Array<{ label?: string; click?: () => unknown; checked?: boolean; enabled?: boolean }> }> = []
+  let menu: Array<{ label?: string; submenu?: Array<{ label?: string; click?: () => unknown; checked?: boolean; enabled?: boolean; visible?: boolean }> }> = []
   const messageBoxAnswers = [...(answers.messageBox ?? [])]
   const openDialogAnswers = [...(answers.openDialog ?? [])]
   const touchIdAnswers = [...(answers.touchId ?? [])]
   const ipcHandlers = new Map<string, (event: { senderFrame: { url: string } }, ...args: unknown[]) => unknown>()
 
+  const trays: FakeTray[] = []
+  const currentNetwork = { ...network }
+  const powerEvents = new EventEmitter()
+
+  class Tray {
+    state: FakeTray
+    constructor() {
+      const state: FakeTray = {
+        template: [],
+        tooltip: '',
+        destroyed: false,
+        item: (label: string) => {
+          const found = state.template.find(entry => entry.label === label)
+          if (!found) throw new Error(`No tray menu item ${label}`)
+          return found
+        },
+      }
+      this.state = state
+      trays.push(state)
+    }
+    setToolTip(text: string) {
+      this.state.tooltip = text
+    }
+    setContextMenu(template: MenuTemplate) {
+      this.state.template = template
+    }
+    destroy() {
+      this.state.destroyed = true
+    }
+  }
+
   const app = Object.assign(appEvents, {
+    dock: { show: vi.fn(), hide: vi.fn() },
     isPackaged,
     name: 'Wallet',
     getVersion: vi.fn(() => version),
@@ -68,6 +108,7 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
     loadURL = vi.fn(async (_url: string) => {})
     show = vi.fn()
     focus = vi.fn()
+    setProgressBar = vi.fn()
     restore = vi.fn()
     isMinimized = vi.fn(() => false)
 
@@ -125,6 +166,9 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
   const electron = {
     app,
     BrowserWindow,
+    Tray,
+    nativeImage: { createFromBuffer: vi.fn(() => ({ setTemplateImage: vi.fn() })) },
+    powerMonitor: powerEvents,
     Menu: {
       buildFromTemplate: vi.fn((template: typeof menu) => template),
       setApplicationMenu: vi.fn((template: typeof menu) => {
@@ -173,6 +217,10 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
   function start() {
     const electronPath = requireFromMain.resolve('electron')
     requireFromMain.cache[electronPath] = { id: electronPath, filename: electronPath, loaded: true, exports: electron } as NodeJS.Module
+    // The real network module, except that it reports the fake network.
+    delete requireFromMain.cache[networkFile]
+    const realNetwork = requireFromMain(networkFile)
+    requireFromMain.cache[networkFile]!.exports = { ...realNetwork, currentNetwork: vi.fn(async () => ({ ...currentNetwork })) }
     delete requireFromMain.cache[mainFile]
     ;(process as { resourcesPath?: string }).resourcesPath = resources
     requireFromMain(mainFile)
@@ -191,9 +239,13 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
     }
     delete requireFromMain.cache[requireFromMain.resolve('electron')]
     delete requireFromMain.cache[mainFile]
+    delete requireFromMain.cache[networkFile]
   }
 
-  return { electron, app, windows, children, menuItem, invoke, start, cleanup }
+  /** Moves the fake computer to another network (takes effect at the next check). */
+  const moveTo = (next: FakeNetwork) => Object.assign(currentNetwork, next)
+
+  return { electron, app, windows, children, trays, powerEvents, menuItem, moveTo, invoke, start, cleanup }
 }
 
 /** A temporary folder layout: the app's own folder, a packaged server, and a data folder. */

@@ -10,28 +10,37 @@ the network can reach it.
 
 ## What to know first
 
-- **Home Wi-Fi only.** When phone access is on, any device on the same network can open
-  Wallet's login page. That's fine at home. Turn it off before you take the Mac to a café,
-  office or hotel network.
-- **Plain HTTP.** The connection between the phone and the Mac is not encrypted by Wallet.
-  Your Wi-Fi password protects it from outsiders, but other devices on your own network could
-  in principle see your Wallet password and pages as they pass.
+- **Home network only.** When you turn phone access on, Wallet remembers that network's router
+  (by its hardware address) and accepts connections from the network only while your Mac is on
+  it. On any other network, such as a café, office or hotel, it pauses by itself and starts again
+  when you're back home. This guards against forgetting to turn it off; it isn't a lock, since
+  someone who sets out to could fake a router's address.
+- **Plain HTTP.** The connection between the phone and the Mac is not encrypted. Anyone who can
+  see traffic on your network could capture your Wallet password. Your Wi-Fi password keeps
+  outsiders off it, but only use this on a network you trust.
+- **Wallet must be running.** The phone reaches the server on your Mac, so the Mac must be awake
+  with Wallet running. With phone access on, closing Wallet's window leaves it running in the menu
+  bar; quit from the menu bar icon.
 
 ## Turning it on
 
 ### Desktop app
 
-Choose **File > Allow Access from Phone (Same Wi-Fi)**. Wallet asks you to confirm, then
-restarts listening on the network as well, and shows the address to open on your phone, such
-as `http://Your-Mac.local:47321`. Find it again any time under **File > Phone Address…**.
+While on your home Wi-Fi, choose **File > Allow Access from Phone (Home Wi-Fi)**. Wallet warns
+you first (Cancel is the default), then shows the address to open on your phone, such as
+`http://your-mac.local:47321`. Find it again any time under **File > Phone Address…** or from the
+menu bar icon.
 
 The first time, macOS asks whether Wallet may accept incoming network connections: choose
 **Allow**.
 
-The setting is remembered across launches. Behind the scenes it starts the server with
-`HOSTNAME=0.0.0.0` (listen on the network) and `WALLET_PHONE_ACCESS=on` (accept logins from
-this computer's `.local` name and IP addresses on Wallet's port), so you can do the same when
-running the server by hand.
+While it's on, a wallet icon in the menu bar shows its state: **On (Home Network)** or **Paused
+(Not on Home Network)**. The setting and the remembered network are kept across launches. If you
+replace your router, turn phone access off and on again at home so Wallet learns the new one.
+
+Behind the scenes, Wallet's server still listens only on `127.0.0.1`; the app relays connections
+from your Mac's address on the home network to it (`desktop/network.cjs`), and checks which
+network it's on every 30 seconds and after waking from sleep.
 
 ### Docker setup
 
@@ -57,5 +66,6 @@ restarts, so the `.local` name is the better one to save.
 
 ## Turning it off
 
-Uncheck **File > Allow Access from Phone** (desktop app), or remove the two lines from `.env`
-and run `./start.sh` again (Docker). Wallet goes back to listening on `127.0.0.1` only.
+Uncheck **File > Allow Access from Phone (Home Wi-Fi)** or choose **Turn Off Phone Access** from
+the menu bar icon (desktop app). Wallet forgets the network and closes the relay. Or remove the two lines from `.env`
+and run `./start.sh` again (Docker). For Docker, Wallet then goes back to listening on `127.0.0.1` only.

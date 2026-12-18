@@ -13,6 +13,8 @@ files:
   - main.cjs
   - preload.cjs
   - updater.cjs
+  - network.cjs
+  - tray-icon.cjs
   - package.json
   - "!**/node_modules/**"
 afterPack: scripts/desktop-after-pack.cjs
