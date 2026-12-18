@@ -19,6 +19,7 @@ import {
   transactions,
   type Database,
 } from '@/db'
+import { forgetHoldingHistory, forgetMediaHistory } from '@/db/payload-history'
 import { applyChoice, isSpendingKind, isValidChoice } from '@/lib/categorize'
 import { bankCategoryNames, holderNamesFromText, parseStatementCSV } from '@/lib/statement-import'
 import { learnFromHistory, suggestFromHistory } from '@/lib/learning'
@@ -261,7 +262,10 @@ export async function undoStatement(statementId: number): Promise<ActionResult> 
     const removed = await db.transaction(async tx => {
       const rows = await tx.delete(transactions).where(eq(transactions.statementId, statementId)).returning({ id: transactions.id })
       await tx.delete(statements).where(eq(statements.id, statementId))
-      if (file) await tx.delete(media).where(eq(media.id, file.id))
+      if (file) {
+        await forgetMediaHistory(tx, file.id)
+        await tx.delete(media).where(eq(media.id, file.id))
+      }
       return rows.length
     })
     // The file may already be gone; the import itself has been removed.
@@ -459,6 +463,7 @@ export async function deleteHolding(id: number): Promise<ActionResult> {
     const holding = found((await db.select().from(holdings).where(eq(holdings.id, id)))[0])
     await db.transaction(async tx => {
       await tx.delete(holdingBalances).where(eq(holdingBalances.holdingId, id))
+      await forgetHoldingHistory(tx, id)
       await tx.delete(holdings).where(eq(holdings.id, id))
     })
     return { ok: true, message: `Deleted ${holding.name}.` }
