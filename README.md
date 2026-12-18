@@ -54,6 +54,20 @@ Because the app isn't signed with an Apple Developer ID, macOS blocks it the fir
 a downloaded copy: choose System Settings → Privacy & Security → **Open Anyway**. You only do this
 once per install.
 
+### Updates
+
+When Wallet starts, it asks GitHub for the latest release. If there's a newer version it shows
+**Wallet x.y.z is available**: **Download** opens the new disk image in your browser; open it and
+drag Wallet into Applications to replace the old one. Your data is outside the app, so it stays
+as it is. **Skip This Version** stops the prompt for that version; **Wallet → Check for Updates…**
+checks at any time. The app can't install updates by itself, because macOS only allows that for
+apps signed with an Apple Developer ID.
+
+Only the app built from a release tag knows its version, so builds from a manual workflow run or
+`pnpm desktop:build` report 1.0.0 and will always see the latest release as newer. If you build
+from a fork, change `RELEASES_REPO` in `desktop/main.cjs` to point at your own releases, or set
+`WALLET_UPDATE_URL=off` to stop checking.
+
 ### Where your data lives
 
 Your data is in a folder of its own, outside the app and the repo:
