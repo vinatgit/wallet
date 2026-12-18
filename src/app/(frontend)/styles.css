@@ -51,7 +51,8 @@ button { cursor: pointer; }
 .sidebar-bottom strong, .sidebar-bottom span { display: block; }
 .sidebar-bottom strong { font-size: 13px; }
 .sidebar-bottom span { color: #9fb0b5; font-size: 11px; margin-top: 2px; }
-.profile-avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #e1b28d; color: #203944; font-size: 11px; font-weight: 700; }
+.profile-avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #e1b28d; color: #203944; font-size: 11px; font-weight: 700; flex: 0 0 auto; border: 0; padding: 0; cursor: pointer; }
+.profile-avatar:hover, .profile-avatar:focus-visible { outline: 2px solid #e1b28d; outline-offset: 2px; }
 
 main { margin-left: 230px; padding: 42px clamp(24px, 4vw, 64px) 60px; max-width: 1600px; }
 .topbar { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 30px; }
@@ -440,7 +441,7 @@ td.amount.wallet-credit strong {
 /* Your details and the account editor. */
 .account-edit { border: 0; background: none; color: inherit; font: inherit; padding: 0; }
 .settings-form { margin: 14px 0 0; padding-top: 14px; border-top: 1px solid #ebe8e2; }
-.settings-actions { display: flex; justify-content: flex-end; }
+.settings-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; }
 .settings-note { color: #758287; font-size: 11px; margin: 10px 0 16px; }
 .settings-notice { margin: 0 0 4px !important; padding: 9px 12px; border-radius: 8px; font-size: 12px; }
 .settings-notice.ok { background: #e5f1ec; color: #2f6455; }

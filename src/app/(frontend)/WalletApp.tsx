@@ -432,8 +432,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <button className={`nav-item ${activeView === 'networth' ? 'active' : ''}`} onClick={() => setActiveView('networth')}><Icon name="trend"/>Net worth</button>
         </nav>
         <div className="sidebar-bottom">
-          <div className="profile-avatar">{((userName || userEmail)[0] ?? 'W').toUpperCase()}</div>
-          <div><strong title={userEmail}>{userName || userEmail || 'Signed in'}</strong><span><button type="button" className="sign-out" onClick={() => setShowProfile(true)}>Your details</button> · <form action={signOutAction}><button type="submit" className="sign-out">Sign out</button></form></span></div>
+          <button type="button" className="profile-avatar" onClick={() => setShowProfile(true)} aria-label="Your details" title="Your details">{((userName || userEmail)[0] ?? 'W').toUpperCase()}</button>
+          <div><strong title={userEmail}>{userName || userEmail || 'Signed in'}</strong><span><form action={signOutAction}><button type="submit" className="sign-out">Sign out</button></form></span></div>
         </div>
       </aside>
 
