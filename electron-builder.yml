@@ -7,11 +7,12 @@ directories:
   app: desktop
   buildResources: build
   output: dist-desktop
-# The app itself is just these three files. The server and its dependencies are copied into
+# The app itself is just these files. The server and its dependencies are copied into
 # Resources/server by scripts/desktop-after-pack.cjs, so the project's node_modules aren't bundled.
 files:
   - main.cjs
   - preload.cjs
+  - updater.cjs
   - package.json
   - "!**/node_modules/**"
 afterPack: scripts/desktop-after-pack.cjs
