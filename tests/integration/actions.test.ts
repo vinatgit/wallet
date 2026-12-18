@@ -240,6 +240,37 @@ describe('categories', () => {
   })
 })
 
+describe('reimbursements', () => {
+  it('records full and partial reimbursements on purchases, and removes them', async () => {
+    await actions.importStatement(csvForm('chase-card.csv', newCard))
+    const rows = await transactions()
+    const coffee = rows.find(t => t.description.startsWith('STARBUCKS'))!
+    const payment = rows.find(t => t.kind === 'transfer')!
+
+    expect(await actions.setReimbursed(coffee.id, coffee.amount)).toEqual({ ok: true })
+    expect((await transactions()).find(t => t.id === coffee.id)).toMatchObject({ reimbursed: coffee.amount, updatedAt: coffee.updatedAt })
+    expect(await actions.setReimbursed(coffee.id, 2.005)).toEqual({ ok: true })
+    expect((await transactions()).find(t => t.id === coffee.id)?.reimbursed).toBe(2.01)
+
+    expect(await actions.setReimbursed(coffee.id, coffee.amount + 0.01)).toEqual({ ok: false, error: 'The reimbursement can’t be more than the purchase.' })
+    expect(await actions.setReimbursed(coffee.id, 0)).toEqual({ ok: false, error: 'Enter an amount above zero.' })
+    expect(await actions.setReimbursed(payment.id, 1)).toEqual({ ok: false, error: 'Only purchases and fees can be reimbursed.' })
+
+    expect(await actions.setReimbursed(coffee.id, null)).toEqual({ ok: true })
+    expect((await transactions()).find(t => t.id === coffee.id)?.reimbursed).toBeNull()
+  })
+
+  it('drops the reimbursement when a purchase becomes a transfer', async () => {
+    await actions.importStatement(csvForm('chase-card.csv', newCard))
+    const coffee = (await transactions()).find(t => t.description.startsWith('STARBUCKS'))!
+    await actions.setReimbursed(coffee.id, 1)
+    await actions.categorizeTransactions([coffee.id], '')
+    expect((await transactions()).find(t => t.id === coffee.id)?.reimbursed).toBe(1)
+    await actions.categorizeTransactions([coffee.id], 'kind:transfer')
+    expect((await transactions()).find(t => t.id === coffee.id)?.reimbursed).toBeNull()
+  })
+})
+
 describe('net worth', () => {
   const lastYear = new Date().getFullYear() - 1
 

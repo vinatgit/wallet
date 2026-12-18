@@ -36,6 +36,8 @@ export type TransactionData = {
   manual: boolean
   /** The category label from the bank's export, as imported ('' if none). */
   bankCategory: string
+  /** How much of a purchase or fee was paid back to you (0 if none). */
+  reimbursed: number
 }
 
 export type StatementData = {
@@ -124,6 +126,7 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
       notes: row.notes ?? '',
       manual: isManual(row),
       bankCategory: row.bankCategory ?? '',
+      reimbursed: row.reimbursed ?? 0,
     }
   })
 

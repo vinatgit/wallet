@@ -18,6 +18,7 @@ export function transaction(overrides: Partial<TransactionData> = {}): Transacti
     notes: '',
     manual: false,
     bankCategory: '',
+    reimbursed: 0,
     ...overrides,
   }
 }

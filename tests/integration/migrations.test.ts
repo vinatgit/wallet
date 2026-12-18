@@ -41,12 +41,14 @@ async function shape(db: Opened) {
 
 const payloadEraSchema = fs.readFileSync(path.join(fixturesDir, 'payload-era-schema.sql'), 'utf8')
 
+const ALL_MIGRATIONS = ['0001_baseline', '0002_reimbursed']
+
 const WALLET_TABLES = ['admins', 'expense_categories', 'financial_accounts', 'holding_balances', 'holdings', 'media', 'statements', 'tax_returns', 'tax_returns_other_income', 'transactions', 'wallet_migrations']
 
 describe('a new, empty database', () => {
   it('gets every table, once', async () => {
     const db = await open({ migrate: false })
-    expect(await db.migrate()).toEqual(['0001_baseline'])
+    expect(await db.migrate()).toEqual(ALL_MIGRATIONS)
     expect(await tableNames(db)).toEqual(WALLET_TABLES)
     expect(await db.migrate()).toEqual([])
     // Nothing to back up on a first launch.
@@ -88,8 +90,14 @@ describe('a database from the Payload versions of Wallet', () => {
   it('keeps every row of your data', async () => {
     const db = await payloadEraDatabase()
     const before = Object.fromEntries(await Promise.all(WALLET_TABLES.filter(t => t !== 'admins' && t !== 'wallet_migrations').map(async t => [t, await db.rows(`SELECT * FROM \`${t}\` ORDER BY 1`)])))
-    expect(await db.migrate()).toEqual(['0001_baseline'])
-    for (const [table, rows] of Object.entries(before)) expect(await db.rows(`SELECT * FROM \`${table}\` ORDER BY 1`), table).toEqual(rows)
+    expect(await db.migrate()).toEqual(ALL_MIGRATIONS)
+    for (const [table, rows] of Object.entries(before)) {
+      const after = await db.rows(`SELECT * FROM \`${table}\` ORDER BY 1`)
+      // Columns added since the Payload versions start out empty.
+      const added = table === 'transactions' ? ['reimbursed'] : []
+      for (const row of after) for (const column of added) expect(row[column], `${table}.${column}`).toBeNull()
+      expect(after.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => !added.includes(key)))), table).toEqual(rows)
+    }
   })
 
   it("drops Payload's own tables, and its password-reset columns, keeping the sign-in", async () => {
@@ -130,6 +138,20 @@ describe('a database from the Payload versions of Wallet', () => {
   })
 })
 
+describe('the schema the app uses', () => {
+  it('has every column it reads and writes in the database the migrations build', async () => {
+    const db = await open()
+    const schema = await import('@/db/schema')
+    const { getTableConfig, SQLiteTable } = await import('drizzle-orm/sqlite-core')
+    for (const table of Object.values(schema).filter(value => value instanceof SQLiteTable)) {
+      const config = getTableConfig(table)
+      // The database can have more (media keeps Payload's unused image columns), never fewer.
+      const columns = (await db.rows(`PRAGMA table_info(\`${config.name}\`)`)).map(c => String(c.name))
+      expect(columns, config.name).toEqual(expect.arrayContaining(config.columns.map(c => c.name)))
+    }
+  })
+})
+
 describe('the migration runner', () => {
   it('rolls back a migration that fails, and leaves it to run again', async () => {
     const db = await open()
@@ -137,7 +159,7 @@ describe('the migration runner', () => {
     const failing = { name: '0002_test', up: async (tx: import('@libsql/client').Transaction) => { await tx.execute('CREATE TABLE half_done (id integer)'); throw new Error('boom') } }
     await expect(migrate(db.client, { list: [failing], log: () => {} })).rejects.toThrow('boom')
     expect(await tableNames(db)).not.toContain('half_done')
-    expect((await db.rows('SELECT name FROM wallet_migrations')).map(row => row.name)).toEqual(['0001_baseline'])
+    expect((await db.rows('SELECT name FROM wallet_migrations')).map(row => row.name)).toEqual(ALL_MIGRATIONS)
     // Foreign keys are back on afterwards.
     expect(await db.rows('PRAGMA foreign_keys')).toEqual([{ foreign_keys: 1 }])
   })

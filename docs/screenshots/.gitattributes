@@ -1,0 +1,2 @@
+# PR screenshots are small and are stored in git directly, not in Git LFS.
+*.png -filter -diff -merge binary
