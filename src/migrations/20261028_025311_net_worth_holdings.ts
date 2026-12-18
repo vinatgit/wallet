@@ -1,6 +1,9 @@
 import { MigrateUpArgs, MigrateDownArgs, sql } from '@payloadcms/db-sqlite'
 
 export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
+  // Foreign keys off for the whole migration: dropping liability_snapshots after liability_accounts
+  // otherwise fails on a new database with "no such table: main.liability_accounts".
+  await db.run(sql`PRAGMA foreign_keys=OFF;`)
   await db.run(sql`CREATE TABLE \`holdings\` (
   	\`id\` integer PRIMARY KEY NOT NULL,
   	\`name\` text NOT NULL,
@@ -176,7 +179,8 @@ export async function up({ db, payload, req }: MigrateUpArgs): Promise<void> {
   	FOREIGN KEY (\`capital_gain_records_id\`) REFERENCES \`capital_gain_records\`(\`id\`) ON UPDATE no action ON DELETE cascade
   );
   `)
-  await db.run(sql`INSERT INTO \`__new_payload_locked_documents_rels\`("id", "order", "parent_id", "path", "admins_id", "media_id", "financial_accounts_id", "expense_categories_id", "statements_id", "transactions_id", "holdings_id", "holding_balances_id", "income_tax_records_id", "capital_gain_records_id") SELECT "id", "order", "parent_id", "path", "admins_id", "media_id", "financial_accounts_id", "expense_categories_id", "statements_id", "transactions_id", "holdings_id", "holding_balances_id", "income_tax_records_id", "capital_gain_records_id" FROM \`payload_locked_documents_rels\`;`)
+  // holdings and holding_balances are new in this migration, so the old table has no columns to copy for them.
+  await db.run(sql`INSERT INTO \`__new_payload_locked_documents_rels\`("id", "order", "parent_id", "path", "admins_id", "media_id", "financial_accounts_id", "expense_categories_id", "statements_id", "transactions_id", "holdings_id", "holding_balances_id", "income_tax_records_id", "capital_gain_records_id") SELECT "id", "order", "parent_id", "path", "admins_id", "media_id", "financial_accounts_id", "expense_categories_id", "statements_id", "transactions_id", NULL, NULL, "income_tax_records_id", "capital_gain_records_id" FROM \`payload_locked_documents_rels\`;`)
   await db.run(sql`DROP TABLE \`payload_locked_documents_rels\`;`)
   await db.run(sql`ALTER TABLE \`__new_payload_locked_documents_rels\` RENAME TO \`payload_locked_documents_rels\`;`)
   await db.run(sql`PRAGMA foreign_keys=ON;`)

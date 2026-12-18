@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f8a5b"/>
+      <stop offset="1" stop-color="#0f5c3c"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e7efe9"/>
+    </linearGradient>
+  </defs>
+  <!-- macOS icon grid: an 824px rounded square centred on a 1024px canvas -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <!-- wallet body -->
+  <rect x="232" y="330" width="560" height="384" rx="56" fill="url(#card)"/>
+  <!-- flap with clasp -->
+  <path d="M600 450h192v144H600a72 72 0 0 1 0-144z" fill="#cfe0d5"/>
+  <circle cx="612" cy="522" r="26" fill="#1f8a5b"/>
+  <!-- note peeking out of the top -->
+  <rect x="280" y="282" width="400" height="80" rx="20" fill="#9fd8b8"/>
+  <rect x="232" y="330" width="560" height="56" rx="28" fill="#ffffff"/>
+</svg>

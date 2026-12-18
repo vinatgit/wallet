@@ -1,0 +1,8 @@
+{
+  "name": "wallet-desktop",
+  "productName": "Wallet",
+  "version": "1.0.0",
+  "description": "Private personal finance, expenditure and net worth tracker",
+  "private": true,
+  "main": "main.cjs"
+}
