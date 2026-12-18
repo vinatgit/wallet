@@ -2,7 +2,7 @@
 // (127.0.0.1) unless File > Allow Access from Phone is on, and shows it in a window. Your data lives in a data folder outside the app:
 // by default the operating system's per-user app data folder (on macOS,
 // ~/Library/Application Support/Wallet), or another folder chosen with File > Choose Data Folder.
-const { app, BrowserWindow, Menu, clipboard, dialog, shell, utilityProcess } = require('electron')
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, safeStorage, shell, systemPreferences, utilityProcess } = require('electron')
 const { execFileSync } = require('node:child_process')
 const crypto = require('node:crypto')
 const fs = require('node:fs')
@@ -280,7 +280,7 @@ function createWindow() {
     minHeight: 500,
     title: 'Wallet',
     show: false,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.cjs') },
   })
   win.once('ready-to-show', () => win.show())
   // Only Wallet's own pages open in the window; other links go to your browser.
@@ -300,6 +300,89 @@ function createWindow() {
   })
   win.loadURL(loadingPage)
   return win
+}
+
+// ---------- Touch ID sign-in ----------
+//
+// After you sign in with your password, Wallet can save that sign-in for Touch ID. It is encrypted
+// with safeStorage, whose key macOS keeps in your login Keychain ("Wallet Safe Storage"), and
+// stored in this Mac's app folder (not the data folder, which may be synced to other computers).
+// Touch ID must be passed before it is decrypted. Only Wallet's own pages can ask for it.
+
+let stagedLogin = null
+
+const touchIdFile = () => path.join(app.getPath('userData'), 'touch-id-login')
+
+function touchIdAvailable() {
+  try {
+    // canPromptTouchID only exists on macOS; elsewhere this throws and Touch ID stays off.
+    return systemPreferences.canPromptTouchID() && safeStorage.isEncryptionAvailable()
+  } catch {
+    return false
+  }
+}
+
+function readSavedLogin() {
+  try {
+    const login = JSON.parse(safeStorage.decryptString(fs.readFileSync(touchIdFile())))
+    return typeof login.email === 'string' && typeof login.password === 'string' ? login : null
+  } catch {
+    return null
+  }
+}
+
+function forgetSavedLogin() {
+  stagedLogin = null
+  fs.rmSync(touchIdFile(), { force: true })
+}
+
+function handleFromApp(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    if (!isAppURL(event.senderFrame?.url ?? '')) throw new Error('Not allowed')
+    return handler(...args)
+  })
+}
+
+function registerTouchId() {
+  handleFromApp('touch-id:status', () => {
+    const available = touchIdAvailable()
+    return { available, savedEmail: available ? readSavedLogin()?.email ?? null : null }
+  })
+  handleFromApp('touch-id:unlock', async () => {
+    if (!touchIdAvailable()) return null
+    const login = readSavedLogin()
+    if (!login) return null
+    try {
+      await systemPreferences.promptTouchID('sign in to Wallet')
+    } catch {
+      return null
+    }
+    return login
+  })
+  handleFromApp('touch-id:stage', (email, password) => {
+    stagedLogin = touchIdAvailable() && email && password ? { email, password } : null
+  })
+  handleFromApp('touch-id:commit', () => {
+    if (!stagedLogin) return false
+    fs.mkdirSync(path.dirname(touchIdFile()), { recursive: true })
+    fs.writeFileSync(touchIdFile(), safeStorage.encryptString(JSON.stringify(stagedLogin)), { mode: 0o600 })
+    stagedLogin = null
+    return true
+  })
+  handleFromApp('touch-id:discard', () => {
+    stagedLogin = null
+  })
+  handleFromApp('touch-id:forget', () => forgetSavedLogin())
+}
+
+async function forgetTouchIdFromMenu() {
+  const saved = fs.existsSync(touchIdFile())
+  if (saved) forgetSavedLogin()
+  await dialog.showMessageBox(mainWindow ?? undefined, {
+    type: 'info',
+    message: saved ? 'Touch ID sign-in removed' : 'No Touch ID sign-in is saved',
+    detail: 'Next time you sign in with your password, Wallet will offer to save it for Touch ID again.',
+  })
 }
 
 // ---------- Menu ----------
@@ -373,6 +456,8 @@ function buildMenu() {
         { label: 'Allow Access from Phone (Same Wi-Fi)', type: 'checkbox', checked: phoneAccess(), click: () => togglePhoneAccess() },
         { label: 'Phone Address…', enabled: phoneAccess(), click: () => showPhoneAddress() },
         { type: 'separator' },
+        { label: 'Forget Touch ID Sign-in', visible: isMac, click: () => forgetTouchIdFromMenu() },
+        { type: 'separator', visible: isMac },
         isMac ? { role: 'close' } : { role: 'quit' },
       ],
     },
@@ -405,6 +490,7 @@ function quitApp() {
 }
 
 async function launch() {
+  registerTouchId()
   buildMenu()
   mainWindow = createWindow()
   const paths = dataPaths(dataFolder())

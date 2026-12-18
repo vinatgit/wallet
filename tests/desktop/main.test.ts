@@ -143,9 +143,11 @@ describe('the window', () => {
     expect(window.loadURL).toHaveBeenLastCalledWith(`${url}/admin`)
   })
 
-  it('runs web pages isolated from Node', async () => {
+  it('runs web pages isolated from Node, with only the preload script between them', async () => {
     const { app } = await launched()
-    expect(app.windows[0].options.webPreferences).toEqual({ contextIsolation: true, nodeIntegration: false, sandbox: true })
+    const preload = path.resolve(import.meta.dirname, '..', '..', 'desktop', 'preload.cjs')
+    expect(app.windows[0].options.webPreferences).toEqual({ contextIsolation: true, nodeIntegration: false, sandbox: true, preload })
+    expect(fs.existsSync(preload)).toBe(true)
   })
 
   it('closing the window quits Wallet and stops its server', async () => {
@@ -277,5 +279,61 @@ describe('menu', () => {
     expect(app.electron.shell.openPath).toHaveBeenCalledWith(layout.userData)
     app.menuItem('File', 'Open in Browser').click!()
     expect(app.electron.shell.openExternal).toHaveBeenCalledWith(url)
+  })
+})
+
+describe('Touch ID sign-in', () => {
+  const savedFile = () => path.join(layout.userData, 'touch-id-login')
+
+  it('saves a sign-in only once it has worked, encrypted, and returns it after Touch ID', async () => {
+    const { app, url } = await launched({ answers: { touchId: [false, true] } })
+    expect(await app.invoke(url, 'touch-id:status')).toEqual({ available: true, savedEmail: null })
+
+    // A sign-in that failed is dropped.
+    await app.invoke(`${url}/login`, 'touch-id:stage', 'jane@example.com', 'wrong')
+    await app.invoke(`${url}/login`, 'touch-id:discard')
+    expect(await app.invoke(url, 'touch-id:commit')).toBe(false)
+    expect(fs.existsSync(savedFile())).toBe(false)
+
+    await app.invoke(`${url}/login`, 'touch-id:stage', 'jane@example.com', 'correct horse')
+    expect(await app.invoke(url, 'touch-id:commit')).toBe(true)
+    expect(fs.readFileSync(savedFile(), 'utf8')).not.toContain('correct horse')
+    if (process.platform !== 'win32') expect(fs.statSync(savedFile()).mode & 0o777).toBe(0o600)
+    expect(await app.invoke(url, 'touch-id:status')).toEqual({ available: true, savedEmail: 'jane@example.com' })
+
+    // Cancelling Touch ID returns nothing; passing it returns the sign-in.
+    expect(await app.invoke(`${url}/login`, 'touch-id:unlock')).toBeNull()
+    expect(await app.invoke(`${url}/login`, 'touch-id:unlock')).toEqual({ email: 'jane@example.com', password: 'correct horse' })
+    expect(app.electron.systemPreferences.promptTouchID).toHaveBeenCalledWith('sign in to Wallet')
+
+    await app.invoke(url, 'touch-id:forget')
+    expect(fs.existsSync(savedFile())).toBe(false)
+    expect(await app.invoke(`${url}/login`, 'touch-id:unlock')).toBeNull()
+  })
+
+  it('only answers Wallet\'s own pages', async () => {
+    const { app } = await launched()
+    await expect(app.invoke('https://example.com/', 'touch-id:unlock')).rejects.toThrow('Not allowed')
+    await expect(app.invoke('data:text/html,hi', 'touch-id:status')).rejects.toThrow('Not allowed')
+  })
+
+  it('stays off without a Touch ID sensor or Keychain encryption', async () => {
+    for (const touchId of [{ canPrompt: false, encryption: true }, { canPrompt: true, encryption: false }]) {
+      const { app, url } = await launched({ touchId })
+      expect(await app.invoke(url, 'touch-id:status')).toEqual({ available: false, savedEmail: null })
+      await app.invoke(url, 'touch-id:stage', 'jane@example.com', 'pw')
+      expect(await app.invoke(url, 'touch-id:commit')).toBe(false)
+      await fake?.cleanup()
+      fake = null
+    }
+  })
+
+  it('can be forgotten from the File menu', async () => {
+    const { app, url } = await launched()
+    await app.invoke(url, 'touch-id:stage', 'jane@example.com', 'pw')
+    await app.invoke(url, 'touch-id:commit')
+    await app.menuItem('File', 'Forget Touch ID Sign-in').click!()
+    expect(fs.existsSync(savedFile())).toBe(false)
+    expect(app.electron.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ message: 'Touch ID sign-in removed' }))
   })
 })

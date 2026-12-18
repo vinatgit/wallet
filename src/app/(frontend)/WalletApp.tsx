@@ -2,7 +2,8 @@
 
 import { signOutAction } from './auth-actions'
 import { EditAccountDialog, ProfileDialog } from './SettingsDialogs'
-import { useMemo, useState, useTransition } from 'react'
+import { walletDesktop } from '@/lib/desktop-bridge'
+import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import type { AccountData, StatementData, TransactionData, WalletData } from '@/lib/wallet-data'
 import {
@@ -99,6 +100,10 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const [notice, setNotice] = useState<{ type: 'ok' | 'error'; text: string } | null>(null)
   const [showProfile, setShowProfile] = useState(false)
   const [editingAccount, setEditingAccount] = useState<AccountData | null>(null)
+  // In the Mac app: the sign-in that just worked is saved for Touch ID, if you asked for that.
+  useEffect(() => {
+    void walletDesktop()?.touchId.commit()
+  }, [])
 
   const categoriesById = useMemo(() => new Map(data.categories.map(category => [category.id, category])), [data.categories])
   const accountsById = useMemo(() => new Map(data.accounts.map(account => [account.id, account])), [data.accounts])

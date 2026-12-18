@@ -76,6 +76,18 @@ files (cache, cookies) are kept apart in the `Browser` subfolder.
 
 To back up, quit Wallet and copy the data folder.
 
+### Signing in with Touch ID
+
+On a Mac with Touch ID, the sign-in page offers **Use Touch ID to sign in next time**. Once that
+sign-in works, Wallet saves it encrypted with a key macOS keeps in your login Keychain ("Wallet
+Safe Storage"), in this Mac's app folder (`touch-id-login`, never in a chosen data folder). Next
+time, the sign-in page asks for your fingerprint and signs you in. If you change your password,
+the saved sign-in stops working; Wallet forgets it and offers to save the new one. **File →
+Forget Touch ID Sign-in** removes it.
+
+On a phone, the sign-in page is an ordinary login form, so Safari offers to save the password to
+iCloud Keychain and fills it in with Face ID or Touch ID next time.
+
 ### Moving from the Docker setup
 
 Stop Docker's copy (`./stop.sh`), then copy your data into the desktop app's folder before its
