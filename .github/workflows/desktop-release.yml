@@ -1,8 +1,9 @@
 # Builds the Wallet desktop app's macOS disk image on GitHub's Mac runners.
 # - Push a tag like v1.0.0 to publish Wallet-arm64.dmg on a GitHub Release.
-# - Every pull request to main builds the image too, as a check that the change still builds,
-#   and leaves it as a downloadable workflow artifact (kept 7 days). So does running it by hand
-#   (Actions → Desktop release → Run workflow).
+# - Or run it by hand (Actions → Desktop release → Run workflow) to get the .dmg as a
+#   downloadable workflow artifact, kept 7 days, without making a release.
+# It doesn't run on pull requests: free macOS runners can queue for a long time, and the tests
+# workflow checks pull requests on Linux instead.
 # Each run prints the image's SHA-256 in its summary (and in the release notes), so you can check
 # that the file you downloaded is the one this run built from the commit shown on the run page.
 # The app is signed ad hoc, not with an Apple Developer ID, so macOS asks you to allow it
@@ -13,13 +14,6 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
-  pull_request:
-    branches: [main]
-
-# A newer push to the same pull request cancels its older build.
-concurrency:
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -27,7 +21,7 @@ permissions:
 jobs:
   macos:
     permissions:
-      contents: write # only used by the release step, on tags (pull requests from forks get read-only)
+      contents: write # only used by the release step, on tags
     runs-on: macos-latest # Apple silicon (arm64)
     env:
       # Build-time placeholders only, as in the Dockerfile. Each install makes its own secret
@@ -35,9 +29,6 @@ jobs:
       PAYLOAD_SECRET: build-time-placeholder
       DATABASE_URI: file:/tmp/build.db
       NEXT_TELEMETRY_DISABLED: '1'
-      # electron-builder skips signing on pull request builds unless told otherwise, and an
-      # unsigned image is reported as damaged on Apple silicon. Ad hoc signing needs no secrets.
-      CSC_FOR_PULL_REQUEST: 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 

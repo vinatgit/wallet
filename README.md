@@ -41,8 +41,7 @@ that system, and are untested.
 The **Desktop release** workflow builds the macOS disk image on GitHub's Mac runners, so you
 don't need Node or pnpm at all. Push a tag (`git tag v1.0.0 && git push origin v1.0.0`) to
 publish `Wallet-arm64.dmg` on the repo's Releases page, or run the workflow by hand
-from the Actions tab and download the image from the run. Every pull request also builds it, as a
-check that the change still builds (run downloads need a GitHub login and
+from the Actions tab and download the image from the run (run downloads need a GitHub login and
 expire after 7 days). It's for Apple silicon Macs.
 
 The latest release's image always has the same link, which you can share:
