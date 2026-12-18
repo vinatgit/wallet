@@ -16,9 +16,13 @@ versions pinned in `.mise.toml` (`mise install`), or install them any way you li
 
 ```bash
 pnpm install
-pnpm desktop:build     # builds the app into dist-desktop/
-pnpm desktop:install   # macOS: copies Wallet.app into /Applications
+pnpm desktop:build     # builds the app and, on macOS, a disk image into dist-desktop/
 ```
+
+Then install it either way:
+
+- Open `dist-desktop/Wallet-<arch>.dmg` and drag Wallet into Applications, or
+- run `pnpm desktop:install`, which copies Wallet.app into /Applications for you.
 
 Open Wallet from Applications, Launchpad or Spotlight, and keep it in the Dock. On first launch it
 creates an empty database and asks you to create your account. After pulling new code, run
@@ -26,9 +30,29 @@ creates an empty database and asks you to create your account. After pulling new
 
 `pnpm desktop` builds and runs the app without packaging it, which is handy while changing code.
 
-The app is signed ad hoc for the computer that built it, not with an Apple Developer ID, so build
-it on the Mac where you'll use it. Windows and Linux builds work the same way but must be made on
+The app is signed ad hoc, not with an Apple Developer ID. A disk image you build opens normally on
+your own Mac. If you give the image to someone else, macOS blocks the app the first time they
+open it; they can allow it under System Settings → Privacy & Security → Open Anyway, or build
+their own from the repo. Windows and Linux builds work the same way but must be made on
 that system, and are untested.
+
+### Prebuilt disk image
+
+The **Desktop release** workflow builds the macOS disk image on GitHub's Mac runners, so you
+don't need Node or pnpm at all. Push a tag (`git tag v1.0.0 && git push origin v1.0.0`) to
+publish `Wallet-arm64.dmg` on the repo's Releases page, or run the workflow by hand
+from the Actions tab and download the image from the run (run downloads need a GitHub login and
+expire after 7 days). It's for Apple silicon Macs.
+
+The latest release's image always has the same link, which you can share:
+`https://github.com/vinatgit/wallet/releases/latest/download/Wallet-arm64.dmg`. Release downloads
+need no GitHub account when the repo is public. Each run's summary shows
+the commit it built and the image's SHA-256; check your download matches with
+`shasum -a 256 Wallet-*.dmg`.
+
+Because the app isn't signed with an Apple Developer ID, macOS blocks it the first time you open
+a downloaded copy: choose System Settings → Privacy & Security → **Open Anyway**. You only do this
+once per install.
 
 ### Where your data lives
 

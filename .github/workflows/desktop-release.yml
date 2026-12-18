@@ -1,0 +1,83 @@
+# Builds the Wallet desktop app's macOS disk image on GitHub's Mac runners.
+# - Push a tag like v1.0.0 to publish Wallet-arm64.dmg on a GitHub Release.
+# - Or run it by hand (Actions → Desktop release → Run workflow) to get the .dmg as a
+#   downloadable workflow artifact, kept 7 days, without making a release.
+# It doesn't run on pull requests: free macOS runners can queue for a long time, and the tests
+# workflow checks pull requests on Linux instead.
+# Each run prints the image's SHA-256 in its summary (and in the release notes), so you can check
+# that the file you downloaded is the one this run built from the commit shown on the run page.
+# The app is signed ad hoc, not with an Apple Developer ID, so macOS asks you to allow it
+# once (System Settings → Privacy & Security → Open Anyway) after downloading.
+name: Desktop release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    permissions:
+      contents: write # only used by the release step, on tags
+    runs-on: macos-latest # Apple silicon (arm64)
+    env:
+      # Build-time placeholders only, as in the Dockerfile. Each install makes its own secret
+      # and database on first launch.
+      PAYLOAD_SECRET: build-time-placeholder
+      DATABASE_URI: file:/tmp/build.db
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5; Node and pnpm from .mise.toml
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Set the app version from the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          node -e "const f='desktop/package.json',fs=require('fs'),p=JSON.parse(fs.readFileSync(f));p.version=process.argv[1];fs.writeFileSync(f,JSON.stringify(p,null,2)+'\n')" "$version"
+
+      - run: pnpm desktop:build
+
+      - name: Record the image's SHA-256
+        run: |
+          cd dist-desktop
+          shasum -a 256 *.dmg | tee SHA256SUMS.txt
+          {
+            echo "### Wallet disk image"
+            echo "Built from commit \`$GITHUB_SHA\`."
+            echo '```'
+            cat SHA256SUMS.txt
+            echo '```'
+            echo "Check a download with: \`shasum -a 256 Wallet-*.dmg\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Wallet-macOS
+          path: |
+            dist-desktop/*.dmg
+            dist-desktop/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7 # artifacts count against the repo's Actions storage
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Built from commit $GITHUB_SHA by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+            echo
+            echo "SHA-256:"
+            echo '```'
+            cat dist-desktop/SHA256SUMS.txt
+            echo '```'
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" dist-desktop/*.dmg dist-desktop/SHA256SUMS.txt \
+            --title "Wallet $GITHUB_REF_NAME" --notes-file notes.md --generate-notes
