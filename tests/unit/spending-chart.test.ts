@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_YEARS, UNCATEGORIZED_KEY, buildGrids, compareFor, rankCategories, seriesFor, shownYears, yearChange } from '@/lib/spending-chart'
+import { MAX_YEARS, UNCATEGORIZED_KEY, buildGrids, compareFor, monthChange, rankCategories, seriesFor, shownYears, yearChange } from '@/lib/spending-chart'
 
 const rows = [
   { date: '2025-01-10', categoryId: 1, value: 100 },
@@ -45,5 +45,23 @@ describe('spending chart', () => {
     const many = Array.from({ length: 14 }, (_, index) => 2010 + index)
     expect(shownYears(many)).toHaveLength(MAX_YEARS)
     expect(shownYears(many).at(-1)).toBe(2023)
+  })
+})
+
+describe('monthChange', () => {
+  const grids = buildGrids([
+    { date: '2025-01-10', categoryId: 1, value: 100 },
+    { date: '2025-12-10', categoryId: 1, value: 50 },
+    { date: '2026-01-10', categoryId: 1, value: 150 },
+    { date: '2026-02-10', categoryId: 1, value: 75 },
+  ])
+  it('compares a month with the month before, across a new year', () => {
+    expect(monthChange(grids.total, 2026, 1, 'previous')).toBeCloseTo(-50)
+    expect(monthChange(grids.total, 2026, 0, 'previous')).toBeCloseTo(200)
+  })
+  it('compares a month with the same month last year', () => {
+    expect(monthChange(grids.total, 2026, 0, 'lastYear')).toBeCloseTo(50)
+    // Nothing in February 2025.
+    expect(monthChange(grids.total, 2026, 1, 'lastYear')).toBeNull()
   })
 })

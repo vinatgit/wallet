@@ -10,6 +10,7 @@ import {
   rankCategories,
   seriesFor,
   shownYears,
+  monthChange,
   yearChange,
   type ChartCompare,
   type ChartRow,
@@ -42,7 +43,13 @@ type Props = {
 
 export default function SpendingOverTime(props: Props) {
   const { rows, year, period, selectedMonth, reimbursed, categoryOf } = props
-  const [zoom, setZoom] = useState<ChartZoom>('years')
+  const [zoom, setZoom] = useState<ChartZoom>(period === 'month' ? 'months' : 'years')
+  // Choosing Month at the top zooms the chart into that year's months.
+  const [seenPeriod, setSeenPeriod] = useState(period)
+  if (seenPeriod !== period) {
+    setSeenPeriod(period)
+    if (period === 'month') setZoom('months')
+  }
   const [view, setView] = useState<'total' | 'category'>('total')
   const [compare, setCompare] = useState<ChartCompare>('lastYear')
   const [showAll, setShowAll] = useState(false)
@@ -50,17 +57,26 @@ export default function SpendingOverTime(props: Props) {
   const grids = buildGrids(rows)
   const years = shownYears(props.years)
   const labels = zoom === 'years' ? years.map(String) : monthNames
-  // Zoomed out, "previous period" and "same period last year" are both the year before.
-  const effectiveCompare: ChartCompare = zoom === 'years' && compare === 'lastYear' ? 'previous' : compare
+  // With a year selected (or zoomed out) the only comparison is the year before: "previous" in the
+  // menu. Zoomed into a year's months, that means each month against the same month a year earlier.
+  // With a month selected: the month before, or the same month last year.
+  const monthMode = period === 'month' && zoom === 'months'
+  const effectiveCompare: ChartCompare = !monthMode && compare === 'lastYear' ? 'previous' : compare
+  const seriesCompare: ChartCompare = effectiveCompare !== 'none' && zoom === 'months' && !monthMode ? 'lastYear' : effectiveCompare
+  const previousMonth = selectedMonth === 0 ? `Dec ${year - 1}` : monthNames[selectedMonth - 1]
   const selectedIndex = zoom === 'years' ? years.indexOf(year) : period === 'month' ? selectedMonth : -1
   const yearIndex = props.years.indexOf(year)
   const measure = reimbursed ? 'Reimbursed' : 'Spending'
 
   const current = seriesFor(grids.total, zoom, year, years)
-  const compared = compareFor(grids.total, zoom, year, years, effectiveCompare)
-  const compareLabel = zoom === 'years' ? 'Year before' : effectiveCompare === 'lastYear' ? String(year - 1) : 'Month before'
+  const compared = compareFor(grids.total, zoom, year, years, seriesCompare)
+  const compareLabel = zoom === 'years' ? 'Year before' : seriesCompare === 'lastYear' ? String(year - 1) : 'Month before'
+  const changeLabel = !monthMode ? String(year - 1) : effectiveCompare === 'lastYear' ? `${monthNames[selectedMonth]} ${year - 1}` : previousMonth
 
+  // With a month selected, categories are ranked by that month, then by the rest of what's shown.
   const ranked = rankCategories(grids, zoom, year, years)
+    .map(item => ({ ...item, month: monthMode ? grids.byCategory.get(item.id)!.get(year)?.[selectedMonth] ?? 0 : 0 }))
+    .sort((a, b) => b.month - a.month || b.total - a.total)
   const shownCategories = showAll ? ranked : ranked.slice(0, TOP_CATEGORIES)
 
   function clickBar(index: number) {
@@ -81,7 +97,7 @@ export default function SpendingOverTime(props: Props) {
         <nav className="spend-crumbs" aria-label="Chart zoom">
           {zoom === 'years'
             ? <strong>All years</strong>
-            : <><button type="button" className="text-button" onClick={() => setZoom('years')}>All years</button><span>›</span><strong>{year}</strong></>}
+            : <><button type="button" className="text-button" onClick={() => { setZoom('years'); if (period === 'month') props.onSelectMonth(null) }}>All years</button><span>›</span><strong>{year}</strong></>}
         </nav>
       </div>
       <div className="spend-controls">
@@ -96,9 +112,9 @@ export default function SpendingOverTime(props: Props) {
         <Dropdown
           ariaLabel="Compare with"
           icon={<span className="spend-compare-label">Compare</span>}
-          options={zoom === 'years'
-            ? [{ value: 'none', label: 'None' }, { value: 'previous', label: 'Previous year' }]
-            : [{ value: 'none', label: 'None' }, { value: 'previous', label: 'Previous period' }, { value: 'lastYear', label: 'Same period last year' }]}
+          options={monthMode
+            ? [{ value: 'none', label: 'None' }, { value: 'previous', label: 'Previous month' }, { value: 'lastYear', label: 'Same month last year' }]
+            : [{ value: 'none', label: 'None' }, { value: 'previous', label: 'Previous year' }]}
           value={effectiveCompare}
           onChange={value => setCompare(value as ChartCompare)}
         />
@@ -117,19 +133,19 @@ export default function SpendingOverTime(props: Props) {
       : <>
         {ranked.length === 0 && <p className="wallet-muted">{reimbursed ? 'No reimbursements here.' : 'No spending here.'}</p>}
         <div className="spend-grid">
-          {shownCategories.map(({ id, total }) => {
+          {shownCategories.map(({ id, total, month }) => {
             const category = id === UNCATEGORIZED_KEY ? categoryOf(null) : categoryOf(id)
             const grid = grids.byCategory.get(id)!
             const values = seriesFor(grid, zoom, year, years)
-            const before = compareFor(grid, zoom, year, years, effectiveCompare)
-            const change = effectiveCompare === 'none' ? null : yearChange(grid, year, props.lastMonthOfYear)
+            const before = compareFor(grid, zoom, year, years, seriesCompare)
+            const change = effectiveCompare === 'none' ? null : monthMode ? monthChange(grid, year, selectedMonth, effectiveCompare) : yearChange(grid, year, props.lastMonthOfYear)
             return <button type="button" className="spend-card" key={id} title={`See ${category.name} transactions`} onClick={() => props.onShowCategory(id)}>
               <span className="spend-card-top">
                 <span className="spend-card-name"><i style={{ backgroundColor: category.color }}/>{category.name}</span>
-                <strong>{usd.format(total)}</strong>
+                <strong>{monthMode ? <><small>{monthNames[selectedMonth]}</small> {usd.format(month)}</> : usd.format(total)}</strong>
               </span>
               <span className={`spend-card-change ${change === null ? '' : change > 0 ? 'up' : 'down'}`}>
-                {change === null ? '\u00a0' : `${zoom === 'years' ? `${year}: ` : ''}${change > 0 ? '↑' : '↓'} ${Math.abs(change).toFixed(0)}% vs ${year - 1}`}
+                {change === null ? '\u00a0' : `${zoom === 'years' ? `${year}: ` : ''}${change > 0 ? '↑' : '↓'} ${Math.abs(change).toFixed(0)}% vs ${changeLabel}`}
               </span>
               <Sparkline values={values} compare={before} color={category.color} selected={selectedIndex} labels={labels}/>
               <span className="spend-card-axis"><span>{labels[0]}</span>{labels.length > 2 && <span>{labels[Math.floor((labels.length - 1) / 2)]}</span>}<span>{labels[labels.length - 1]}</span></span>
