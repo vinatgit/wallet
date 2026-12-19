@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type PointerEvent } from 'react'
 import Dropdown from './Dropdown'
 import {
   UNCATEGORIZED_KEY,
@@ -122,6 +122,9 @@ export default function SpendingOverTime(props: Props) {
             let before: number[] | null = null
             let change: number | null = null
             let changeLabel = ''
+            // What the hover label calls a point on the line, and on the dashed line.
+            let pointName = (index: number) => labels[index]
+            let compareName = (index: number) => labels[index]
             if (period === 'all') {
               values = seriesFor(grid, 'years', year, years)
             } else if (period === 'year') {
@@ -131,6 +134,8 @@ export default function SpendingOverTime(props: Props) {
               // A year in progress is compared over the same months, and says so.
               changeLabel = props.lastMonthOfYear === 11 ? String(year - 1)
                 : `${props.lastMonthOfYear === 0 ? 'Jan' : `Jan–${monthNames[props.lastMonthOfYear]}`} ${year - 1}`
+              pointName = index => `${labels[index]} ${year}`
+              compareName = index => `${labels[index]} ${year - 1}`
             } else {
               const days = dailyFor(rows, year, month, id)
               const otherDays = dailyFor(rows, other.year, other.month, id)
@@ -138,6 +143,10 @@ export default function SpendingOverTime(props: Props) {
               before = runningTotal(otherDays)
               change = toDateChange(days, otherDays, lastDay)
               changeLabel = otherLabel
+              // Running totals: what was spent from the 1st up to that day.
+              const upTo = (name: string, index: number) => `${name} 1${index ? `–${index + 1}` : ''}`
+              pointName = index => upTo(monthNames[month], index)
+              compareName = index => `${upTo(monthNames[other.month], index)}${other.year !== year ? `, ${other.year}` : ''}`
             }
             return <button type="button" className="spend-card" key={id} title={`See ${category.name} transactions`} onClick={() => props.onShowCategory(id)}>
               <span className="spend-card-top">
@@ -147,7 +156,7 @@ export default function SpendingOverTime(props: Props) {
               <span className={`spend-card-change ${change === null || Math.abs(change) < 0.5 ? '' : change > 0 ? 'up' : 'down'}`}>
                 {change === null ? '\u00a0' : `${Math.abs(change) < 0.5 ? 'Same as' : `${change > 0 ? '↑' : '↓'} ${Math.abs(change).toFixed(0)}% vs`} ${changeLabel}${period === 'month' && lastDay < dayCount ? ' to date' : ''}`}
               </span>
-              <Sparkline values={values} compare={before} length={labels.length} color={category.color} labels={labels}/>
+              <Sparkline values={values} compare={before} length={labels.length} color={category.color} labels={labels} pointName={pointName} compareName={compareName}/>
               <span className="spend-card-axis"><span>{labels[0]}</span>{labels.length > 2 && <span>{labels[Math.floor((labels.length - 1) / 2)]}</span>}<span>{labels[labels.length - 1]}</span></span>
             </button>
           })}
@@ -202,7 +211,17 @@ function BarChart({ labels, values, kind, onClick }: {
   </div>
 }
 
-function Sparkline({ values, compare, length, color, labels }: { values: number[]; compare: number[] | null; length: number; color: string; labels: string[] }) {
+function Sparkline({ values, compare, length, color, labels, pointName, compareName }: {
+  values: number[]
+  compare: number[] | null
+  length: number
+  color: string
+  labels: string[]
+  pointName: (index: number) => string
+  compareName: (index: number) => string
+}) {
+  // With a mouse, hovering shows the amounts at the nearest point (a tap on a phone opens the card instead).
+  const [hovered, setHovered] = useState<number | null>(null)
   const all = [...values, ...(compare ?? [])]
   const max = Math.max(1, ...all)
   const min = Math.min(0, ...all)
@@ -212,10 +231,35 @@ function Sparkline({ values, compare, length, color, labels }: { values: number[
   const y = (value: number) => height - 4 - ((value - min) / (max - min)) * (height - 14)
   const path = (series: number[]) => series.map((value, index) => `${index ? 'L' : 'M'}${x(index).toFixed(1)},${y(value).toFixed(1)}`).join('')
   const last = values.length - 1
-  return <svg className="spend-spark" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={values.map((value, index) => `${labels[index]} ${usd.format(value)}`).join(', ')}>
-    <line x1="0" x2={width} y1={y(0)} y2={y(0)} className="spend-spark-base"/>
-    {compare && <path d={path(compare.slice(0, length))} className="spend-spark-compare" vectorEffect="non-scaling-stroke"/>}
-    {values.length > 0 && <path d={`${path(values)}L${x(last)},${y(0)}L${x(0)},${y(0)}Z`} fill={color} opacity=".13"/>}
-    <path d={path(values)} stroke={color} className="spend-spark-line" vectorEffect="non-scaling-stroke"/>
-  </svg>
+  const compared = compare?.slice(0, length) ?? null
+  const track = (event: PointerEvent<HTMLSpanElement>) => {
+    if (event.pointerType !== 'mouse') return
+    const box = event.currentTarget.getBoundingClientRect()
+    const fraction = ((event.clientX - box.left) / box.width) * width
+    const index = Math.round(((fraction - 4) * Math.max(1, length - 1)) / (width - 8))
+    setHovered(Math.min(length - 1, Math.max(0, index)))
+  }
+  const point = hovered === null ? null : {
+    left: (x(hovered) / width) * 100,
+    value: hovered < values.length ? values[hovered] : null,
+    before: compared && hovered < compared.length ? compared[hovered] : null,
+  }
+  const at = (value: number) => `${(y(value) / height) * 100}%`
+  return <span className="spend-spark-wrap" onPointerMove={track} onPointerLeave={() => setHovered(null)}>
+    <svg className="spend-spark" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={values.map((value, index) => `${labels[index]} ${usd.format(value)}`).join(', ')}>
+      <line x1="0" x2={width} y1={y(0)} y2={y(0)} className="spend-spark-base"/>
+      {compared && <path d={path(compared)} className="spend-spark-compare" vectorEffect="non-scaling-stroke"/>}
+      {values.length > 0 && <path d={`${path(values)}L${x(last)},${y(0)}L${x(0)},${y(0)}Z`} fill={color} opacity=".13"/>}
+      <path d={path(values)} stroke={color} className="spend-spark-line" vectorEffect="non-scaling-stroke"/>
+    </svg>
+    {point && hovered !== null && <span className="spend-hover" aria-hidden="true">
+      <span className="spend-hover-guide" style={{ left: `${point.left}%` }}/>
+      {point.before !== null && <span className="spend-hover-dot compare" style={{ left: `${point.left}%`, top: at(point.before) }}/>}
+      {point.value !== null && <span className="spend-hover-dot" style={{ left: `${point.left}%`, top: at(point.value), borderColor: color }}/>}
+      <span className={`spend-hover-label ${point.left < 30 ? 'start' : point.left > 70 ? 'end' : ''}`} style={{ left: `${point.left}%` }}>
+        {point.value !== null && <span><i style={{ backgroundColor: color }}/>{pointName(hovered)} <b>{usd.format(point.value)}</b></span>}
+        {point.before !== null && <span><i className="dashed"/>{compareName(hovered)} <b>{usd.format(point.before)}</b></span>}
+      </span>
+    </span>}
+  </span>
 }

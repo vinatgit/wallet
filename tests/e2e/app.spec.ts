@@ -195,6 +195,13 @@ test('the spending chart shows the level below what is selected: years, months o
   await chart.getByRole('button', { name: 'By category' }).click()
   await expect(chart.getByRole('button', { name: 'Compare with' })).toContainText('Previous month')
   await expect(chart.locator('.spend-card').first()).toContainText('Uncategorized')
+  // Hovering a category chart shows what was spent up to that day, and in the month compared.
+  const spark = chart.locator('.spend-spark').first()
+  const box = (await spark.boundingBox())!
+  await page.mouse.move(box.x + box.width * ((4 + (8 * 292) / 27) / 300), box.y + box.height / 2)
+  await expect(chart.locator('.spend-hover-label')).toContainText(/Feb 1–9 \$\d+.*Jan 1–9 \$0/)
+  await page.mouse.move(0, 0)
+  await expect(chart.locator('.spend-hover-label')).toHaveCount(0)
   await chart.getByRole('button', { name: 'Total' }).click()
 
   // All shows one bar per year and all-time numbers; a year bar opens that year.
