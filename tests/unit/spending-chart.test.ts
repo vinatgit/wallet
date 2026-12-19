@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_YEARS, UNCATEGORIZED_KEY, buildGrids, compareFor, monthChange, rankCategories, seriesFor, shownYears, yearChange } from '@/lib/spending-chart'
+import { MAX_YEARS, UNCATEGORIZED_KEY, buildGrids, compareFor, comparedMonth, dailyFor, rankCategories, runningTotal, seriesFor, shownYears, toDateChange, yearChange } from '@/lib/spending-chart'
 
 const rows = [
   { date: '2025-01-10', categoryId: 1, value: 100 },
@@ -48,20 +48,31 @@ describe('spending chart', () => {
   })
 })
 
-describe('monthChange', () => {
-  const grids = buildGrids([
-    { date: '2025-01-10', categoryId: 1, value: 100 },
-    { date: '2025-12-10', categoryId: 1, value: 50 },
-    { date: '2026-01-10', categoryId: 1, value: 150 },
-    { date: '2026-02-10', categoryId: 1, value: 75 },
-  ])
-  it('compares a month with the month before, across a new year', () => {
-    expect(monthChange(grids.total, 2026, 1, 'previous')).toBeCloseTo(-50)
-    expect(monthChange(grids.total, 2026, 0, 'previous')).toBeCloseTo(200)
+describe('a month by day', () => {
+  const rows = [
+    { date: '2026-02-01', categoryId: 1, value: 10 },
+    { date: '2026-02-03', categoryId: 1, value: 5 },
+    { date: '2026-02-03', categoryId: 2, value: 7 },
+    { date: '2026-01-02', categoryId: 1, value: 4 },
+    { date: '2026-01-20', categoryId: 1, value: 40 },
+  ]
+  it('adds up each day, overall or for one category', () => {
+    expect(dailyFor(rows, 2026, 1)).toHaveLength(28)
+    expect(dailyFor(rows, 2026, 1).slice(0, 3)).toEqual([10, 0, 12])
+    expect(dailyFor(rows, 2026, 1, 1).slice(0, 3)).toEqual([10, 0, 5])
+    expect(runningTotal([10, 0, 5])).toEqual([10, 10, 15])
   })
-  it('compares a month with the same month last year', () => {
-    expect(monthChange(grids.total, 2026, 0, 'lastYear')).toBeCloseTo(50)
-    // Nothing in February 2025.
-    expect(monthChange(grids.total, 2026, 1, 'lastYear')).toBeNull()
+  it('compares with the month before or the same month last year', () => {
+    expect(comparedMonth(2026, 0, 'previous')).toEqual({ year: 2025, month: 11 })
+    expect(comparedMonth(2026, 5, 'previous')).toEqual({ year: 2026, month: 4 })
+    expect(comparedMonth(2026, 5, 'lastYear')).toEqual({ year: 2025, month: 5 })
+  })
+  it('compares a month in progress over the same days', () => {
+    const feb = dailyFor(rows, 2026, 1, 1)
+    const jan = dailyFor(rows, 2026, 0, 1)
+    // Feb 1–3 (15) against Jan 1–3 (4), not against all of January (44).
+    expect(toDateChange(feb, jan, 3)).toBeCloseTo(275)
+    expect(toDateChange(feb, jan, 28)).toBeCloseTo(-65.9, 1)
+    expect(toDateChange(feb, new Array(31).fill(0), 3)).toBeNull()
   })
 })

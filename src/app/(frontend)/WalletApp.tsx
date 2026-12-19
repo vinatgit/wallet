@@ -102,7 +102,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const [balanceRequest, setBalanceRequest] = useState(0)
   const [activeView, setActiveView] = useState<'overview' | 'transactions' | 'accounts' | 'networth'>('overview')
   const [year, setYear] = useState(() => (latestTransaction ? yearOf(latestTransaction.date) : new Date().getFullYear()))
-  const [period, setPeriod] = useState<'year' | 'month'>('year')
+  const [period, setPeriod] = useState<'all' | 'year' | 'month'>('year')
   const [selectedMonth, setSelectedMonth] = useState(() => (latestTransaction ? monthOf(latestTransaction.date) : new Date().getMonth()))
   // The selected year was picked from the data at first render. If the data has changed since
   // (e.g. the first import) and that year no longer has transactions, jump to the latest one.
@@ -164,7 +164,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     (!reimbursedOnly || reimbursedPart(t) > 0) &&
     (accountFilter.length === 0 || accountFilter.includes(String(t.accountId))) &&
     (categoryFilter.length === 0 || categoryFilter.some(filter => (filter === 'none' ? isSpendingKind(t.kind) && t.categoryId === null : choiceOf(t) === filter)) !== categoryExcluded)
-  const inPeriod = (t: TransactionData) => yearOf(t.date) === year && (period === 'year' || monthOf(t.date) === selectedMonth)
+  const inPeriod = (t: TransactionData) => period === 'all' || (yearOf(t.date) === year && (period === 'year' || monthOf(t.date) === selectedMonth))
 
   // With the Reimbursed filter on, the Overview adds up what was paid back instead of what you spent.
   const valueOf = reimbursedOnly ? reimbursedPart : spendValue
@@ -184,9 +184,17 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const periodSpending = filteredSpending.filter(inPeriod)
   const periodTotal = sum(periodSpending.map(valueOf))
   const priorTotal = period === 'year' ? yearTotal(year - 1) : selectedMonth === 0 ? monthlyFor(year - 1)[11] : monthly[selectedMonth - 1]
-  const periodChange = percentChange(periodTotal, priorTotal)
+  // All time has nothing before it to compare with.
+  const periodChange = period === 'all' ? null : percentChange(periodTotal, priorTotal)
   const monthsWithSpending = monthly.filter(value => value !== 0).length
-  const averageValue = period === 'year' ? periodTotal / Math.max(1, monthsWithSpending) : periodTotal / daysInMonth(year, selectedMonth)
+  const monthsWithSpendingIn = (y: number) => monthlyFor(y).filter(value => value !== 0).length
+  const allMonthsWithSpending = sum([...monthlyByYear.keys()].map(monthsWithSpendingIn))
+  // Partial first and current years would drag a per-year average down, so All time averages per month.
+  const monthlyAverageIn = (y: number) => yearTotal(y) / Math.max(1, monthsWithSpendingIn(y))
+  const averageValue = period === 'all' ? periodTotal / Math.max(1, allMonthsWithSpending)
+    : period === 'year' ? periodTotal / Math.max(1, monthsWithSpending) : periodTotal / daysInMonth(year, selectedMonth)
+  const firstSpending = filteredSpending.reduce<string>((min, t) => (!min || t.date < min ? t.date : min), '')
+  const latestYear = years[years.length - 1]
 
   const categoryTotalsFor = (rows: TransactionData[]) => {
     const totals = new Map<number, number>()
@@ -198,20 +206,25 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     .filter(item => item.value > 0)
     .sort((a, b) => b.value - a.value)
   // Biggest change: the category whose spending moved the most (in dollars) since the previous
-  // period, last year in Year view or last month in Month view. Follows all filters.
+  // period, last year in Year view or last month in Month view. In All time, the latest year
+  // against the one before. Follows all filters.
   const priorMonth = selectedMonth === 0 ? { year: year - 1, month: 11 } : { year, month: selectedMonth - 1 }
+  const changeYear = period === 'all' ? latestYear : year
   // A year still in progress is compared with the same months of the previous year.
-  const lastMonthOfYear = latestTransaction && yearOf(latestTransaction.date) === year ? monthOf(latestTransaction.date) : 11
-  const inPriorPeriod = (t: TransactionData) => period === 'year'
-    ? yearOf(t.date) === year - 1 && monthOf(t.date) <= lastMonthOfYear
+  const lastMonthOf = (y: number) => (latestTransaction && yearOf(latestTransaction.date) === y ? monthOf(latestTransaction.date) : 11)
+  const lastMonthOfYear = lastMonthOf(year)
+  const lastMonthOfChangeYear = lastMonthOf(changeYear)
+  const inPriorPeriod = (t: TransactionData) => period !== 'month'
+    ? yearOf(t.date) === changeYear - 1 && monthOf(t.date) <= lastMonthOfChangeYear
     : yearOf(t.date) === priorMonth.year && monthOf(t.date) === priorMonth.month
-  const priorLabel = period === 'year'
-    ? lastMonthOfYear < 11 ? `Jan–${monthNames[lastMonthOfYear]} ${year - 1}` : String(year - 1)
+  const priorLabel = period !== 'month'
+    ? lastMonthOfChangeYear < 11 ? `Jan–${monthNames[lastMonthOfChangeYear]} ${changeYear - 1}` : String(changeYear - 1)
     : `${monthNames[priorMonth.month]}${priorMonth.year !== year ? ` ${priorMonth.year}` : ''}`
   const priorSpending = filteredSpending.filter(inPriorPeriod)
+  const changeSpending = period === 'all' ? filteredSpending.filter(t => yearOf(t.date) === changeYear) : periodSpending
   const biggestChange = (() => {
     if (!priorSpending.length) return null
-    const now = categoryTotalsFor(periodSpending)
+    const now = categoryTotalsFor(changeSpending)
     const before = categoryTotalsFor(priorSpending)
     let best: { name: string; change: number; now: number; before: number } | null = null
     for (const id of new Set([...now.keys(), ...before.keys()])) {
@@ -259,7 +272,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const pageCount = Math.max(1, Math.ceil(tableRows.length / pageSize))
   const currentPage = Math.min(transactionPage, pageCount)
   const displayedTransactions = activeView === 'overview' ? tableRows.slice(0, 10) : tableRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
-  const periodLabel = period === 'year' ? String(year) : `${fullMonthNames[selectedMonth]} ${year}`
+  const periodLabel = period === 'all' ? 'All time' : period === 'year' ? String(year) : `${fullMonthNames[selectedMonth]} ${year}`
 
   function exportTransactions() {
     const escape = (value: string) => (/[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
@@ -442,16 +455,17 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
         {(activeView === 'overview' || activeView === 'transactions') && hasTransactions && <section className="filterbar">
           <div className="period-toggle" aria-label="Reporting period">
+            <button className={period === 'all' ? 'active' : ''} onClick={() => { setPeriod('all'); setTransactionPage(1) }}>All</button>
             <button className={period === 'year' ? 'active' : ''} onClick={() => setPeriod('year')}>Year</button>
             <button className={period === 'month' ? 'active' : ''} onClick={() => setPeriod('month')}>Month</button>
           </div>
-          <Dropdown
+          {period !== 'all' && <Dropdown
             ariaLabel="Year"
             icon={<Icon name="calendar"/>}
             options={[...years].reverse().map(y => ({ value: String(y), label: String(y) }))}
             value={String(year)}
             onChange={value => { setYear(Number(value)); setTransactionPage(1) }}
-          />
+          />}
           {period === 'month' && <Dropdown
             ariaLabel="Month"
             options={fullMonthNames.map((month, index) => ({ value: String(index), label: month }))}
@@ -502,15 +516,19 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         <section className="metric-grid">
           <article className="metric-card featured">
             <div className="metric-icon"><Icon name="wallet"/></div>
-            <p>{period === 'year' ? `${year} ${measure}` : `${monthNames[selectedMonth]} ${year} ${measure}`}</p><h2>{usd.format(periodTotal)}</h2>
+            <p>{period === 'all' ? `All-time ${measure}` : period === 'year' ? `${year} ${measure}` : `${monthNames[selectedMonth]} ${year} ${measure}`}</p><h2>{usd.format(periodTotal)}</h2>
             <div className={`delta ${periodChange === null ? 'neutral' : periodChange > 0 ? 'up' : 'down'}`}>
-              {periodChange === null ? <>No prior {period} data</> : <>{periodChange > 0 ? '↑' : '↓'} {Math.abs(periodChange).toFixed(1)}% <span>vs. prior {period}</span></>}
+              {period === 'all' ? <>{firstSpending ? <>{monthNames[monthOf(firstSpending)]} {yearOf(firstSpending)} <span>first transaction</span></> : 'Nothing yet'}</>
+                : periodChange === null ? <>No prior {period} data</> : <>{periodChange > 0 ? '↑' : '↓'} {Math.abs(periodChange).toFixed(1)}% <span>vs. prior {period}</span></>}
             </div>
           </article>
           <article className="metric-card">
             <div className="metric-icon"><Icon name="calendar"/></div>
-            <p>{period === 'year' ? 'Monthly average' : 'Daily average'}</p><h2>{usd.format(averageValue)}</h2>
-            <div className="delta neutral">{period === 'year' ? <>{monthsWithSpending} <span>month{monthsWithSpending === 1 ? '' : 's'} with {reimbursedOnly ? 'reimbursements' : 'spending'}</span></> : <>{daysInMonth(year, selectedMonth)} <span>days</span></>}</div>
+            <p>{period === 'month' ? 'Daily average' : 'Monthly average'}</p><h2>{usd.format(averageValue)}</h2>
+            <div className="delta neutral">{period === 'all' ? (years.length > 1
+              ? <>{usd.format(monthlyAverageIn(latestYear))} <span>in {latestYear} vs {usd.format(monthlyAverageIn(latestYear - 1))} in {latestYear - 1}</span></>
+              : <>{allMonthsWithSpending} <span>month{allMonthsWithSpending === 1 ? '' : 's'} with {reimbursedOnly ? 'reimbursements' : 'spending'}</span></>)
+              : period === 'year' ? <>{monthsWithSpending} <span>month{monthsWithSpending === 1 ? '' : 's'} with {reimbursedOnly ? 'reimbursements' : 'spending'}</span></> : <>{daysInMonth(year, selectedMonth)} <span>days</span></>}</div>
           </article>
           <article className="metric-card">
             <div className="metric-icon"><Icon name="trend"/></div>
@@ -518,7 +536,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             <h2 className="wallet-metric-name" title={biggestChange?.name}>{biggestChange?.name ?? '—'}</h2>
             <div className={`delta ${biggestChange && biggestChange.change < 0 ? 'wallet-delta-down' : biggestChange ? '' : 'neutral'}`}>{biggestChange
               ? <>{biggestChange.change > 0 ? '↑' : '↓'} {usd.format(Math.abs(biggestChange.change))} <span>{usd.format(biggestChange.before)} → {usd.format(biggestChange.now)}</span></>
-              : <>No {period === 'year' ? 'prior year' : 'prior month'} data</>}</div>
+              : <>No {period === 'month' ? 'prior month' : 'prior year'} data</>}</div>
           </article>
           <article className="metric-card">
             <div className="metric-icon"><Icon name="receipt"/></div>
@@ -539,12 +557,9 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             lastMonthOfYear={lastMonthOfYear}
             reimbursed={reimbursedOnly}
             categoryOf={categoryOf}
-            onSelectYear={y => { setYear(y); setTransactionPage(1) }}
-            onSelectMonth={month => {
-              if (month === null) setPeriod('year')
-              else { setSelectedMonth(month); setPeriod('month') }
-              setTransactionPage(1)
-            }}
+            latestDate={latestTransaction?.date ?? ''}
+            onOpenYear={y => { setYear(y); setPeriod('year'); setTransactionPage(1) }}
+            onOpenMonth={month => { setSelectedMonth(month); setPeriod('month'); setTransactionPage(1) }}
             onShowCategory={id => showCategoryTransactions(id === -1 ? 'none' : String(id))}
           />
 
