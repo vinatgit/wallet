@@ -25,6 +25,7 @@ import TaxReturns, { TaxChart } from './TaxReturns'
 import SimilarTransactionsDialog from './SimilarTransactionsDialog'
 import ReimburseDialog from './ReimburseDialog'
 import SpendingOverTime from './SpendingOverTime'
+import { buildGrids, fastestGrowing } from '@/lib/spending-chart'
 import { findSimilar, merchantKey, merchantLabel, type SimilarMatch } from '@/lib/similar'
 import { NON_SPENDING_CATEGORIES, applyChoice, canReimburse, choiceOf, isSpendingKind, reimbursedPart, spendValue } from '@/lib/categorize'
 import { Icon, KIND_LABELS, formatDay, usdExact } from './ui'
@@ -204,8 +205,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const yearlyEstimated = fullYears.length === 0
   const yearlyAverage = yearlyEstimated ? (periodTotal / Math.max(1, allMonthsWithSpending)) * 12
     : sum(fullYears.map(yearTotal)) / fullYears.length
-  const yearsLabel = fullYears.length === 0 ? 'estimated' : fullYears.length === 1 ? String(fullYears[0])
-    : `${fullYears[0]}–${fullYears[fullYears.length - 1]}`
+  const yearsLabel = fullYears.length === 0 ? 'estimated' : `based on ${fullYears.length === 1 ? fullYears[0]
+    : `${fullYears[0]}–${fullYears[fullYears.length - 1]}`}`
   // The latest year against the same months of the year before.
   const latestSoFar = sum(monthlyFor(latestYear).slice(0, latestMonth + 1))
   const previousSameMonths = sum(monthlyFor(latestYear - 1).slice(0, latestMonth + 1))
@@ -223,8 +224,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     .filter(item => item.value > 0)
     .sort((a, b) => b.value - a.value)
   // Biggest change: the category whose spending moved the most (in dollars) since the previous
-  // period, last year in Year view or last month in Month view. In All time, the latest year
-  // against the one before. Follows all filters.
+  // period, last year in Year view or last month in Month view. Follows all filters.
   const priorMonth = selectedMonth === 0 ? { year: year - 1, month: 11 } : { year, month: selectedMonth - 1 }
   const changeYear = period === 'all' ? latestYear : year
   // A year still in progress is compared with the same months of the previous year.
@@ -254,6 +254,9 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     }
     return best
   })()
+
+  // In All time: the category growing fastest per year (see fastestGrowing). Follows all filters.
+  const growth = period === 'all' ? fastestGrowing(buildGrids(chartRows)) : null
 
   // Most frequent merchant among purchases in the period (follows all filters).
   const topMerchant = (() => {
@@ -602,20 +605,27 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           </article>
           <article className="metric-card">
             <div className="metric-icon"><Icon name="calendar"/></div>
-            <p>{period === 'all' ? `Yearly average, ${yearsLabel}` : period === 'month' ? 'Daily average' : 'Monthly average'}</p><h2>{usd.format(averageValue)}</h2>
+            <p>{period === 'all' ? `Yearly average · ${yearsLabel}` : period === 'month' ? 'Daily average' : 'Monthly average'}</p><h2>{usd.format(averageValue)}</h2>
             <div className="delta neutral">{period === 'all' ? (years.length > 1
               ? <>{usd.format(latestSoFar)} <span>in {latestYear} vs {usd.format(previousSameMonths)} in {latestYear - 1}{sameMonthsLabel}</span></>
               : <>{allMonthsWithSpending} <span>month{allMonthsWithSpending === 1 ? '' : 's'} with {reimbursedOnly ? 'reimbursements' : 'spending'}</span></>)
               : period === 'year' ? <>{monthsWithSpending} <span>month{monthsWithSpending === 1 ? '' : 's'} with {reimbursedOnly ? 'reimbursements' : 'spending'}</span></> : <>{daysInMonth(year, selectedMonth)} <span>days</span></>}</div>
           </article>
-          <article className="metric-card">
+          {period === 'all' ? <article className="metric-card">
+            <div className="metric-icon"><Icon name="trend"/></div>
+            <p>Fastest-growing category</p>
+            <h2 className="wallet-metric-name" title={growth ? categoryOf(growth.id === -1 ? null : growth.id).name : undefined}>{growth ? categoryOf(growth.id === -1 ? null : growth.id).name : '—'}</h2>
+            <div className={`delta ${growth ? '' : 'neutral'}`}>{growth
+              ? <>↑ {growth.growth.toFixed(0)}%/yr <span>{growth.from}–{growth.to}</span></>
+              : years.length > 1 ? <>No category grew</> : <>Needs two years of data</>}</div>
+          </article> : <article className="metric-card">
             <div className="metric-icon"><Icon name="trend"/></div>
             <p>Biggest change vs. {priorLabel}</p>
             <h2 className="wallet-metric-name" title={biggestChange?.name}>{biggestChange?.name ?? '—'}</h2>
             <div className={`delta ${biggestChange && biggestChange.change < 0 ? 'wallet-delta-down' : biggestChange ? '' : 'neutral'}`}>{biggestChange
               ? <>{biggestChange.change > 0 ? '↑' : '↓'} {usd.format(Math.abs(biggestChange.change))} <span>{usd.format(biggestChange.before)} → {usd.format(biggestChange.now)}</span></>
               : <>No {period === 'month' ? 'prior month' : 'prior year'} data</>}</div>
-          </article>
+          </article>}
           <article className="metric-card">
             <div className="metric-icon"><Icon name="receipt"/></div>
             <p>Most frequent merchant</p><h2 className="wallet-metric-name" title={topMerchant?.label}>{topMerchant?.label ?? '—'}</h2>

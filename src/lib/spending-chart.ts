@@ -81,6 +81,51 @@ export function yearChange(grid: MonthGrid, year: number, lastMonth: number) {
   return Math.abs(change) > 1000 ? null : change
 }
 
+/**
+ * A category's average growth per year: each year against the one before over the months both
+ * have data for (going by `coverage`, usually all spending), compounded so that the steps
+ * multiply out to the overall change. Null with fewer than two years to compare.
+ */
+export function yearlyGrowth(grid: MonthGrid, coverage: MonthGrid) {
+  const years = [...grid.keys()].sort((a, b) => a - b)
+  let product = 1
+  let steps = 0
+  let from: number | null = null
+  let to: number | null = null
+  for (const year of years) {
+    if (!coverage.has(year - 1)) continue
+    const covered = monthsOf(coverage, year)
+    const coveredBefore = monthsOf(coverage, year - 1)
+    const months = covered.map((value, month) => (value !== 0 && coveredBefore[month] !== 0 ? month : -1)).filter(month => month >= 0)
+    if (!months.length) continue
+    const now = sum(months.map(month => monthsOf(grid, year)[month]))
+    const before = sum(months.map(month => monthsOf(grid, year - 1)[month]))
+    if (before <= 0 || now < 0) continue
+    product *= now / before
+    steps += 1
+    from ??= year - 1
+    to = year
+  }
+  if (!steps || from === null || to === null) return null
+  return { growth: (Math.pow(product, 1 / steps) - 1) * 100, from, to }
+}
+
+/**
+ * The category growing fastest per year, among those with at least `minShare` of all spending.
+ * Null when no category has two years to compare or none grew.
+ */
+export function fastestGrowing(grids: SpendingGrids, minShare = 0.02) {
+  const total = sum([...grids.total.values()].map(sum))
+  if (total <= 0) return null
+  let best: { id: number; growth: number; from: number; to: number } | null = null
+  for (const [id, grid] of grids.byCategory) {
+    if (sum([...grid.values()].map(sum)) < total * minShare) continue
+    const result = yearlyGrowth(grid, grids.total)
+    if (result && result.growth > 0 && (!best || result.growth > best.growth)) best = { id, ...result }
+  }
+  return best
+}
+
 /** Categories with spending in what's on screen, biggest total first. */
 export function rankCategories(grids: SpendingGrids, zoom: ChartZoom, year: number, years: number[]) {
   return [...grids.byCategory.entries()]

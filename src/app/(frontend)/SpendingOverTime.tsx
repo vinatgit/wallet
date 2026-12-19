@@ -128,7 +128,9 @@ export default function SpendingOverTime(props: Props) {
               values = seriesFor(grid, 'months', year, years)
               before = compareFor(grid, 'months', year, years, 'lastYear')
               change = yearChange(grid, year, props.lastMonthOfYear)
-              changeLabel = String(year - 1)
+              // A year in progress is compared over the same months, and says so.
+              changeLabel = props.lastMonthOfYear === 11 ? String(year - 1)
+                : `${props.lastMonthOfYear === 0 ? 'Jan' : `Jan–${monthNames[props.lastMonthOfYear]}`} ${year - 1}`
             } else {
               const days = dailyFor(rows, year, month, id)
               const otherDays = dailyFor(rows, other.year, other.month, id)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_YEARS, UNCATEGORIZED_KEY, buildGrids, compareFor, comparedMonth, dailyFor, rankCategories, runningTotal, seriesFor, shownYears, toDateChange, yearChange } from '@/lib/spending-chart'
+import { MAX_YEARS, UNCATEGORIZED_KEY, buildGrids, compareFor, comparedMonth, dailyFor, rankCategories, runningTotal, seriesFor, shownYears, toDateChange, fastestGrowing, yearChange, yearlyGrowth } from '@/lib/spending-chart'
 
 const rows = [
   { date: '2025-01-10', categoryId: 1, value: 100 },
@@ -74,5 +74,45 @@ describe('a month by day', () => {
     expect(toDateChange(feb, jan, 3)).toBeCloseTo(275)
     expect(toDateChange(feb, jan, 28)).toBeCloseTo(-65.9, 1)
     expect(toDateChange(feb, new Array(31).fill(0), 3)).toBeNull()
+  })
+})
+
+describe('fastest-growing category', () => {
+  const row = (date: string, categoryId: number | null, value: number) => ({ date, categoryId, value })
+  const monthly = (year: number, months: number[], categoryId: number, value: number) =>
+    months.map(month => row(`${year}-${String(month + 1).padStart(2, '0')}-15`, categoryId, value))
+  const all = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+
+  it('compares each year with the one before over the months both have, compounded', () => {
+    // Data starts in July 2024 and ends in March 2026.
+    const rows = [
+      ...monthly(2024, [6, 7, 8, 9, 10, 11], 1, 100),
+      ...monthly(2025, all, 1, 150),
+      ...monthly(2026, [0, 1, 2], 1, 75),
+    ]
+    const grids = buildGrids(rows)
+    const result = yearlyGrowth(grids.byCategory.get(1)!, grids.total)!
+    // Jul–Dec: 100 → 150 (×1.5); Jan–Mar: 150 → 75 (×0.5). Compounded: √0.75 − 1.
+    expect(result.growth).toBeCloseTo((Math.sqrt(0.75) - 1) * 100)
+    expect(result).toMatchObject({ from: 2024, to: 2026 })
+  })
+
+  it('needs two years', () => {
+    const grids = buildGrids(monthly(2026, all, 1, 100))
+    expect(yearlyGrowth(grids.byCategory.get(1)!, grids.total)).toBeNull()
+    expect(fastestGrowing(grids)).toBeNull()
+  })
+
+  it('picks the category growing fastest, leaving out small ones and ones that shrank', () => {
+    const rows = [
+      ...monthly(2025, all, 1, 1000), ...monthly(2026, all, 1, 1100), // +10%
+      ...monthly(2025, all, 2, 200), ...monthly(2026, all, 2, 300), // +50%
+      ...monthly(2025, all, 3, 1), ...monthly(2026, all, 3, 10), // +900%, but tiny
+      ...monthly(2025, all, 4, 500), ...monthly(2026, all, 4, 100), // shrank
+    ]
+    expect(fastestGrowing(buildGrids(rows))).toMatchObject({ id: 2, from: 2025, to: 2026 })
+    expect(fastestGrowing(buildGrids(rows))!.growth).toBeCloseTo(50)
+    const shrinking = [...monthly(2025, all, 1, 200), ...monthly(2026, all, 1, 100)]
+    expect(fastestGrowing(buildGrids(shrinking))).toBeNull()
   })
 })
