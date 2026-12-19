@@ -88,3 +88,17 @@ export function rankCategories(grids: SpendingGrids, zoom: ChartZoom, year: numb
     .filter(item => item.total > 0)
     .sort((a, b) => b.total - a.total)
 }
+
+/**
+ * One month against the month before it ("previous", December of last year for January) or the
+ * same month a year earlier ("lastYear"). Null when there's nothing to compare with.
+ */
+export function monthChange(grid: MonthGrid, year: number, month: number, compare: Exclude<ChartCompare, 'none'>) {
+  const now = monthsOf(grid, year)[month]
+  const [baseYear, baseMonth] = compare === 'lastYear' ? [year - 1, month] : month === 0 ? [year - 1, 11] : [year, month - 1]
+  if (!grid.has(baseYear)) return null
+  const before = monthsOf(grid, baseYear)[baseMonth]
+  if (before < 1) return null
+  const change = ((now - before) / before) * 100
+  return Math.abs(change) > 1000 ? null : change
+}

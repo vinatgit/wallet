@@ -182,24 +182,42 @@ test('the spending chart zooms from years into months and splits by category', a
   await expect(chart.getByRole('heading', { name: 'Spending over time' })).toBeVisible()
   await expect(chart.locator('.spend-crumbs')).toHaveText('All years')
 
-  // A year bar opens its months; a month bar focuses the page on that month, and again un-focuses it.
+  // A year bar opens its months; a month bar focuses the page on that month.
   await chart.getByRole('button', { name: /^2026: / }).click()
   await expect(chart.locator('.spend-crumbs')).toContainText('2026')
   await expect(chart.locator('.spend-column')).toHaveCount(12)
+  const compare = chart.getByRole('button', { name: 'Compare with' })
+  await expect(compare).toContainText('Previous year')
   await chart.getByRole('button', { name: /^Feb: \$87/ }).click()
   await expect(spending.locator('p')).toHaveText('Feb 2026 expenditure')
-  await chart.getByRole('button', { name: /^Feb: / }).click()
-  await expect(spending.locator('p')).toHaveText('2026 expenditure')
 
-  // Compare adds a faded bar beside each one: there's no 2025, but March's previous period is February.
+  // With a month selected, Compare offers the month before or the same month last year.
+  await expect(compare).toContainText('Same month last year')
   await expect(chart.locator('.bar.compare')).toHaveCount(0)
-  await chart.getByRole('button', { name: 'Compare with' }).click()
-  await page.getByRole('option', { name: 'Previous period' }).click()
+  await compare.click()
+  await page.getByRole('option', { name: 'Previous month' }).click()
+  // There's no 2025, but March's previous month is February.
   await expect(chart.locator('.bar.compare')).toHaveCount(1)
   await expect(chart.getByRole('button', { name: /^Mar: \$0 \(vs \$87\)/ })).toBeVisible()
-  await chart.getByRole('button', { name: 'Compare with' }).click()
+  await compare.click()
   await page.getByRole('option', { name: 'None' }).click()
   await expect(chart.locator('.bar.compare')).toHaveCount(0)
+
+  // Clicking the month again goes back to the whole year, where the only comparison is the year before.
+  await chart.getByRole('button', { name: /^Feb: / }).click()
+  await expect(spending.locator('p')).toHaveText('2026 expenditure')
+  await compare.click()
+  await expect(page.getByRole('option')).toHaveText([/None/, /Previous year/])
+  await page.keyboard.press('Escape')
+
+  // Choosing Month at the top zooms the chart into that year's months.
+  await chart.getByRole('button', { name: 'All years' }).click()
+  await expect(chart.locator('.spend-crumbs')).toHaveText('All years')
+  const reporting = page.locator('[aria-label="Reporting period"]')
+  await reporting.getByRole('button', { name: 'Month' }).click()
+  await expect(chart.locator('.spend-crumbs')).toContainText('2026')
+  await expect(chart.locator('.spend-column.selected')).toHaveCount(1)
+  await reporting.getByRole('button', { name: 'Year' }).click()
 
   await chart.getByRole('button', { name: 'By category' }).click()
   await expect(chart.locator('.spend-card').first()).toContainText('Uncategorized')
