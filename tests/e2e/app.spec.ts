@@ -208,6 +208,37 @@ test('the spending chart shows the level below what is selected: years, months o
   await expect(chart.locator('.spend-column')).toHaveCount(12)
 })
 
+test('rows on a page can be selected and given a category together, then undone', async ({ page }) => {
+  await signIn(page)
+  const spending = page.locator('.metric-card.featured h2')
+  await expect(spending).toHaveText('$87')
+  await page.getByRole('button', { name: 'Transactions', exact: true }).click()
+  const rows = page.locator('.transaction-panel tbody tr')
+  const count = await rows.count()
+  const before = await page.getByRole('button', { name: /^Category for / }).allTextContents()
+
+  await page.getByRole('checkbox', { name: /^Select SHELL OIL 12345/ }).check()
+  await expect(page.getByRole('region', { name: 'Selected transactions' })).toContainText('1 selected')
+  await page.getByRole('checkbox', { name: 'Select all on this page' }).check()
+  const bar = page.getByRole('region', { name: 'Selected transactions' })
+  await expect(bar).toContainText(`${count} selected`)
+
+  await bar.getByRole('button', { name: 'Set category for selected' }).click()
+  await page.getByRole('option', { name: /Transfer/ }).click()
+  await expect(bar).toContainText(`Set ${count} transactions to Transfer.`)
+  await expect(page.getByRole('button', { name: /^Category for / }).first()).toHaveText('Transfer')
+  await expect(page.getByRole('checkbox', { name: 'Select all on this page' })).not.toBeChecked()
+
+  // Undo puts every row back the way it was, and that is saved too.
+  await bar.getByRole('button', { name: 'Undo' }).click()
+  await expect(bar).toBeHidden()
+  await expect(page.getByRole('button', { name: /^Category for / })).toHaveText(before)
+  await page.reload()
+  await expect(spending).toHaveText('$87')
+  await page.getByRole('button', { name: 'Transactions', exact: true }).click()
+  await expect(page.getByRole('button', { name: /^Category for / })).toHaveText(before)
+})
+
 test('the category filter can leave categories out', async ({ page }) => {
   await signIn(page)
   const spending = page.locator('.metric-card.featured h2')

@@ -11,6 +11,7 @@ import {
   deleteCategory,
   renameCategory,
   categorizeTransactions,
+  setReimbursed,
   moveStatement,
   undoStatement,
   setAccountClosed,
@@ -31,6 +32,8 @@ import { Icon, KIND_LABELS, formatDay, usdExact } from './ui'
 
 // ---------- Formatting and calculation helpers ----------
 
+// Keeps the bulk Set category menu showing its placeholder, since '' means Uncategorized.
+const NO_CHOICE = 'pick'
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const fullMonthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
@@ -119,6 +122,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const [reimbursing, setReimbursing] = useState<TransactionData | null>(null)
   const [search, setSearch] = useState('')
   const [transactionPage, setTransactionPage] = useState(1)
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
+  const [bulkUndo, setBulkUndo] = useState<{ count: number; label: string; before: { id: number; choice: string; reimbursed: number }[] } | null>(null)
   const [overrides, setOverrides] = useState<Record<number, Pick<TransactionData, 'kind' | 'categoryId'>>>({})
   const [similarPrompt, setSimilarPrompt] = useState<{ source: TransactionData; choice: string; matches: SimilarMatch[] } | null>(null)
 
@@ -284,6 +289,18 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const pageCount = Math.max(1, Math.ceil(tableRows.length / pageSize))
   const currentPage = Math.min(transactionPage, pageCount)
   const displayedTransactions = activeView === 'overview' ? tableRows.slice(0, 10) : tableRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const selecting = activeView === 'transactions'
+  const selectedRows = selecting ? displayedTransactions.filter(t => selectedIds.has(t.id)) : []
+  const allSelected = selectedRows.length > 0 && selectedRows.length === displayedTransactions.length
+  const pageKey = `${activeView}:${currentPage}`
+  // Moving to another page or view starts a fresh selection.
+  useEffect(() => { setSelectedIds(new Set()); setBulkUndo(null) }, [pageKey])
+  const toggleSelected = (id: number) => setSelectedIds(current => {
+    const next = new Set(current)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    return next
+  })
   const periodLabel = period === 'all' ? 'All time' : period === 'year' ? String(year) : `${fullMonthNames[selectedMonth]} ${year}`
 
   function exportTransactions() {
@@ -347,6 +364,55 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
       const matches = findSimilar(t, transactions, choice)
       if (matches.length) setSimilarPrompt({ source: t, choice, matches })
     }
+  }
+
+  // ---------- Selecting rows to categorize together ----------
+  // Selection is limited to the page on screen, so you can check every row before changing it.
+
+  function setSelectedCategory(choice: string) {
+    const rows = selectedRows
+    if (!rows.length) return
+    const before = rows.map(t => ({ id: t.id, choice: choiceOf(t), reimbursed: reimbursedPart(t) }))
+    setOverrides(current => {
+      const next = { ...current }
+      for (const t of rows) next[t.id] = applyChoice(t, choice)
+      return next
+    })
+    setSelectedIds(new Set())
+    setBulkUndo({ count: rows.length, label: labelOf(applyChoice(rows[0], choice)).name, before })
+    act(async () => {
+      const result = await categorizeTransactions(rows.map(t => t.id), choice)
+      return result.ok ? { ok: true } : result
+    })
+  }
+
+  function undoBulkCategory() {
+    if (!bulkUndo) return
+    const { before } = bulkUndo
+    const byId = new Map(transactions.map(t => [t.id, t]))
+    setOverrides(current => {
+      const next = { ...current }
+      for (const row of before) {
+        const t = byId.get(row.id)
+        if (t) next[row.id] = applyChoice(t, row.choice)
+      }
+      return next
+    })
+    setBulkUndo(null)
+    const groups = new Map<string, number[]>()
+    for (const row of before) groups.set(row.choice, [...(groups.get(row.choice) ?? []), row.id])
+    act(async () => {
+      for (const [choice, ids] of groups) {
+        const result = await categorizeTransactions(ids, choice)
+        if (!result.ok) return result
+      }
+      // Making a row a transfer or income drops its reimbursement, so put it back.
+      for (const row of before.filter(row => row.reimbursed > 0)) {
+        const result = await setReimbursed(row.id, row.reimbursed)
+        if (!result.ok) return result
+      }
+      return { ok: true }
+    })
   }
 
   function applySimilar(ids: number[]) {
@@ -600,15 +666,45 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             <div><p className="section-label">{activeView === 'overview' ? `RECENT ACTIVITY · ${periodLabel.toUpperCase()}` : periodLabel.toUpperCase()}</p><h3>{activeView === 'overview' ? 'Recent transactions' : 'Transactions'}</h3></div>
             {activeView === 'transactions' && <label className="search"><Icon name="search"/><input value={search} onChange={e => { setSearch(e.target.value); setTransactionPage(1) }} placeholder="Search transactions"/></label>}
           </div>
+          {selecting && (selectedRows.length > 0 || bulkUndo) && <div className="bulk-bar" role="region" aria-label="Selected transactions">
+            {selectedRows.length > 0 ? <>
+              <strong>{selectedRows.length} selected</strong>
+              <Dropdown
+                ariaLabel="Set category for selected"
+                options={categoryOptions}
+                placeholder="Set category"
+                value={NO_CHOICE}
+                onChange={setSelectedCategory}
+              />
+              <button type="button" className="text-button" onClick={() => setSelectedIds(new Set())}>Clear</button>
+            </> : bulkUndo && <>
+              <span>Set {bulkUndo.count} transaction{bulkUndo.count === 1 ? '' : 's'} to <strong>{bulkUndo.label}</strong>.</span>
+              <button type="button" className="text-button" onClick={undoBulkCategory} disabled={pending}>Undo</button>
+              <button type="button" className="bulk-dismiss" onClick={() => setBulkUndo(null)} aria-label="Dismiss"><Icon name="x" size={14}/></button>
+            </>}
+          </div>}
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Account</th><th className="amount">Amount</th></tr></thead>
+              <thead><tr>{selecting && <th className="select-cell"><input
+                type="checkbox"
+                aria-label="Select all on this page"
+                checked={allSelected}
+                ref={el => { if (el) el.indeterminate = selectedRows.length > 0 && !allSelected }}
+                onChange={() => setSelectedIds(allSelected ? new Set() : new Set(displayedTransactions.map(t => t.id)))}
+                disabled={displayedTransactions.length === 0}
+              /></th>}<th>Date</th><th>Description</th><th>Category</th><th>Account</th><th className="amount">Amount</th></tr></thead>
               <tbody>
-                {displayedTransactions.length === 0 && <tr><td colSpan={5} className="wallet-muted">No transactions match these filters.</td></tr>}
+                {displayedTransactions.length === 0 && <tr><td colSpan={selecting ? 6 : 5} className="wallet-muted">No transactions match these filters.</td></tr>}
                 {displayedTransactions.map(t => {
                   const category = labelOf(t)
                   const account = t.accountId !== null ? accountsById.get(t.accountId) : undefined
-                  return <tr key={t.id}>
+                  return <tr key={t.id} className={selectedIds.has(t.id) && selecting ? 'selected' : undefined}>
+                    {selecting && <td className="select-cell"><input
+                      type="checkbox"
+                      aria-label={`Select ${t.merchant || t.description} on ${formatDay(t.date)}`}
+                      checked={selectedIds.has(t.id)}
+                      onChange={() => toggleSelected(t.id)}
+                    /></td>}
                     <td>{formatDay(t.date)}</td>
                     <td><strong>{t.merchant || t.description}</strong><span>{t.notes || (t.merchant ? t.description : KIND_LABELS[t.kind])}</span></td>
                     <td>
