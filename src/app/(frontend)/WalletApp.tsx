@@ -23,6 +23,7 @@ import NetWorth from './NetWorth'
 import TaxReturns, { TaxChart } from './TaxReturns'
 import SimilarTransactionsDialog from './SimilarTransactionsDialog'
 import ReimburseDialog from './ReimburseDialog'
+import SpendingOverTime from './SpendingOverTime'
 import { findSimilar, merchantKey, merchantLabel, type SimilarMatch } from '@/lib/similar'
 import { NON_SPENDING_CATEGORIES, applyChoice, canReimburse, choiceOf, isSpendingKind, reimbursedPart, spendValue } from '@/lib/categorize'
 import { Icon, KIND_LABELS, formatDay, usdExact } from './ui'
@@ -60,33 +61,6 @@ function percentChange(current: number, previous: number) {
 }
 
 // ---------- Charts ----------
-
-function LineChart({ current, previous }: { current: number[]; previous: number[] | null }) {
-  const all = [...current, ...(previous ?? [])]
-  const max = Math.max(1, ...all)
-  const min = Math.min(0, ...all)
-  const x = (index: number) => 28 + index * 53
-  // Months where credits exceed spending are negative and drop below the zero line.
-  const y = (value: number) => 188 - ((value - min) / (max - min)) * 140
-  const zeroY = y(0)
-  const points = (values: number[]) => values.map((value, index) => `${x(index)},${y(value)}`).join(' ')
-  const area = `M ${x(0)} ${zeroY} ${current.map((value, index) => `L ${x(index)} ${y(value)}`).join(' ')} L ${x(11)} ${zeroY} Z`
-  return (
-    <div className="line-chart">
-      <svg viewBox="0 0 640 220" role="img" aria-label="Monthly spending trend">
-        {[38, 88, 138, 188].map(lineY => <line key={lineY} x1="28" y1={lineY} x2="620" y2={lineY} className="grid-line"/>)}
-        <defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#496d73" stopOpacity=".22"/><stop offset="100%" stopColor="#496d73" stopOpacity="0"/></linearGradient></defs>
-        {min < 0 && <line x1="28" y1={zeroY} x2="620" y2={zeroY} className="zero-line"/>}
-        <path d={area} fill="url(#area)"/>
-        {previous && <polyline points={points(previous)} className="previous-line"/>}
-        <polyline points={points(current)} className="current-line"/>
-        {current.map((value, index) => <circle key={index} cx={x(index)} cy={y(value)} r="3.5" className="chart-dot"><title>{`${monthNames[index]}: ${usd.format(value)}`}</title></circle>)}
-        {current.map((value, index) => value !== 0 && <text key={`label-${index}`} x={x(index)} y={value < 0 ? y(value) + 17 : y(value) - 10} textAnchor="middle" className="wallet-point-label">{usdCompact.format(value)}</text>)}
-      </svg>
-      <div className="month-axis">{monthNames.map(month => <span key={month}>{month}</span>)}</div>
-    </div>
-  )
-}
 
 // ---------- App ----------
 
@@ -138,6 +112,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   }
   // Empty means "all".
   const [categoryFilter, setCategoryFilter] = useState<string[]>([])
+  // True when categoryFilter lists categories to leave out ("All except …") rather than the ones to show.
+  const [categoryExcluded, setCategoryExcluded] = useState(false)
   const [accountFilter, setAccountFilter] = useState<string[]>([])
   const [reimbursedOnly, setReimbursedOnly] = useState(false)
   const [reimbursing, setReimbursing] = useState<TransactionData | null>(null)
@@ -187,13 +163,14 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const matchesFilters = (t: TransactionData) =>
     (!reimbursedOnly || reimbursedPart(t) > 0) &&
     (accountFilter.length === 0 || accountFilter.includes(String(t.accountId))) &&
-    (categoryFilter.length === 0 || categoryFilter.some(filter => (filter === 'none' ? isSpendingKind(t.kind) && t.categoryId === null : choiceOf(t) === filter)))
+    (categoryFilter.length === 0 || categoryFilter.some(filter => (filter === 'none' ? isSpendingKind(t.kind) && t.categoryId === null : choiceOf(t) === filter)) !== categoryExcluded)
   const inPeriod = (t: TransactionData) => yearOf(t.date) === year && (period === 'year' || monthOf(t.date) === selectedMonth)
 
   // With the Reimbursed filter on, the Overview adds up what was paid back instead of what you spent.
   const valueOf = reimbursedOnly ? reimbursedPart : spendValue
   const measure = reimbursedOnly ? 'reimbursed' : 'expenditure'
   const filteredSpending = transactions.filter(t => valueOf(t) !== 0 && matchesFilters(t))
+  const chartRows = filteredSpending.map(t => ({ date: t.date, categoryId: t.categoryId, value: valueOf(t) }))
   const monthlyByYear = new Map<number, number[]>()
   for (const t of filteredSpending) {
     const months = monthlyByYear.get(yearOf(t.date)) ?? emptyMonths()
@@ -202,9 +179,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   }
   const monthlyFor = (y: number) => monthlyByYear.get(y) ?? emptyMonths()
   const yearTotal = (y: number) => sum(monthlyFor(y))
-  const yearly = years.slice(-6).map(y => ({ label: String(y), value: yearTotal(y) }))
   const monthly = monthlyFor(year)
-  const previousMonthly = monthlyByYear.has(year - 1) ? monthlyFor(year - 1) : null
 
   const periodSpending = filteredSpending.filter(inPeriod)
   const periodTotal = sum(periodSpending.map(valueOf))
@@ -322,6 +297,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     }
     setAccountFilter([String(accountId)])
     setCategoryFilter([])
+    setCategoryExcluded(false)
     setSearch('')
     setTransactionPage(1)
     setActiveView('transactions')
@@ -331,6 +307,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   /** From the Overview breakdown: open Transactions filtered to one category, same period and accounts. */
   function showCategoryTransactions(filter: string) {
     setCategoryFilter([filter])
+    setCategoryExcluded(false)
     setSearch('')
     setTransactionPage(1)
     setActiveView('transactions')
@@ -489,6 +466,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             options={categoryOptions.map(option => (option.value === '' ? { ...option, value: 'none' } : option))}
             value={categoryFilter}
             onChange={value => { setCategoryFilter(value); setTransactionPage(1) }}
+            excluded={categoryExcluded}
+            onExcludedChange={setCategoryExcluded}
           />
           <Dropdown
             multiple
@@ -551,52 +530,23 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         </section>
 
         <section className="dashboard-grid">
-          <article className="panel annual-panel">
-            <div className="panel-heading">
-              <div><p className="section-label">{period === 'year' ? 'LONG-TERM VIEW' : `${year} OVERVIEW`}</p><h3>{period === 'year' ? `Annual ${measure}` : `Monthly ${measure}`}</h3></div>
-              <span className="insight">{period === 'year'
-                ? yearly.length > 1 ? `${yearly[yearly.length - 1].value >= yearly[0].value ? '+' : '−'}${usdCompact.format(Math.abs(yearly[yearly.length - 1].value - yearly[0].value))} since ${yearly[0].label}` : '1 year of data'
-                : `${monthNames[selectedMonth]} selected`}</span>
-            </div>
-            {(() => {
-              const bars = period === 'year' ? yearly : monthly.map((value, index) => ({ label: monthNames[index], value }))
-              const maxUp = Math.max(0, ...bars.map(bar => bar.value))
-              const maxDown = Math.max(0, ...bars.map(bar => -bar.value))
-              // One scale for both directions, so a -$200 bar is as long as a $200 bar.
-              const scale = (period === 'year' ? 130 : 110) / Math.max(1, maxUp + maxDown)
-              const labelSpace = 22
-              const upZone = maxUp * scale + labelSpace
-              const downZone = maxDown > 0 ? maxDown * scale + labelSpace : 0
-              return <div className={`annual-chart ${period === 'month' ? 'monthly-bars' : ''} ${maxDown > 0 ? 'has-negative' : ''}`}>
-                {maxDown > 0 && <span className="wallet-zero-axis" style={{ bottom: `${downZone}px` }}/>}
-                {bars.map((item, index) => (
-                  <button className={`bar-column ${(period === 'year' ? item.label === String(year) : index === selectedMonth) ? 'selected' : ''}`} key={item.label} onClick={() => period === 'year' ? setYear(Number(item.label)) : setSelectedMonth(index)}>
-                    <span className="wallet-bar-zone up" style={{ height: `${upZone}px` }}>
-                      {item.value >= 0 && <>
-                        <span className="bar-value">{usdCompact.format(item.value)}</span>
-                        <span className="bar" style={{ height: `${Math.max(2, item.value * scale)}px` }}></span>
-                      </>}
-                    </span>
-                    {maxDown > 0 && <span className="wallet-bar-zone down" style={{ height: `${downZone}px` }}>
-                      {item.value < 0 && <>
-                        <span className="bar negative" style={{ height: `${Math.max(2, -item.value * scale)}px` }}></span>
-                        <span className="bar-value">{usdCompact.format(item.value)}</span>
-                      </>}
-                    </span>}
-                    <span className="bar-year">{item.label}</span>
-                  </button>
-                ))}
-              </div>
-            })()}
-          </article>
-
-          <article className="panel monthly-panel">
-            <div className="panel-heading">
-              <div><p className="section-label">WITHIN {year}</p><h3>{reimbursedOnly ? 'Monthly reimbursements' : 'Monthly spending'}</h3></div>
-              <div className="legend"><span className="current"></span>{year}{previousMonthly && <><span className="previous"></span>{year - 1}</>}</div>
-            </div>
-            <LineChart current={monthly} previous={previousMonthly}/>
-          </article>
+          <SpendingOverTime
+            rows={chartRows}
+            years={years}
+            year={year}
+            selectedMonth={selectedMonth}
+            period={period}
+            lastMonthOfYear={lastMonthOfYear}
+            reimbursed={reimbursedOnly}
+            categoryOf={categoryOf}
+            onSelectYear={y => { setYear(y); setTransactionPage(1) }}
+            onSelectMonth={month => {
+              if (month === null) setPeriod('year')
+              else { setSelectedMonth(month); setPeriod('month') }
+              setTransactionPage(1)
+            }}
+            onShowCategory={id => showCategoryTransactions(id === -1 ? 'none' : String(id))}
+          />
 
           <article className="panel category-panel">
             <div className="panel-heading"><div><p className="section-label">BREAKDOWN · {periodLabel.toUpperCase()}</p><h3>By category</h3></div><button className="text-button" onClick={() => setCategoryManagerOpen(true)}>Manage</button></div>

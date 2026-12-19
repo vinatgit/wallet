@@ -23,6 +23,12 @@ type MultiProps = CommonProps & {
   allLabel: string
   /** Plural noun for the "3 categories" summary. */
   noun: string
+  /**
+   * With this, each option can also be excluded: the selection then means "everything except
+   * these" instead of "only these". The two can't be mixed.
+   */
+  excluded?: boolean
+  onExcludedChange?: (excluded: boolean) => void
 }
 
 const MENU_MAX_HEIGHT = 320
@@ -35,13 +41,17 @@ export default function Dropdown(props: SingleProps | MultiProps) {
   const menuRef = useRef<HTMLDivElement>(null)
 
   const selected = props.multiple ? props.value : [props.value]
+  const excluding = props.multiple && !!props.excluded && props.value.length > 0
+  const labelOf = (value: string) => options.find(option => option.value === value)?.label
   const summary = props.multiple
     ? props.value.length === 0
       ? props.allLabel
-      : props.value.length === 1
-        ? options.find(option => option.value === props.value[0])?.label ?? props.allLabel
-        : `${props.value.length} ${props.noun}`
-    : options.find(option => option.value === props.value)?.label ?? ''
+      : excluding
+        ? `All except ${props.value.length <= 2 ? props.value.map(value => labelOf(value) ?? value).join(', ') : `${props.value.length} ${props.noun}`}`
+        : props.value.length === 1
+          ? labelOf(props.value[0]) ?? props.allLabel
+          : `${props.value.length} ${props.noun}`
+    : labelOf(props.value) ?? ''
 
   function openMenu() {
     const rect = triggerRef.current?.getBoundingClientRect()
@@ -84,8 +94,28 @@ export default function Dropdown(props: SingleProps | MultiProps) {
     }
   }, [open])
 
+  function clearAll() {
+    if (!props.multiple) return
+    props.onChange([])
+    props.onExcludedChange?.(false)
+  }
+
+  /** Switches to "everything except", starting with this option, or stops excluding it. */
+  function exclude(value: string) {
+    if (!props.multiple) return
+    if (excluding) props.onChange(props.value.includes(value) ? props.value.filter(item => item !== value) : [...props.value, value])
+    else {
+      props.onChange([value])
+      props.onExcludedChange?.(true)
+    }
+  }
+
   function choose(value: string) {
-    if (props.multiple) {
+    if (props.multiple && excluding) {
+      // In "all except" mode, a row toggles whether it's left out.
+      exclude(value)
+    } else if (props.multiple) {
+      if (props.excluded) props.onExcludedChange?.(false)
       props.onChange(props.value.includes(value) ? props.value.filter(item => item !== value) : [...props.value, value])
     } else {
       props.onChange(value)
@@ -122,27 +152,30 @@ export default function Dropdown(props: SingleProps | MultiProps) {
         style={{ left: position.left, top: position.top, bottom: position.bottom, minWidth: Math.max(position.minWidth, 180), maxHeight: MENU_MAX_HEIGHT }}
         onMouseDown={event => event.stopPropagation()}
       >
-        {props.multiple && <button type="button" className={`wallet-dropdown-option ${props.value.length === 0 ? 'selected' : ''}`} onClick={() => props.onChange([])}>
+        {props.multiple && <button type="button" className={`wallet-dropdown-option ${props.value.length === 0 ? 'selected' : ''}`} onClick={clearAll}>
           <span className="wallet-dropdown-check">{props.value.length === 0 && '✓'}</span>
           <span>{props.allLabel}</span>
         </button>}
         {options.map((option, index) => {
           const isSelected = selected.includes(option.value)
           const showGroup = option.group && option.group !== options[index - 1]?.group
-          return <div key={option.value}>
+          const isExcluded = excluding && isSelected
+          const canExclude = props.multiple && !!props.onExcludedChange
+          return <div key={option.value} className={canExclude ? 'wallet-dropdown-row' : undefined}>
             {showGroup && <div className="wallet-dropdown-group">{option.group}</div>}
-            <button type="button" role="option" aria-selected={isSelected} className={`wallet-dropdown-option ${isSelected ? 'selected' : ''}`} onClick={() => choose(option.value)}>
+            <button type="button" role="option" aria-selected={isSelected} className={`wallet-dropdown-option ${isSelected ? 'selected' : ''} ${isExcluded ? 'excluded' : ''}`} onClick={() => choose(option.value)}>
               {props.multiple
-                ? <span className={`wallet-dropdown-box ${isSelected ? 'on' : ''}`}>{isSelected && '✓'}</span>
+                ? <span className={`wallet-dropdown-box ${isExcluded ? 'minus' : isSelected ? 'on' : ''}`}>{isExcluded ? '−' : isSelected && '✓'}</span>
                 : <span className="wallet-dropdown-check">{isSelected && '✓'}</span>}
               {option.color && <span className="wallet-dropdown-swatch" style={{ backgroundColor: option.color }}/>}
               <span>{option.label}</span>
             </button>
+            {canExclude && !excluding && <button type="button" className="wallet-dropdown-exclude" aria-label={`Exclude ${option.label}`} title={`Show everything except ${option.label}`} onClick={() => exclude(option.value)}>Exclude</button>}
           </div>
         })}
         {props.multiple && props.value.length > 0 && <div className="wallet-dropdown-footer">
-          <span>{props.value.length} selected</span>
-          <button type="button" className="text-button" onClick={() => props.onChange([])}>Clear</button>
+          <span>{props.value.length} {excluding ? 'excluded' : 'selected'}</span>
+          <button type="button" className="text-button" onClick={clearAll}>Clear</button>
         </div>}
       </div>, document.body)}
     </>

@@ -163,7 +163,7 @@ test('a purchase can be marked reimbursed, in full or in part, and spending coun
   await page.getByRole('button', { name: 'Overview', exact: true }).click()
   await expect(page.locator('.metric-card.featured p')).toHaveText('2026 reimbursed')
   await expect(spending).toHaveText('$20')
-  await expect(page.getByRole('heading', { name: 'Monthly reimbursements' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Reimbursed over time' })).toBeVisible()
   await page.getByRole('button', { name: 'Transactions', exact: true }).click()
 
   // Removing it puts the whole purchase back in spending.
@@ -172,6 +172,52 @@ test('a purchase can be marked reimbursed, in full or in part, and spending coun
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('button', { name: 'Reimbursed', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Overview', exact: true }).click()
+  await expect(spending).toHaveText('$87')
+})
+
+test('the spending chart zooms from years into months and splits by category', async ({ page }) => {
+  await signIn(page)
+  const chart = page.locator('.spend-panel')
+  const spending = page.locator('.metric-card.featured')
+  await expect(chart.getByRole('heading', { name: 'Spending over time' })).toBeVisible()
+  await expect(chart.locator('.spend-crumbs')).toHaveText('All years')
+
+  // A year bar opens its months; a month bar focuses the page on that month, and again un-focuses it.
+  await chart.getByRole('button', { name: /^2026: / }).click()
+  await expect(chart.locator('.spend-crumbs')).toContainText('2026')
+  await expect(chart.locator('.spend-column')).toHaveCount(12)
+  await chart.getByRole('button', { name: /^Feb: \$87/ }).click()
+  await expect(spending.locator('p')).toHaveText('Feb 2026 expenditure')
+  await chart.getByRole('button', { name: /^Feb: / }).click()
+  await expect(spending.locator('p')).toHaveText('2026 expenditure')
+
+  // Compare adds a faded bar beside each one: there's no 2025, but March's previous period is February.
+  await expect(chart.locator('.bar.compare')).toHaveCount(0)
+  await chart.getByRole('button', { name: 'Compare with' }).click()
+  await page.getByRole('option', { name: 'Previous period' }).click()
+  await expect(chart.locator('.bar.compare')).toHaveCount(1)
+  await expect(chart.getByRole('button', { name: /^Mar: \$0 \(vs \$87\)/ })).toBeVisible()
+  await chart.getByRole('button', { name: 'Compare with' }).click()
+  await page.getByRole('option', { name: 'None' }).click()
+  await expect(chart.locator('.bar.compare')).toHaveCount(0)
+
+  await chart.getByRole('button', { name: 'By category' }).click()
+  await expect(chart.locator('.spend-card').first()).toContainText('Uncategorized')
+  await chart.getByRole('button', { name: 'All years' }).click()
+  await expect(chart.locator('.spend-crumbs')).toHaveText('All years')
+})
+
+test('the category filter can leave categories out', async ({ page }) => {
+  await signIn(page)
+  const spending = page.locator('.metric-card.featured h2')
+  await expect(spending).toHaveText('$87')
+  await page.getByRole('button', { name: 'Filter by category' }).click()
+  await page.getByRole('button', { name: 'Exclude Uncategorized' }).click()
+  await expect(page.getByRole('button', { name: 'Filter by category' })).toHaveText('All except Uncategorized')
+  await expect(spending).toHaveText('$0')
+  // Clicking the row again stops leaving it out.
+  await page.getByRole('option', { name: /Uncategorized/ }).click()
+  await expect(page.getByRole('button', { name: 'Filter by category' })).toHaveText('All categories')
   await expect(spending).toHaveText('$87')
 })
 
