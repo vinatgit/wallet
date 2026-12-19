@@ -1671,3 +1671,15 @@ tr:hover .row-more, .row-more:focus-visible, .row-more.on { opacity: 1; }
   .spend-grid { grid-template-columns: 1fr; }
   .spend-bars.months .bar-value { display: none; }
 }
+
+/* Selecting rows on the Transactions page to set their category together */
+.select-cell { width: 18px; padding-right: 0; }
+.select-cell input { width: 14px; height: 14px; margin: 0; accent-color: #2f4b52; cursor: pointer; display: block; }
+tr.selected td { background: #f4f7f5; }
+.bulk-bar {
+  display: flex; align-items: center; gap: 12px; margin: -6px 0 12px; padding: 8px 12px; min-height: 56px; box-sizing: border-box;
+  border: 1px solid #d9e4df; border-radius: 12px; background: #f1f6f3; color: #4d5f65; font-size: 11px;
+}
+.bulk-bar strong { color: #2f4b52; }
+.bulk-bar .text-button:first-of-type { margin-left: auto; }
+.bulk-dismiss { display: inline-flex; border: 0; background: transparent; color: #8b9699; cursor: pointer; padding: 2px; }

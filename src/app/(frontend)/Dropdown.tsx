@@ -13,6 +13,8 @@ type CommonProps = {
   /** 'filter' matches the filter-bar controls; 'pill' is the compact colored chip used in tables. */
   variant?: 'filter' | 'pill'
   color?: string
+  /** Shown on the trigger while the value matches no option, e.g. "Set category…". */
+  placeholder?: string
 }
 type SingleProps = CommonProps & { multiple?: false; value: string; onChange: (value: string) => void }
 type MultiProps = CommonProps & {
@@ -51,7 +53,7 @@ export default function Dropdown(props: SingleProps | MultiProps) {
         : props.value.length === 1
           ? labelOf(props.value[0]) ?? props.allLabel
           : `${props.value.length} ${props.noun}`
-    : labelOf(props.value) ?? ''
+    : labelOf(props.value) ?? props.placeholder ?? ''
 
   function openMenu() {
     const rect = triggerRef.current?.getBoundingClientRect()
