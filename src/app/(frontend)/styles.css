@@ -1567,8 +1567,9 @@ td span.reimbursed-tag {
 }
 .row-more {
   border: 0; background: transparent; color: #b8c0c2; font-size: 10px; letter-spacing: 1px; line-height: 1;
-  padding: 3px 4px; border-radius: 6px; cursor: pointer; opacity: .55;
+  padding: 3px 0; width: 24px; flex: none; text-align: center; border-radius: 6px; cursor: pointer; opacity: .55;
 }
+.row-more-space { width: 24px; flex: none; }
 tr:hover .row-more, .row-more:focus-visible, .row-more.on { opacity: 1; }
 .row-more:hover { background: #efeee9; color: #4d5f65; }
 .row-more.on { color: #3f7a6c; }

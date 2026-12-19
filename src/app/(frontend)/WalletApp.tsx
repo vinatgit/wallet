@@ -189,12 +189,24 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const monthsWithSpending = monthly.filter(value => value !== 0).length
   const monthsWithSpendingIn = (y: number) => monthlyFor(y).filter(value => value !== 0).length
   const allMonthsWithSpending = sum([...monthlyByYear.keys()].map(monthsWithSpendingIn))
-  // Partial first and current years would drag a per-year average down, so All time averages per month.
-  const monthlyAverageIn = (y: number) => yearTotal(y) / Math.max(1, monthsWithSpendingIn(y))
-  const averageValue = period === 'all' ? periodTotal / Math.max(1, allMonthsWithSpending)
-    : period === 'year' ? periodTotal / Math.max(1, monthsWithSpending) : periodTotal / daysInMonth(year, selectedMonth)
   const firstSpending = filteredSpending.reduce<string>((min, t) => (!min || t.date < min ? t.date : min), '')
   const latestYear = years[years.length - 1]
+  // All time averages per year, over full calendar years only: a partial first or current year
+  // would drag it down. The calendar year we're in is never full. With no full year yet, it estimates from the monthly average.
+  const latestMonth = latestTransaction ? monthOf(latestTransaction.date) : 11
+  const fullYears = firstSpending ? years.filter(y =>
+    (y > yearOf(firstSpending) || monthOf(firstSpending) === 0) && (y < latestYear || latestMonth === 11) && y < new Date().getFullYear()) : []
+  const yearlyEstimated = fullYears.length === 0
+  const yearlyAverage = yearlyEstimated ? (periodTotal / Math.max(1, allMonthsWithSpending)) * 12
+    : sum(fullYears.map(yearTotal)) / fullYears.length
+  const yearsLabel = fullYears.length === 0 ? 'estimated' : fullYears.length === 1 ? String(fullYears[0])
+    : `${fullYears[0]}–${fullYears[fullYears.length - 1]}`
+  // The latest year against the same months of the year before.
+  const latestSoFar = sum(monthlyFor(latestYear).slice(0, latestMonth + 1))
+  const previousSameMonths = sum(monthlyFor(latestYear - 1).slice(0, latestMonth + 1))
+  const sameMonthsLabel = latestMonth === 11 ? '' : latestMonth === 0 ? ', January' : `, Jan–${monthNames[latestMonth].slice(0, 3)}`
+  const averageValue = period === 'all' ? yearlyAverage
+    : period === 'year' ? periodTotal / Math.max(1, monthsWithSpending) : periodTotal / daysInMonth(year, selectedMonth)
 
   const categoryTotalsFor = (rows: TransactionData[]) => {
     const totals = new Map<number, number>()
@@ -524,9 +536,9 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           </article>
           <article className="metric-card">
             <div className="metric-icon"><Icon name="calendar"/></div>
-            <p>{period === 'month' ? 'Daily average' : 'Monthly average'}</p><h2>{usd.format(averageValue)}</h2>
+            <p>{period === 'all' ? `Yearly average, ${yearsLabel}` : period === 'month' ? 'Daily average' : 'Monthly average'}</p><h2>{usd.format(averageValue)}</h2>
             <div className="delta neutral">{period === 'all' ? (years.length > 1
-              ? <>{usd.format(monthlyAverageIn(latestYear))} <span>in {latestYear} vs {usd.format(monthlyAverageIn(latestYear - 1))} in {latestYear - 1}</span></>
+              ? <>{usd.format(latestSoFar)} <span>in {latestYear} vs {usd.format(previousSameMonths)} in {latestYear - 1}{sameMonthsLabel}</span></>
               : <>{allMonthsWithSpending} <span>month{allMonthsWithSpending === 1 ? '' : 's'} with {reimbursedOnly ? 'reimbursements' : 'spending'}</span></>)
               : period === 'year' ? <>{monthsWithSpending} <span>month{monthsWithSpending === 1 ? '' : 's'} with {reimbursedOnly ? 'reimbursements' : 'spending'}</span></> : <>{daysInMonth(year, selectedMonth)} <span>days</span></>}</div>
           </article>
@@ -620,7 +632,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
                           </div>
                           {reimbursed > 0 && <span className="reimbursed-tag">Reimbursed {usdExact.format(reimbursed)}</span>}
                         </div>
-                        if (!canReimburse(t)) return amount
+                        // Rows without the ••• button keep its space, so every amount lines up.
+                        if (!canReimburse(t)) return <div className="amount-cell">{amount}<span className="row-more-space" aria-hidden="true"/></div>
                         return <div className="amount-cell">
                           {amount}
                           <button
