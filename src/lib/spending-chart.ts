@@ -89,16 +89,40 @@ export function rankCategories(grids: SpendingGrids, zoom: ChartZoom, year: numb
     .sort((a, b) => b.total - a.total)
 }
 
+export const daysIn = (year: number, month: number) => new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+
+/** One value per day of a month, overall or for one category (null: all categories). */
+export function dailyFor(rows: ChartRow[], year: number, month: number, categoryKey: number | null = null) {
+  const days = new Array<number>(daysIn(year, month)).fill(0)
+  const prefix = `${year}-${String(month + 1).padStart(2, '0')}-`
+  for (const row of rows) {
+    if (!row.date.startsWith(prefix)) continue
+    if (categoryKey !== null && (row.categoryId ?? UNCATEGORIZED_KEY) !== categoryKey) continue
+    days[Number(row.date.slice(8, 10)) - 1] += row.value
+  }
+  return days
+}
+
+/** Spending to date: each day's value plus everything before it. */
+export function runningTotal(values: number[]) {
+  let total = 0
+  return values.map(value => (total += value))
+}
+
+/** The month a month is compared with: the one before it, or the same month a year earlier. */
+export function comparedMonth(year: number, month: number, compare: Exclude<ChartCompare, 'none'>) {
+  if (compare === 'lastYear') return { year: year - 1, month }
+  return month === 0 ? { year: year - 1, month: 11 } : { year, month: month - 1 }
+}
+
 /**
- * One month against the month before it ("previous", December of last year for January) or the
- * same month a year earlier ("lastYear"). Null when there's nothing to compare with.
+ * Spending to date in one month against another, over the same days: a month still in progress
+ * (up to `lastDay`, 1-based) is compared with the same stretch of the other month.
  */
-export function monthChange(grid: MonthGrid, year: number, month: number, compare: Exclude<ChartCompare, 'none'>) {
-  const now = monthsOf(grid, year)[month]
-  const [baseYear, baseMonth] = compare === 'lastYear' ? [year - 1, month] : month === 0 ? [year - 1, 11] : [year, month - 1]
-  if (!grid.has(baseYear)) return null
-  const before = monthsOf(grid, baseYear)[baseMonth]
-  if (before < 1) return null
-  const change = ((now - before) / before) * 100
+export function toDateChange(current: number[], before: number[], lastDay: number) {
+  const now = sum(current.slice(0, lastDay))
+  const then = sum(before.slice(0, lastDay))
+  if (then < 1) return null
+  const change = ((now - then) / then) * 100
   return Math.abs(change) > 1000 ? null : change
 }

@@ -175,54 +175,37 @@ test('a purchase can be marked reimbursed, in full or in part, and spending coun
   await expect(spending).toHaveText('$87')
 })
 
-test('the spending chart zooms from years into months and splits by category', async ({ page }) => {
+test('the spending chart shows the level below what is selected: years, months or days', async ({ page }) => {
   await signIn(page)
   const chart = page.locator('.spend-panel')
   const spending = page.locator('.metric-card.featured')
+  const reporting = page.locator('[aria-label="Reporting period"]')
   await expect(chart.getByRole('heading', { name: 'Spending over time' })).toBeVisible()
-  await expect(chart.locator('.spend-crumbs')).toHaveText('All years')
 
-  // A year bar opens its months; a month bar focuses the page on that month.
-  await chart.getByRole('button', { name: /^2026: / }).click()
-  await expect(chart.locator('.spend-crumbs')).toContainText('2026')
+  // A year shows its months; clicking one opens that month, which shows its days.
+  await expect(chart.locator('.section-label')).toHaveText('WITHIN 2026')
   await expect(chart.locator('.spend-column')).toHaveCount(12)
-  const compare = chart.getByRole('button', { name: 'Compare with' })
-  await expect(compare).toContainText('Previous year')
   await chart.getByRole('button', { name: /^Feb: \$87/ }).click()
   await expect(spending.locator('p')).toHaveText('Feb 2026 expenditure')
-
-  // With a month selected, Compare offers the month before or the same month last year.
-  await expect(compare).toContainText('Same month last year')
-  await expect(chart.locator('.bar.compare')).toHaveCount(0)
-  await compare.click()
-  await page.getByRole('option', { name: 'Previous month' }).click()
-  // There's no 2025, but March's previous month is February.
-  await expect(chart.locator('.bar.compare')).toHaveCount(1)
-  await expect(chart.getByRole('button', { name: /^Mar: \$0 \(vs \$87\)/ })).toBeVisible()
-  await compare.click()
-  await page.getByRole('option', { name: 'None' }).click()
-  await expect(chart.locator('.bar.compare')).toHaveCount(0)
-
-  // Clicking the month again goes back to the whole year, where the only comparison is the year before.
-  await chart.getByRole('button', { name: /^Feb: / }).click()
-  await expect(spending.locator('p')).toHaveText('2026 expenditure')
-  await compare.click()
-  await expect(page.getByRole('option')).toHaveText([/None/, /Previous year/])
-  await page.keyboard.press('Escape')
-
-  // Choosing Month at the top zooms the chart into that year's months.
-  await chart.getByRole('button', { name: 'All years' }).click()
-  await expect(chart.locator('.spend-crumbs')).toHaveText('All years')
-  const reporting = page.locator('[aria-label="Reporting period"]')
-  await reporting.getByRole('button', { name: 'Month' }).click()
-  await expect(chart.locator('.spend-crumbs')).toContainText('2026')
-  await expect(chart.locator('.spend-column.selected')).toHaveCount(1)
-  await reporting.getByRole('button', { name: 'Year' }).click()
-
+  await expect(chart.locator('.section-label')).toHaveText('FEBRUARY 2026')
+  await expect(chart.locator('.spend-column')).toHaveCount(28)
+  await expect(chart.getByRole('img', { name: 'Day 9: $41' })).toBeVisible()
+  // The bars need no comparison: Compare is only for the category charts of a month.
+  await expect(chart.getByRole('button', { name: 'Compare with' })).toHaveCount(0)
   await chart.getByRole('button', { name: 'By category' }).click()
+  await expect(chart.getByRole('button', { name: 'Compare with' })).toContainText('Previous month')
   await expect(chart.locator('.spend-card').first()).toContainText('Uncategorized')
-  await chart.getByRole('button', { name: 'All years' }).click()
-  await expect(chart.locator('.spend-crumbs')).toHaveText('All years')
+  await chart.getByRole('button', { name: 'Total' }).click()
+
+  // All shows one bar per year and all-time numbers; a year bar opens that year.
+  await reporting.getByRole('button', { name: 'All' }).click()
+  await expect(spending.locator('p')).toHaveText('All-time expenditure')
+  await expect(spending.locator('.delta')).toHaveText('Feb 2026 first transaction')
+  await expect(page.locator('button[aria-label="Year"]')).toHaveCount(0)
+  await expect(chart.locator('.section-label')).toHaveText('LONG-TERM VIEW')
+  await chart.getByRole('button', { name: /^2026: / }).click()
+  await expect(spending.locator('p')).toHaveText('2026 expenditure')
+  await expect(chart.locator('.spend-column')).toHaveCount(12)
 })
 
 test('the category filter can leave categories out', async ({ page }) => {
