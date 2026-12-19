@@ -237,6 +237,9 @@ describe('phone access', () => {
     const { app, url } = await launched({ network: HOME })
     const port = new URL(url).port
     await eventually(async () => expect(await reachable(HOME.address, port)).toBe(true))
+    // The relay answers a moment before the menu bar says it's on. Until it does, the menu still
+    // shows the "Paused" it started with, which the check below would take for the move to CAFE.
+    await eventually(() => expect(app.trays[0].template.some(item => item.label === 'Phone Access: On (Home Network)')).toBe(true))
 
     app.moveTo(CAFE)
     await eventually(() => expect(app.trays[0].template.some(item => item.label === 'Phone Access: Paused (Not on Home Network)')).toBe(true))
