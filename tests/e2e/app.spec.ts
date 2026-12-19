@@ -159,6 +159,13 @@ test('a purchase can be marked reimbursed, in full or in part, and spending coun
   await expect(page.locator('.transaction-panel tbody tr')).toHaveCount(1)
   await expect(page.locator('.table-footer')).toContainText('$20.00 reimbursed')
 
+  // With the filter on, Overview adds up what was paid back instead of what you spent.
+  await page.getByRole('button', { name: 'Overview', exact: true }).click()
+  await expect(page.locator('.metric-card.featured p')).toHaveText('2026 reimbursed')
+  await expect(spending).toHaveText('$20')
+  await expect(page.getByRole('heading', { name: 'Monthly reimbursements' })).toBeVisible()
+  await page.getByRole('button', { name: 'Transactions', exact: true }).click()
+
   // Removing it puts the whole purchase back in spending.
   await page.getByRole('button', { name: 'Edit reimbursement for SHELL OIL 12345' }).click()
   await dialog.getByRole('button', { name: 'Remove reimbursement' }).click()

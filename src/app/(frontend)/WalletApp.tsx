@@ -190,11 +190,14 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     (categoryFilter.length === 0 || categoryFilter.some(filter => (filter === 'none' ? isSpendingKind(t.kind) && t.categoryId === null : choiceOf(t) === filter)))
   const inPeriod = (t: TransactionData) => yearOf(t.date) === year && (period === 'year' || monthOf(t.date) === selectedMonth)
 
-  const filteredSpending = transactions.filter(t => spendValue(t) !== 0 && matchesFilters(t))
+  // With the Reimbursed filter on, the Overview adds up what was paid back instead of what you spent.
+  const valueOf = reimbursedOnly ? reimbursedPart : spendValue
+  const measure = reimbursedOnly ? 'reimbursed' : 'expenditure'
+  const filteredSpending = transactions.filter(t => valueOf(t) !== 0 && matchesFilters(t))
   const monthlyByYear = new Map<number, number[]>()
   for (const t of filteredSpending) {
     const months = monthlyByYear.get(yearOf(t.date)) ?? emptyMonths()
-    months[monthOf(t.date)] += spendValue(t)
+    months[monthOf(t.date)] += valueOf(t)
     monthlyByYear.set(yearOf(t.date), months)
   }
   const monthlyFor = (y: number) => monthlyByYear.get(y) ?? emptyMonths()
@@ -204,7 +207,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const previousMonthly = monthlyByYear.has(year - 1) ? monthlyFor(year - 1) : null
 
   const periodSpending = filteredSpending.filter(inPeriod)
-  const periodTotal = sum(periodSpending.map(spendValue))
+  const periodTotal = sum(periodSpending.map(valueOf))
   const priorTotal = period === 'year' ? yearTotal(year - 1) : selectedMonth === 0 ? monthlyFor(year - 1)[11] : monthly[selectedMonth - 1]
   const periodChange = percentChange(periodTotal, priorTotal)
   const monthsWithSpending = monthly.filter(value => value !== 0).length
@@ -212,7 +215,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
   const categoryTotalsFor = (rows: TransactionData[]) => {
     const totals = new Map<number, number>()
-    for (const t of rows) totals.set(t.categoryId ?? -1, (totals.get(t.categoryId ?? -1) ?? 0) + spendValue(t))
+    for (const t of rows) totals.set(t.categoryId ?? -1, (totals.get(t.categoryId ?? -1) ?? 0) + valueOf(t))
     return totals
   }
   const periodCategoryTotals = [...categoryTotalsFor(periodSpending).entries()]
@@ -257,7 +260,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
       if (!key) continue
       const entry = merchants.get(key) ?? { label: merchantLabel(text), visits: 0, total: 0 }
       entry.visits += 1
-      entry.total += spendValue(t)
+      entry.total += valueOf(t)
       merchants.set(key, entry)
     }
     let best: { label: string; visits: number; total: number } | null = null
@@ -520,7 +523,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         <section className="metric-grid">
           <article className="metric-card featured">
             <div className="metric-icon"><Icon name="wallet"/></div>
-            <p>{period === 'year' ? `${year} expenditure` : `${monthNames[selectedMonth]} ${year} expenditure`}</p><h2>{usd.format(periodTotal)}</h2>
+            <p>{period === 'year' ? `${year} ${measure}` : `${monthNames[selectedMonth]} ${year} ${measure}`}</p><h2>{usd.format(periodTotal)}</h2>
             <div className={`delta ${periodChange === null ? 'neutral' : periodChange > 0 ? 'up' : 'down'}`}>
               {periodChange === null ? <>No prior {period} data</> : <>{periodChange > 0 ? '↑' : '↓'} {Math.abs(periodChange).toFixed(1)}% <span>vs. prior {period}</span></>}
             </div>
@@ -528,7 +531,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <article className="metric-card">
             <div className="metric-icon"><Icon name="calendar"/></div>
             <p>{period === 'year' ? 'Monthly average' : 'Daily average'}</p><h2>{usd.format(averageValue)}</h2>
-            <div className="delta neutral">{period === 'year' ? <>{monthsWithSpending} <span>month{monthsWithSpending === 1 ? '' : 's'} with spending</span></> : <>{daysInMonth(year, selectedMonth)} <span>days</span></>}</div>
+            <div className="delta neutral">{period === 'year' ? <>{monthsWithSpending} <span>month{monthsWithSpending === 1 ? '' : 's'} with {reimbursedOnly ? 'reimbursements' : 'spending'}</span></> : <>{daysInMonth(year, selectedMonth)} <span>days</span></>}</div>
           </article>
           <article className="metric-card">
             <div className="metric-icon"><Icon name="trend"/></div>
@@ -550,7 +553,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         <section className="dashboard-grid">
           <article className="panel annual-panel">
             <div className="panel-heading">
-              <div><p className="section-label">{period === 'year' ? 'LONG-TERM VIEW' : `${year} OVERVIEW`}</p><h3>{period === 'year' ? 'Annual expenditure' : 'Monthly expenditure'}</h3></div>
+              <div><p className="section-label">{period === 'year' ? 'LONG-TERM VIEW' : `${year} OVERVIEW`}</p><h3>{period === 'year' ? `Annual ${measure}` : `Monthly ${measure}`}</h3></div>
               <span className="insight">{period === 'year'
                 ? yearly.length > 1 ? `${yearly[yearly.length - 1].value >= yearly[0].value ? '+' : '−'}${usdCompact.format(Math.abs(yearly[yearly.length - 1].value - yearly[0].value))} since ${yearly[0].label}` : '1 year of data'
                 : `${monthNames[selectedMonth]} selected`}</span>
@@ -589,7 +592,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
           <article className="panel monthly-panel">
             <div className="panel-heading">
-              <div><p className="section-label">WITHIN {year}</p><h3>Monthly spending</h3></div>
+              <div><p className="section-label">WITHIN {year}</p><h3>{reimbursedOnly ? 'Monthly reimbursements' : 'Monthly spending'}</h3></div>
               <div className="legend"><span className="current"></span>{year}{previousMonthly && <><span className="previous"></span>{year - 1}</>}</div>
             </div>
             <LineChart current={monthly} previous={previousMonthly}/>
@@ -598,7 +601,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <article className="panel category-panel">
             <div className="panel-heading"><div><p className="section-label">BREAKDOWN · {periodLabel.toUpperCase()}</p><h3>By category</h3></div><button className="text-button" onClick={() => setCategoryManagerOpen(true)}>Manage</button></div>
             <div className="category-list">
-              {periodCategoryTotals.length === 0 && <p className="wallet-muted">No spending in this period.</p>}
+              {periodCategoryTotals.length === 0 && <p className="wallet-muted">{reimbursedOnly ? 'No reimbursements in this period.' : 'No spending in this period.'}</p>}
               {periodCategoryTotals.map(c => <button
                 type="button"
                 className="category-row wallet-category-link"
