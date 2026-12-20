@@ -8,15 +8,11 @@ next-env.d.ts
 # Secrets
 .env
 .env.*
-!.env.example
 
 # Your financial data: never commit
 data/
 uploads/
 backups/
-
-# start.sh's lock while it runs
-.start.lock/
 
 # Logs and OS files
 *.log

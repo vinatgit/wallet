@@ -40,7 +40,7 @@ jobs:
 
       - name: Build
         env:
-          # Build-time placeholders only, as in the Dockerfile.
+          # Build-time placeholders only.
           PAYLOAD_SECRET: build-time-placeholder
           DATABASE_URI: file:/tmp/build.db
         # `next build` can stop once on its first run to show a security notice; running it again continues.

@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 env:
-  # Build-time placeholders only, as in the Dockerfile. Each install makes its own secret and
+  # Build-time placeholders only. Each install makes its own secret and
   # database on first launch.
   PAYLOAD_SECRET: build-time-placeholder
   NEXT_TELEMETRY_DISABLED: '1'
