@@ -145,7 +145,7 @@ export default function CategoryRules({
 
       <div className="wallet-import-table rules-table">
         <table>
-          <thead><tr><th>Merchant</th><th className="amount">Amount</th><th>Category</th><th className="rules-basis">Based on</th><th><span className="visually-hidden">Actions</span></th></tr></thead>
+          <thead><tr><th>Applies to</th><th className="amount">Amount</th><th>Category</th><th className="rules-basis">Based on</th><th><span className="visually-hidden">Actions</span></th></tr></thead>
           <tbody>
             {visible.length === 0 && <tr><td colSpan={5} className="wallet-muted">{rules.length ? 'No rules match.' : 'No rules yet. Categorize a few transactions, or add a rule.'}</td></tr>}
             {visible.map(rule => {
