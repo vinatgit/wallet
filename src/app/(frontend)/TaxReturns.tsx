@@ -6,13 +6,13 @@ import { deleteTaxReturn, saveTaxReturn, type ActionResult } from './actions'
 import Dropdown from './Dropdown'
 import { ChartTooltip } from './NetWorth'
 import { Icon } from './ui'
+import { stripMoney } from '@/lib/money'
+import { useMoney } from './money'
 
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
-const signed = (value: number) => `${value < 0 ? '−' : ''}${usd.format(Math.abs(value))}`
 
-/** Blank → null; otherwise a number (NaN when it isn't one). Accepts $, commas and a leading minus or parentheses. */
+/** Blank → null; otherwise a number (NaN when it isn't one). Accepts currency symbols, commas and a leading minus or parentheses. */
 const parseAmount = (text: string) => {
-  let cleaned = text.replace(/[$,\s]/g, '')
+  let cleaned = stripMoney(text)
   if (!cleaned) return null
   if (/^\(.*\)$/.test(cleaned)) cleaned = `-${cleaned.slice(1, -1)}`
   const value = Number(cleaned.replace('−', '-'))
@@ -23,6 +23,7 @@ export const totalIncome = (r: TaxReturnData) => r.wages + r.interestIncome + r.
 
 /** Income per year with the tax paid out of it, for the Net worth tab's chart row. */
 export function TaxChart({ taxReturns }: { taxReturns: TaxReturnData[] }) {
+  const money = useMoney()
   const [hovered, setHovered] = useState<number | null>(null)
   const years = [...taxReturns].sort((a, b) => a.year - b.year).map(r => ({ year: r.year, income: totalIncome(r), tax: r.taxPaid }))
   const max = Math.max(1, ...years.map(item => item.income), ...years.map(item => item.tax))
@@ -58,10 +59,10 @@ export function TaxChart({ taxReturns }: { taxReturns: TaxReturnData[] }) {
           y={Math.max(10, base - h(active.income))}
           title={`${active.year} tax year`}
           rows={[
-            { label: 'Total income', value: signed(active.income), tone: '#a9c4c4' },
-            { label: 'Tax paid', value: usd.format(active.tax), tone: '#d99163' },
+            { label: 'Total income', value: money.signed(active.income), tone: '#a9c4c4' },
+            { label: 'Tax paid', value: money.whole.format(active.tax), tone: '#d99163' },
             { label: 'Effective rate', value: active.income > 0 ? `${((active.tax / active.income) * 100).toFixed(1)}%` : '—' },
-            { label: 'After tax', value: signed(active.income - active.tax) },
+            { label: 'After tax', value: money.signed(active.income - active.tax) },
           ]}
         />}
       </div>
@@ -96,6 +97,7 @@ export default function TaxReturns({
   /** Called once the form has opened, so the request isn't replayed when the tab is shown again. */
   onRequestHandled?: () => void
 }) {
+  const money = useMoney()
   const currentYear = new Date().getFullYear()
   const byYear = useMemo(() => new Map(taxReturns.map(r => [r.year, r])), [taxReturns])
   const savedYears = useMemo(() => [...byYear.keys()].sort((a, b) => b - a), [byYear])
@@ -210,18 +212,18 @@ export default function TaxReturns({
                   <th scope="row" className="nw-name"><div className="nw-name-inner"><div><strong title={row.label}>{row.label}</strong></div></div></th>
                   {columns.map(year => {
                     const value = row.value(byYear.get(year)!)
-                    return cell(year, value === null ? '—' : signed(value), value === null ? 'empty' : value < 0 ? 'wallet-negative' : '')
+                    return cell(year, value === null ? '—' : money.signed(value), value === null ? 'empty' : value < 0 ? 'wallet-negative' : '')
                   })}
                 </tr>)}
                 <tr className="nw-subtotal">
                   <th scope="row">Total income</th>
-                  {columns.map(year => <td key={year}>{signed(totalIncome(byYear.get(year)!))}</td>)}
+                  {columns.map(year => <td key={year}>{money.signed(totalIncome(byYear.get(year)!))}</td>)}
                 </tr>
                 <tr>
                   <th scope="row" className="nw-name"><div className="nw-name-inner"><div><strong>Tax paid</strong><span>Federal and state</span></div></div></th>
                   {columns.map(year => {
                     const r = byYear.get(year)!
-                    return cell(year, r.taxPaid ? usd.format(r.taxPaid) : '—', r.taxPaid ? '' : 'empty')
+                    return cell(year, r.taxPaid ? money.whole.format(r.taxPaid) : '—', r.taxPaid ? '' : 'empty')
                   })}
                 </tr>
                 <tr className="nw-subtotal">
@@ -237,7 +239,7 @@ export default function TaxReturns({
                   {columns.map(year => {
                     const r = byYear.get(year)!
                     const after = totalIncome(r) - r.taxPaid
-                    return <td key={year} className={after < 0 ? 'wallet-negative' : ''}>{signed(after)}</td>
+                    return <td key={year} className={after < 0 ? 'wallet-negative' : ''}>{money.signed(after)}</td>
                   })}
                 </tr>
               </tbody>
@@ -267,14 +269,14 @@ export default function TaxReturns({
           <div className="tax-form-spacer"/>
           {fields.map(field => <label key={field.key}>
             <span>{field.label}</span>
-            <div className="money-input"><b>$</b><input inputMode="decimal" value={draft[field.key]} onChange={event => setDraft(current => ({ ...current, [field.key]: event.target.value }))} placeholder="0"/></div>
+            <div className="money-input"><b>{money.symbol}</b><input inputMode="decimal" value={draft[field.key]} onChange={event => setDraft(current => ({ ...current, [field.key]: event.target.value }))} placeholder="0"/></div>
             <small className={Number.isNaN(parsed[field.key]) || (field.key !== 'capitalGains' && (parsed[field.key] ?? 0) < 0) ? 'wallet-danger-text' : ''}>{field.hint}</small>
           </label>)}
           <div className="wide tax-other">
             <span>Other income</span>
             {draft.otherIncome.map((item, index) => <div className="tax-other-row" key={index}>
               <input value={item.label} onChange={event => setDraft(current => ({ ...current, otherIncome: current.otherIncome.map((row, i) => (i === index ? { ...row, label: event.target.value } : row)) }))} placeholder="e.g. Dividends, Rental, 1099-NEC"/>
-              <div className="money-input"><b>$</b><input inputMode="decimal" value={item.amount} onChange={event => setDraft(current => ({ ...current, otherIncome: current.otherIncome.map((row, i) => (i === index ? { ...row, amount: event.target.value } : row)) }))} placeholder="0"/></div>
+              <div className="money-input"><b>{money.symbol}</b><input inputMode="decimal" value={item.amount} onChange={event => setDraft(current => ({ ...current, otherIncome: current.otherIncome.map((row, i) => (i === index ? { ...row, amount: event.target.value } : row)) }))} placeholder="0"/></div>
               <button type="button" className="modal-close tax-other-remove" aria-label="Remove line" onClick={() => setDraft(current => ({ ...current, otherIncome: current.otherIncome.filter((_, i) => i !== index) }))}><Icon name="x" size={14}/></button>
             </div>)}
             <button type="button" className="text-button" onClick={() => setDraft(current => ({ ...current, otherIncome: [...current.otherIncome, { label: '', amount: '' }] }))}>+ Add an income line</button>

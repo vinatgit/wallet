@@ -7,7 +7,8 @@ import { applyChoice, isSpendingKind } from '@/lib/categorize'
 import { learnFromHistory, suggestFromHistory, type LearnedSuggestion } from '@/lib/learning'
 import type { AccountData, CategoryData, TransactionData } from '@/lib/wallet-data'
 import { importStatement } from './actions'
-import { Icon, KIND_LABELS, formatDay, usdExact } from './ui'
+import { Icon, KIND_LABELS, formatDay } from './ui'
+import { useMoney } from './money'
 
 type RowFilter = 'all' | ParsedTransaction['kind'] | 'duplicate' | 'skipped'
 
@@ -38,6 +39,7 @@ export default function ImportDialog({
   onClose: () => void
   onFinished: (message: string) => void
 }) {
+  const money = useMoney()
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [file, setFile] = useState<File | null>(null)
@@ -196,7 +198,7 @@ export default function ImportDialog({
         {preview && <div className="import-preview">
           <div className="preview-heading">
             <div><span>What will be added</span><strong>{summary.newCount} new transaction{summary.newCount === 1 ? '' : 's'}</strong></div>
-            <b>{usdExact.format(summary.spending)} spending</b>
+            <b>{money.exact.format(summary.spending)} spending</b>
           </div>
           <div className="wallet-filter-chips" role="tablist" aria-label="Filter rows">
             {([
@@ -237,7 +239,7 @@ export default function ImportDialog({
                     <td>{row.description}{duplicate && <em> · already imported</em>}</td>
                     <td><span className="category-tag">{KIND_LABELS[resolved.kind]}</span></td>
                     <td>{resolved.category}{resolved.bankCategory && <small className="wallet-bank-category" title="Category from the bank's file. Create a category with this name to have it used.">Bank: {resolved.bankCategory}</small>}{resolved.learned && <em className="wallet-learned" title={LEARNED_HINTS[resolved.learned].title}>↺ {LEARNED_HINTS[resolved.learned].label}</em>}</td>
-                    <td className={`amount ${row.direction === 'credit' ? 'wallet-credit' : ''}`}><strong>{row.direction === 'credit' ? '+' : '−'}{usdExact.format(row.amount)}</strong></td>
+                    <td className={`amount ${row.direction === 'credit' ? 'wallet-credit' : ''}`}><strong>{row.direction === 'credit' ? '+' : '−'}{money.exact.format(row.amount)}</strong></td>
                   </tr>)}
                 </tbody>
               </table>

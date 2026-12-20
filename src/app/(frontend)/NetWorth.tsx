@@ -5,9 +5,9 @@ import type { AccountData, HoldingData, HoldingSide, HoldingType } from '@/lib/w
 import { createHolding, deleteHolding, saveHoldingValue, setAccountClosed, updateHolding, type ActionResult, type HoldingRef } from './actions'
 import Dropdown from './Dropdown'
 import { Icon } from './ui'
+import { stripMoney } from '@/lib/money'
+import { useMoney } from './money'
 
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
-const signed = (value: number) => `${value < 0 ? '−' : ''}${usd.format(Math.abs(value))}`
 
 export const HOLDING_TYPE_LABELS: Record<HoldingType, string> = {
   checking: 'Checking',
@@ -50,7 +50,7 @@ const NEW_ASSET = 'new:asset'
 const NEW_LIABILITY = 'new:liability'
 
 const parseMoney = (text: string) => {
-  const cleaned = text.replace(/[$,\s]/g, '')
+  const cleaned = stripMoney(text)
   if (!cleaned) return null
   const value = Number(cleaned)
   return Number.isFinite(value) && value >= 0 ? value : Number.NaN
@@ -71,6 +71,7 @@ export function ChartTooltip({ x, y, title, rows }: { x: number; y: number; titl
 }
 
 function NetWorthChart({ years }: { years: WorthYear[] }) {
+  const money = useMoney()
   const [hovered, setHovered] = useState<number | null>(null)
   // One scale for everything, so bar heights compare honestly: assets above the zero line, liabilities below.
   const top = 30
@@ -109,9 +110,9 @@ function NetWorthChart({ years }: { years: WorthYear[] }) {
         y={Math.max(10, zero - active.assets * scale)}
         title={years[hovered].year === new Date().getFullYear() ? `${active.year} · today` : `Dec 31, ${active.year}`}
         rows={[
-          { label: 'Assets', value: usd.format(active.assets), tone: '#4e7980' },
-          { label: 'Liabilities', value: active.liabilities ? `−${usd.format(active.liabilities)}` : usd.format(0), tone: '#d99163' },
-          { label: 'Net worth', value: signed(active.net) },
+          { label: 'Assets', value: money.whole.format(active.assets), tone: '#4e7980' },
+          { label: 'Liabilities', value: active.liabilities ? `−${money.whole.format(active.liabilities)}` : money.whole.format(0), tone: '#d99163' },
+          { label: 'Net worth', value: money.signed(active.net) },
         ]}
       />}
     </div>
@@ -143,6 +144,7 @@ export default function NetWorth({
   /** Shown beside the net worth chart (the income & tax chart). */
   sideChart?: ReactNode
 }) {
+  const money = useMoney()
   const currentYear = new Date().getFullYear()
   const [overrides, setOverrides] = useState<Record<string, number | null>>({})
   const [editing, setEditing] = useState<{ rowKey: string; year: number; text: string } | null>(null)
@@ -375,7 +377,7 @@ export default function NetWorth({
                   className={`nw-value locked ${carriedFrom !== null ? 'carried' : ''} ${value === null ? 'empty' : ''}`}
                   title={`Dec 31, ${year} is locked. Unlock past years to edit it.`}
                 >
-                  {value === null ? '—' : row.side === 'liability' && value > 0 ? `−${usd.format(value)}` : usd.format(value)}
+                  {value === null ? '—' : row.side === 'liability' && value > 0 ? `−${money.whole.format(value)}` : money.whole.format(value)}
                 </span>
                 : <button
                   type="button"
@@ -384,7 +386,7 @@ export default function NetWorth({
                   disabled={pending && isEditing}
                   onClick={() => setEditing({ rowKey: row.key, year, text: carriedFrom === null && value !== null ? String(value) : '' })}
                 >
-                  {value === null ? '—' : row.side === 'liability' && value > 0 ? `−${usd.format(value)}` : usd.format(value)}
+                  {value === null ? '—' : row.side === 'liability' && value > 0 ? `−${money.whole.format(value)}` : money.whole.format(value)}
                 </button>}
             </td>
           })}
@@ -411,7 +413,7 @@ export default function NetWorth({
       {sectionRows.map(row => renderRow(row))}
       <tr className="nw-subtotal">
         <th scope="row">Total {side === 'asset' ? 'assets' : 'liabilities'}</th>
-        {tableTotals.map(total => <td key={total.year}>{side === 'asset' ? usd.format(total.assets) : total.liabilities > 0 ? `−${usd.format(total.liabilities)}` : usd.format(0)}</td>)}
+        {tableTotals.map(total => <td key={total.year}>{side === 'asset' ? money.whole.format(total.assets) : total.liabilities > 0 ? `−${money.whole.format(total.liabilities)}` : money.whole.format(0)}</td>)}
       </tr>
     </>
   }
@@ -419,10 +421,10 @@ export default function NetWorth({
   return <>
     {hasAnyValue && <section className="worth-hero">
       <div>
-        <p>Net worth</p><h2>{signed(latest.net)}</h2>
-        {previous && <span className="worth-change">{latest.net >= previous.net ? '↑' : '↓'} {usd.format(Math.abs(latest.net - previous.net))}{previous.net > 0 ? ` · ${Math.abs(((latest.net - previous.net) / previous.net) * 100).toFixed(1)}%` : ''} since Dec 31, {previous.year}</span>}
+        <p>Net worth</p><h2>{money.signed(latest.net)}</h2>
+        {previous && <span className="worth-change">{latest.net >= previous.net ? '↑' : '↓'} {money.whole.format(Math.abs(latest.net - previous.net))}{previous.net > 0 ? ` · ${Math.abs(((latest.net - previous.net) / previous.net) * 100).toFixed(1)}%` : ''} since Dec 31, {previous.year}</span>}
       </div>
-      <div className="worth-equation"><div><span>Total assets</span><strong>{usd.format(latest.assets)}</strong></div><i>−</i><div><span>Total liabilities</span><strong>{usd.format(latest.liabilities)}</strong></div></div>
+      <div className="worth-equation"><div><span>Total assets</span><strong>{money.whole.format(latest.assets)}</strong></div><i>−</i><div><span>Total liabilities</span><strong>{money.whole.format(latest.liabilities)}</strong></div></div>
     </section>}
 
     {((hasAnyValue && totals.length > 1) || sideChart) && <div className={`nw-charts ${hasAnyValue && totals.length > 1 && sideChart ? 'two' : ''}`}>
@@ -478,7 +480,7 @@ export default function NetWorth({
             {showClosed && closedRows.map(row => renderRow(row))}
             <tr className="nw-total">
               <th scope="row">Net worth</th>
-              {tableTotals.map(total => <td key={total.year} className={total.net < 0 ? 'wallet-negative' : ''}>{signed(total.net)}</td>)}
+              {tableTotals.map(total => <td key={total.year} className={total.net < 0 ? 'wallet-negative' : ''}>{money.signed(total.net)}</td>)}
             </tr>
           </tbody>
         </table>
@@ -526,7 +528,7 @@ export default function NetWorth({
               onChange={year => chooseBalance({ year: Number(year) })}
             />
           </label>
-          <label><span>{balanceSide === 'liability' ? 'Amount owed' : 'Balance'}</span><div className="money-input"><b>$</b><input autoFocus={!balanceIsNew} inputMode="decimal" value={balance.value} onChange={event => setBalance(current => ({ ...current, value: event.target.value }))} onKeyDown={event => { if (event.key === 'Enter') submitBalance() }} placeholder="0"/></div></label>
+          <label><span>{balanceSide === 'liability' ? 'Amount owed' : 'Balance'}</span><div className="money-input"><b>{money.symbol}</b><input autoFocus={!balanceIsNew} inputMode="decimal" value={balance.value} onChange={event => setBalance(current => ({ ...current, value: event.target.value }))} onKeyDown={event => { if (event.key === 'Enter') submitBalance() }} placeholder="0"/></div></label>
         </div>
         {balanceBlocked && <div className="wallet-category-confirm nw-locked-note">
           <span>Dec 31, {balance.year} already has a value and past years are locked.</span>
@@ -558,7 +560,7 @@ export default function NetWorth({
             />
           </label>
           <label><span>Institution</span><input value={draft.institution} onChange={event => setDraft(current => ({ ...current, institution: event.target.value }))} placeholder="Optional"/></label></>}
-          {dialog.mode === 'add' && <label className="wide"><span>Value today</span><div className="money-input"><b>$</b><input inputMode="decimal" value={draft.value} onChange={event => setDraft(current => ({ ...current, value: event.target.value }))} placeholder="Optional"/></div></label>}
+          {dialog.mode === 'add' && <label className="wide"><span>Value today</span><div className="money-input"><b>{money.symbol}</b><input inputMode="decimal" value={draft.value} onChange={event => setDraft(current => ({ ...current, value: event.target.value }))} placeholder="Optional"/></div></label>}
           {dialog.mode === 'edit' && <label className="wide nw-checkbox"><input type="checkbox" checked={draft.closed} onChange={event => setDraft(current => ({ ...current, closed: event.target.checked }))}/><span>Closed, sold or paid off (keeps its history, stops carrying its value forward)</span></label>}
         </div>
         {dialog.mode === 'edit' && confirmDelete && <div className="wallet-category-confirm">

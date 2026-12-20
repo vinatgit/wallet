@@ -29,7 +29,7 @@ describe('creating the account', () => {
   it('creates the one account, and refuses a second', async () => {
     expect(await auth.accountCount(db.getDb())).toBe(0)
     const account = await auth.createAccount(db.getDb(), jane)
-    expect(account).toMatchObject({ name: 'Jane', email: 'jane@example.com' })
+    expect(account).toMatchObject({ name: 'Jane', email: 'jane@example.com', currency: 'USD' })
     expect(await auth.accountCount(db.getDb())).toBe(1)
     await expect(auth.createAccount(db.getDb(), { ...jane, email: 'other@example.com' })).rejects.toThrow('already has an account')
   })
@@ -38,7 +38,14 @@ describe('creating the account', () => {
     await expect(auth.createAccount(db.getDb(), { ...jane, name: ' ' })).rejects.toThrow('Please enter your name.')
     await expect(auth.createAccount(db.getDb(), { ...jane, email: 'nope' })).rejects.toThrow('Enter a valid email address.')
     await expect(auth.createAccount(db.getDb(), { ...jane, password: 'short' })).rejects.toThrow('at least 8 characters')
+    await expect(auth.createAccount(db.getDb(), { ...jane, currency: 'XYZ' })).rejects.toThrow('Choose your home currency.')
     expect(await auth.accountCount(db.getDb())).toBe(0)
+  })
+
+  it('keeps the home currency chosen at sign-up', async () => {
+    await auth.createAccount(db.getDb(), { ...jane, currency: 'INR' })
+    const account = await auth.signIn(db.getDb(), jane.email, jane.password)
+    expect(account.currency).toBe('INR')
   })
 })
 

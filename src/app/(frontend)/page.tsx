@@ -3,6 +3,7 @@ import { getDb } from '@/db'
 import { accountCount } from '@/lib/auth'
 import { currentAccount } from '@/lib/session'
 import { loadWalletData } from '@/lib/wallet-data'
+import { MoneyProvider } from './money'
 import WalletApp from './WalletApp'
 
 // Read the database on every request instead of freezing data into the build.
@@ -14,5 +15,5 @@ export default async function HomePage() {
   if (!account) redirect((await accountCount(getDb())) ? '/login' : '/create-account')
 
   const data = await loadWalletData(getDb())
-  return <WalletApp data={data} userName={account.name} userEmail={account.email}/>
+  return <MoneyProvider currency={account.currency}><WalletApp data={data} userName={account.name} userEmail={account.email}/></MoneyProvider>
 }

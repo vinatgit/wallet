@@ -1,3 +1,5 @@
+import { stripMoney } from './money'
+
 export type TransactionKind = 'expense' | 'transfer' | 'income' | 'refund' | 'fee'
 
 export type ParsedTransaction = {
@@ -90,7 +92,7 @@ function parseDate(value: string) {
 }
 
 function parseAmount(value: string) {
-  const normalized = value.trim().replace(/[$,]/g, '').replace(/^\((.*)\)$/, '-$1')
+  const normalized = stripMoney(value.trim()).replace(/^\((.*)\)$/, '-$1')
   return normalized ? Number(normalized) : Number.NaN
 }
 

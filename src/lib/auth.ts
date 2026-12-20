@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { promisify } from 'node:util'
 import { count, eq, sql } from 'drizzle-orm'
 import { admins, type Database } from '@/db'
+import { DEFAULT_CURRENCY, isCurrency } from './money'
 
 // Passwords, sessions and the one account Wallet has.
 //
@@ -29,7 +30,7 @@ export const MIN_PASSWORD_LENGTH = 8
 const MAX_ATTEMPTS = 5
 const LOCK_MINUTES = 10
 
-export type Account = { id: number; name: string; email: string }
+export type Account = { id: number; name: string; email: string; currency: string }
 
 export async function hashPassword(password: string): Promise<{ hash: string; salt: string }> {
   const salt = crypto.randomBytes(32).toString('hex')
@@ -55,19 +56,21 @@ export async function accountCount(db: Database) {
   return (await db.select({ n: count() }).from(admins))[0].n
 }
 
-const toAccount = (row: typeof admins.$inferSelect): Account => ({ id: row.id, name: row.name?.trim() ?? '', email: row.email })
+const toAccount = (row: typeof admins.$inferSelect): Account => ({ id: row.id, name: row.name?.trim() ?? '', email: row.email, currency: row.currency })
 
 /** Creates the first account. There is only ever one, so this refuses once it exists. */
-export async function createAccount(db: Database, input: { name: string; email: string; password: string }): Promise<Account> {
+export async function createAccount(db: Database, input: { name: string; email: string; password: string; currency?: string }): Promise<Account> {
   const name = input.name.trim()
+  const currency = input.currency ?? DEFAULT_CURRENCY
   const email = normalizeEmail(input.email)
   if (!name) throw new Error('Please enter your name.')
   if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.')
+  if (!isCurrency(currency)) throw new Error('Choose your home currency.')
   checkPassword(input.password)
   const { hash, salt } = await hashPassword(input.password)
   return db.transaction(async tx => {
     if ((await tx.select({ n: count() }).from(admins))[0].n > 0) throw new Error('This Wallet already has an account. Sign in instead.')
-    const [row] = await tx.insert(admins).values({ name, email, hash, salt, loginAttempts: 0 }).returning()
+    const [row] = await tx.insert(admins).values({ name, email, hash, salt, currency, loginAttempts: 0 }).returning()
     return toAccount(row)
   })
 }
