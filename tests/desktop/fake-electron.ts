@@ -41,6 +41,7 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
   const windows: FakeWindow[] = []
   const children: FakeChild[] = []
   const servers: http.Server[] = []
+  const exited = new Set<FakeChild>()
   let menu: Array<{ label?: string; submenu?: Array<{ label?: string; click?: () => unknown; checked?: boolean; enabled?: boolean; visible?: boolean }> }> = []
   const messageBoxAnswers = [...(answers.messageBox ?? [])]
   const openDialogAnswers = [...(answers.openDialog ?? [])]
@@ -156,6 +157,7 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
         res.statusCode = req.url === '/api/health' ? 200 : 404
         res.end('{}')
       })
+      child.once('exit', () => exited.add(child))
       server.listen(Number(options.env.PORT), '127.0.0.1', () => child.stdout.write('server ready\n'))
       servers.push(server)
       children.push(child)
@@ -233,6 +235,10 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
   }
 
   async function cleanup() {
+    // Quit, as Electron would, so this copy of main.cjs stops its server, its network checks and
+    // its phone relay instead of running on into the next test.
+    app.quit()
+    await eventually(() => children.every(child => child.killed || exited.has(child))).catch(() => {})
     for (const server of servers) {
       server.closeAllConnections()
       await new Promise(resolve => server.close(resolve))

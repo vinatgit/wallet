@@ -83,9 +83,19 @@ function loadSecret(file) {
 // Phone access works only on the network it was turned on from (network.cjs): Wallet remembers
 // that network's router, and relays connections from the Wi-Fi to its server only while this
 // computer is on it. Settings from older versions without a remembered router count as off.
+//
+// The whole feature is hidden unless WALLET_PHONE_ACCESS_FEATURE=on, because phone access over
+// plain HTTP isn't worth it for most people (no password autofill, no encryption). With the flag
+// off, the File menu has no phone items and a phone access setting saved earlier is ignored (but
+// kept, so turning the flag back on restores it).
 const NETWORK_CHECK_MS = 30_000
 
+function phoneAccessFeature() {
+  return ['on', '1', 'true', 'yes'].includes((process.env.WALLET_PHONE_ACCESS_FEATURE || '').toLowerCase())
+}
+
 function phoneAccess() {
+  if (!phoneAccessFeature()) return false
   const config = readConfig()
   return config.phoneAccess === true && typeof config.homeRouter === 'string'
 }
@@ -123,6 +133,17 @@ function syncPhoneAccess() {
       }
     }
     updatePhoneAccessIndicators()
+  }).catch(() => {})
+  return relayChange
+}
+
+/** Stops watching the network and closes the relay, when Wallet quits. */
+function stopPhoneAccess() {
+  if (networkTimer) clearInterval(networkTimer)
+  networkTimer = null
+  relayChange = relayChange.then(async () => {
+    if (relay) await relay.close()
+    relay = null
   }).catch(() => {})
   return relayChange
 }
@@ -810,10 +831,10 @@ function buildMenu() {
         { label: 'Choose Data Folder…', click: () => chooseDataFolder() },
         { type: 'separator' },
         { label: 'Open in Browser', click: () => serverURL && shell.openExternal(serverURL) },
-        { type: 'separator' },
-        { label: 'Allow Access from Phone (Home Wi-Fi)', type: 'checkbox', checked: phoneAccess(), click: () => togglePhoneAccess() },
+        { type: 'separator', visible: phoneAccessFeature() },
+        { label: 'Allow Access from Phone (Home Wi-Fi)', type: 'checkbox', checked: phoneAccess(), visible: phoneAccessFeature(), click: () => togglePhoneAccess() },
         { label: phoneAccessLabel(), enabled: false, visible: phoneAccess() },
-        { label: 'Phone Address…', enabled: phoneAccess(), click: () => showPhoneAddress() },
+        { label: 'Phone Address…', enabled: phoneAccess(), visible: phoneAccessFeature(), click: () => showPhoneAddress() },
         { type: 'separator' },
         { label: 'Forget Touch ID Sign-in', visible: isMac, click: () => forgetTouchIdFromMenu() },
         { type: 'separator', visible: isMac },
@@ -862,8 +883,10 @@ async function launch() {
     serverURL = started.url
     await waitUntilReady(serverURL)
     if (mainWindow) await mainWindow.loadURL(serverURL)
-    watchNetwork()
-    await syncPhoneAccess()
+    if (phoneAccessFeature()) {
+      watchNetwork()
+      await syncPhoneAccess()
+    }
     startUpdateChecks()
   } catch (error) {
     if (quitting) return
@@ -893,8 +916,8 @@ if (!app.requestSingleInstanceLock()) {
     runPendingInstall()
   })
   app.on('will-quit', event => {
-    if (!server) return
+    if (!server && !networkTimer && !relay) return
     event.preventDefault()
-    stopServer().then(() => app.quit())
+    stopPhoneAccess().then(stopServer).then(() => app.quit())
   })
 }
