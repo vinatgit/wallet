@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import type { SimilarMatch } from '@/lib/similar'
 import type { AccountData, TransactionData } from '@/lib/wallet-data'
-import { Icon, formatDay, usdExact } from './ui'
+import { Icon, formatDay } from './ui'
+import { useMoney } from './money'
 
 /** A checkbox that can also show a partly-selected (dash) state. */
 function Checkbox({ checked, indeterminate, onChange, label }: { checked: boolean; indeterminate: boolean; onChange: () => void; label: string }) {
@@ -34,6 +35,7 @@ export default function SimilarTransactionsDialog({
   onApply: (ids: number[]) => void
   onClose: () => void
 }) {
+  const money = useMoney()
   // Same-merchant matches start ticked; amount-only matches are weaker, so they start unticked.
   const [selected, setSelected] = useState<Set<number>>(() => new Set(matches.filter(m => m.sameMerchant).map(m => m.transaction.id)))
   const everythingOn = matches.length > 0 && matches.every(m => selected.has(m.transaction.id))
@@ -75,7 +77,7 @@ export default function SimilarTransactionsDialog({
               <td>{t.merchant || t.description}{sameMerchant && sameAmount && <em className="wallet-similar-badge">same amount</em>}</td>
               <td>{account?.nickname ?? '—'}</td>
               <td><span className="category-tag" style={{ backgroundColor: `${current.color}18`, color: current.color }}>{current.name}</span></td>
-              <td className={`amount ${t.direction === 'credit' ? 'wallet-credit' : ''}`}><strong>{t.direction === 'credit' ? '+' : ''}{usdExact.format(t.amount)}</strong></td>
+              <td className={`amount ${t.direction === 'credit' ? 'wallet-credit' : ''}`}><strong>{t.direction === 'credit' ? '+' : ''}{money.exact.format(t.amount)}</strong></td>
             </tr>
           })}</tbody>
         </table>
@@ -89,7 +91,7 @@ export default function SimilarTransactionsDialog({
         <button className="modal-close" onClick={onClose} aria-label="Close"><Icon name="x"/></button>
         <p className="section-label">SIMILAR TRANSACTIONS</p>
         <h2>Apply <span style={{ color: category.color }}>{category.name}</span> to these too?</h2>
-        <p>You set <strong>{source.merchant || source.description}</strong> ({usdExact.format(source.amount)}, {formatDay(source.date)}) to {category.name}. These transactions look related.</p>
+        <p>You set <strong>{source.merchant || source.description}</strong> ({money.exact.format(source.amount)}, {formatDay(source.date)}) to {category.name}. These transactions look related.</p>
         {matches.length > 1 && <label className="wallet-select-all">
           <Checkbox checked={everythingOn} indeterminate={!everythingOn && selected.size > 0} onChange={() => setGroup(matches, !everythingOn)} label="Select all suggestions"/>
           <span>Select all {matches.length} suggestions</span>

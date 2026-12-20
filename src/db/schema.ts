@@ -145,6 +145,8 @@ export const admins = sqliteTable('admins', {
   /** PBKDF2-SHA256 of the password (see src/lib/auth.ts). */
   hash: text('hash'),
   salt: text('salt'),
+  /** The home currency every amount is shown in (see src/lib/money.ts). Set once, when the account is created. */
+  currency: text('currency').notNull().default('USD'),
   loginAttempts: real('login_attempts').default(0),
   lockUntil: text('lock_until'),
   ...timestamps,

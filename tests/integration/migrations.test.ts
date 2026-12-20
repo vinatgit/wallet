@@ -41,7 +41,7 @@ async function shape(db: Opened) {
 
 const payloadEraSchema = fs.readFileSync(path.join(fixturesDir, 'payload-era-schema.sql'), 'utf8')
 
-const ALL_MIGRATIONS = ['0001_baseline', '0002_reimbursed']
+const ALL_MIGRATIONS = ['0001_baseline', '0002_reimbursed', '0003_home_currency']
 
 const WALLET_TABLES = ['admins', 'expense_categories', 'financial_accounts', 'holding_balances', 'holdings', 'media', 'statements', 'tax_returns', 'tax_returns_other_income', 'transactions', 'wallet_migrations']
 
@@ -104,7 +104,7 @@ describe('a database from the Payload versions of Wallet', () => {
     const db = await payloadEraDatabase()
     await db.migrate()
     expect(await tableNames(db)).toEqual(WALLET_TABLES)
-    expect(await db.rows('SELECT id, email, name, hash, salt FROM admins')).toEqual([{ id: 1, email: 'jane@example.com', name: 'Jane', hash: 'pbkdf2-sha256-v1:abc', salt: 'salt' }])
+    expect(await db.rows('SELECT id, email, name, hash, salt, currency FROM admins')).toEqual([{ id: 1, email: 'jane@example.com', name: 'Jane', hash: 'pbkdf2-sha256-v1:abc', salt: 'salt', currency: 'USD' }])
     expect((await db.rows('PRAGMA table_info(admins)')).map(c => c.name)).not.toContain('reset_password_token')
     expect(await db.rows('PRAGMA foreign_key_check')).toEqual([])
   })

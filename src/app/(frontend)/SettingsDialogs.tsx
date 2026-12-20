@@ -2,8 +2,10 @@
 
 import { useState } from 'react'
 import type { AccountData } from '@/lib/wallet-data'
+import { CURRENCIES } from '@/lib/money'
 import { changePassword, updateFinancialAccount, updateProfile, type ActionResult } from './actions'
 import Dropdown from './Dropdown'
+import { useMoney } from './money'
 import { Icon } from './ui'
 
 type Act = (action: () => Promise<ActionResult>, onSuccess?: () => void) => void
@@ -24,12 +26,15 @@ export function ProfileDialog({ name, email, notice, onClose, act, pending }: { 
   const [details, setDetails] = useState({ name, email })
   const [passwords, setPasswords] = useState({ current: '', next: '', confirm: '' })
   const mismatch = passwords.confirm !== '' && passwords.next !== passwords.confirm
+  const { currency } = useMoney()
+  const currencyName = CURRENCIES.find(c => c.code === currency)?.name
   return <Dialog label="YOUR ACCOUNT" title="Your details" onClose={onClose} pending={pending}>
     <p>Your name is used to recognise transfers between your own accounts when you import a statement.</p>
     {notice && <p className={`settings-notice ${notice.type}`} role="status">{notice.text}</p>}
     <form className="liability-form settings-form" onSubmit={event => { event.preventDefault(); act(() => updateProfile(details)) }}>
       <label className="wide"><span>Name</span><input name="name" autoComplete="name" value={details.name} onChange={event => setDetails({ ...details, name: event.target.value })} required/></label>
       <label className="wide"><span>Email</span><input name="email" type="email" autoComplete="username" value={details.email} onChange={event => setDetails({ ...details, email: event.target.value })} required/></label>
+      <label className="wide"><span>Home currency</span><input value={currencyName ? `${currency} · ${currencyName}` : currency} readOnly disabled/><small className="settings-hint">Chosen when the account was created. It can’t be changed.</small></label>
       <div className="wide settings-actions"><button className="btn secondary" type="submit" disabled={pending || (details.name === name && details.email === email)}>Save details</button></div>
     </form>
     <form className="liability-form settings-form" onSubmit={event => { event.preventDefault(); act(() => changePassword(passwords.current, passwords.next), () => setPasswords({ current: '', next: '', confirm: '' })) }}>

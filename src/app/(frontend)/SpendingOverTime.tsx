@@ -17,11 +17,10 @@ import {
   yearChange,
   type ChartRow,
 } from '@/lib/spending-chart'
+import { useMoney } from './money'
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const fullMonthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
-const usdCompact = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 })
 /** Categories shown before "Show all". */
 const TOP_CATEGORIES = 9
 
@@ -52,6 +51,7 @@ type Props = {
  * span; a month shows spending to date, so it can be compared day for day with another month.
  */
 export default function SpendingOverTime(props: Props) {
+  const money = useMoney()
   const { rows, year, period, selectedMonth: month, reimbursed, categoryOf } = props
   const [view, setView] = useState<'total' | 'category'>('total')
   const [compare, setCompare] = useState<MonthCompare>('previous')
@@ -151,7 +151,7 @@ export default function SpendingOverTime(props: Props) {
             return <button type="button" className="spend-card" key={id} title={`See ${category.name} transactions`} onClick={() => props.onShowCategory(id)}>
               <span className="spend-card-top">
                 <span className="spend-card-name"><i style={{ backgroundColor: category.color }}/>{category.name}</span>
-                <strong>{usd.format(total)}</strong>
+                <strong>{money.whole.format(total)}</strong>
               </span>
               <span className={`spend-card-change ${change === null || Math.abs(change) < 0.5 ? '' : change > 0 ? 'up' : 'down'}`}>
                 {change === null ? '\u00a0' : `${Math.abs(change) < 0.5 ? 'Same as' : `${change > 0 ? '↑' : '↓'} ${Math.abs(change).toFixed(0)}% vs`} ${changeLabel}${period === 'month' && lastDay < dayCount ? ' to date' : ''}`}
@@ -179,6 +179,7 @@ function BarChart({ labels, values, kind, onClick }: {
   kind: 'years' | 'months' | 'days'
   onClick: ((index: number) => void) | null
 }) {
+  const money = useMoney()
   const maxUp = Math.max(0, ...values)
   const maxDown = Math.max(0, ...values.map(value => -value))
   // One scale for both directions, so a -$200 bar is as long as a $200 bar.
@@ -191,16 +192,16 @@ function BarChart({ labels, values, kind, onClick }: {
   return <div className={`spend-bars ${kind}`}>
     {maxDown > 0 && <span className="wallet-zero-axis" style={{ bottom: `${downZone + 26}px` }}/>}
     {values.map((value, index) => {
-      const title = `${kind === 'days' ? `Day ${labels[index]}` : labels[index]}: ${usd.format(value)}`
+      const title = `${kind === 'days' ? `Day ${labels[index]}` : labels[index]}: ${money.whole.format(value)}`
       const bar = <span className={`bar current ${value < 0 ? 'negative' : ''}`} style={{ height: `${value === 0 ? 0 : Math.max(2, Math.abs(value) * scale)}px` }}/>
       const content = <>
         <span className="spend-zone up" style={{ height: `${upZone}px` }}>
-          {value >= 0 && kind !== 'days' && <span className="bar-value">{usdCompact.format(value)}</span>}
+          {value >= 0 && kind !== 'days' && <span className="bar-value">{money.compact.format(value)}</span>}
           {value >= 0 && bar}
         </span>
         {maxDown > 0 && <span className="spend-zone down" style={{ height: `${downZone}px` }}>
           {value < 0 && bar}
-          {value < 0 && kind !== 'days' && <span className="bar-value">{usdCompact.format(value)}</span>}
+          {value < 0 && kind !== 'days' && <span className="bar-value">{money.compact.format(value)}</span>}
         </span>}
         <span className="spend-label">{showLabel(index) ? labels[index] : ''}</span>
       </>
@@ -220,6 +221,7 @@ function Sparkline({ values, compare, length, color, labels, pointName, compareN
   pointName: (index: number) => string
   compareName: (index: number) => string
 }) {
+  const money = useMoney()
   // With a mouse, hovering shows the amounts at the nearest point (a tap on a phone opens the card instead).
   const [hovered, setHovered] = useState<number | null>(null)
   const all = [...values, ...(compare ?? [])]
@@ -246,7 +248,7 @@ function Sparkline({ values, compare, length, color, labels, pointName, compareN
   }
   const at = (value: number) => `${(y(value) / height) * 100}%`
   return <span className="spend-spark-wrap" onPointerMove={track} onPointerLeave={() => setHovered(null)}>
-    <svg className="spend-spark" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={values.map((value, index) => `${labels[index]} ${usd.format(value)}`).join(', ')}>
+    <svg className="spend-spark" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={values.map((value, index) => `${labels[index]} ${money.whole.format(value)}`).join(', ')}>
       <line x1="0" x2={width} y1={y(0)} y2={y(0)} className="spend-spark-base"/>
       {compared && <path d={path(compared)} className="spend-spark-compare" vectorEffect="non-scaling-stroke"/>}
       {values.length > 0 && <path d={`${path(values)}L${x(last)},${y(0)}L${x(0)},${y(0)}Z`} fill={color} opacity=".13"/>}
@@ -257,8 +259,8 @@ function Sparkline({ values, compare, length, color, labels, pointName, compareN
       {point.before !== null && <span className="spend-hover-dot compare" style={{ left: `${point.left}%`, top: at(point.before) }}/>}
       {point.value !== null && <span className="spend-hover-dot" style={{ left: `${point.left}%`, top: at(point.value), borderColor: color }}/>}
       <span className={`spend-hover-label ${point.left < 30 ? 'start' : point.left > 70 ? 'end' : ''}`} style={{ left: `${point.left}%` }}>
-        {point.value !== null && <span><i style={{ backgroundColor: color }}/>{pointName(hovered)} <b>{usd.format(point.value)}</b></span>}
-        {point.before !== null && <span><i className="dashed"/>{compareName(hovered)} <b>{usd.format(point.before)}</b></span>}
+        {point.value !== null && <span><i style={{ backgroundColor: color }}/>{pointName(hovered)} <b>{money.whole.format(point.value)}</b></span>}
+        {point.before !== null && <span><i className="dashed"/>{compareName(hovered)} <b>{money.whole.format(point.before)}</b></span>}
       </span>
     </span>}
   </span>

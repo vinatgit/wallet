@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import type { Client, Transaction } from '@libsql/client'
 import { baseline } from './migrations/0001_baseline'
 import { reimbursed } from './migrations/0002_reimbursed'
+import { homeCurrency } from './migrations/0003_home_currency'
 
 // Brings the database up to date when the server starts (see src/instrumentation.ts).
 //
@@ -14,7 +15,7 @@ import { reimbursed } from './migrations/0002_reimbursed'
 
 export type Migration = { name: string; up: (tx: Transaction) => Promise<void> }
 
-export const migrations: Migration[] = [baseline, reimbursed]
+export const migrations: Migration[] = [baseline, reimbursed, homeCurrency]
 
 /** The database file behind a file: URL, or null for other URLs (e.g. :memory:). */
 export function databaseFile(url: string): string | null {

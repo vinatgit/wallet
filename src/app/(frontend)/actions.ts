@@ -56,7 +56,7 @@ const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim
 
 export async function importStatement(form: FormData): Promise<ActionResult> {
   return run(async () => {
-    const { db, userName } = await signedIn()
+    const { db, userName, account: owner } = await signedIn()
     const file = form.get('file')
     if (!(file instanceof File) || !file.size) throw new Error('Choose a CSV file to import.')
     if (file.size > 10 * 1024 * 1024) throw new Error('The CSV must be smaller than 10 MB.')
@@ -82,7 +82,7 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
           institution,
           accountType: accountType as (typeof ACCOUNT_TYPES)[number],
           lastFour: text(form, 'accountLastFour').slice(0, 4) || null,
-          currency: 'USD',
+          currency: owner.currency,
           active: true,
         })
         .returning({ id: financialAccounts.id })

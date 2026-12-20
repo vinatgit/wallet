@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from 'react'
 import { walletDesktop } from '@/lib/desktop-bridge'
+import { CURRENCIES, DEFAULT_CURRENCY } from '@/lib/money'
 import { createAccountAction, signInAction, type AuthState } from './auth-actions'
 
 // The sign-in and create-account forms. The autocomplete values let Safari and iCloud Keychain
@@ -77,6 +78,13 @@ export default function AuthForm({ mode }: { mode: 'sign-in' | 'create' }) {
         <label><span>Email</span><input ref={email} name="email" type="email" autoComplete={create ? 'email' : 'username'} defaultValue={state.email} required autoFocus={!create} autoCapitalize="none" spellCheck={false}/></label>
         <label><span>Password</span><input ref={password} name="password" type="password" autoComplete={create ? 'new-password' : 'current-password'} minLength={create ? 8 : undefined} required/></label>
         {create && <label><span>Confirm password</span><input name="confirmPassword" type="password" autoComplete="new-password" required/></label>}
+        {create && <label>
+          <span>Home currency</span>
+          <select name="currency" defaultValue={state.currency || DEFAULT_CURRENCY} required>
+            {CURRENCIES.map(currency => <option key={currency.code} value={currency.code}>{currency.code} · {currency.name}</option>)}
+          </select>
+          <small className="auth-hint">All amounts are shown in this currency. It can’t be changed later.</small>
+        </label>}
         {offerToSave && <label className="auth-check"><input type="checkbox" checked={saveForTouchId} onChange={event => setSaveForTouchId(event.target.checked)}/><span>Use Touch ID to sign in next time</span></label>}
         <button className="btn primary full" type="submit" disabled={pending}>{pending ? (create ? 'Creating…' : 'Signing in…') : create ? 'Create account' : 'Sign in'}</button>
         {!create && touchId.savedEmail && <button className="btn secondary full" type="button" disabled={pending} onClick={() => void signInWithTouchId()}>Sign in with Touch ID</button>}

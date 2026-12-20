@@ -28,8 +28,8 @@ import SpendingOverTime from './SpendingOverTime'
 import { buildGrids, fastestGrowing } from '@/lib/spending-chart'
 import { findSimilar, merchantKey, merchantLabel, type SimilarMatch } from '@/lib/similar'
 import { NON_SPENDING_CATEGORIES, applyChoice, canReimburse, choiceOf, isSpendingKind, reimbursedPart, spendValue } from '@/lib/categorize'
-import { Icon, KIND_LABELS, formatDay, usdExact } from './ui'
-
+import { Icon, KIND_LABELS, formatDay } from './ui'
+import { useMoney } from './money'
 
 // ---------- Formatting and calculation helpers ----------
 
@@ -37,8 +37,6 @@ import { Icon, KIND_LABELS, formatDay, usdExact } from './ui'
 const NO_CHOICE = 'pick'
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const fullMonthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
-const usdCompact = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 })
 
 const UNCATEGORIZED = { id: -1, name: 'Uncategorized', color: '#a9b2b5' }
 const ACCOUNT_COLORS = ['#31515d', '#c77c4d', '#6f6684', '#4e7980', '#c5a14d', '#8c76a3']
@@ -68,8 +66,8 @@ function percentChange(current: number, previous: number) {
 
 // ---------- App ----------
 
-
 export default function WalletApp({ data, userName, userEmail }: { data: WalletData; userName: string; userEmail: string }) {
+  const money = useMoney()
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [notice, setNotice] = useState<{ type: 'ok' | 'error'; text: string } | null>(null)
@@ -278,7 +276,6 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     return best
   })()
 
-
   // ---------- Transaction table ----------
 
   const query = search.trim().toLowerCase()
@@ -436,8 +433,6 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
   // ---------- Net worth and tax ----------
 
-
-
   // ---------- Modals ----------
 
   const rowsPerStatement = useMemo(() => {
@@ -465,7 +460,6 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   function openImport() {
     setImportOpen(true)
   }
-
 
   function chooseDataFlow(type: 'statement' | 'networth' | 'tax') {
     setAddDataOpen(false)
@@ -597,7 +591,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         <section className="metric-grid">
           <article className="metric-card featured">
             <div className="metric-icon"><Icon name="wallet"/></div>
-            <p>{period === 'all' ? `All-time ${measure}` : period === 'year' ? `${year} ${measure}` : `${monthNames[selectedMonth]} ${year} ${measure}`}</p><h2>{usd.format(periodTotal)}</h2>
+            <p>{period === 'all' ? `All-time ${measure}` : period === 'year' ? `${year} ${measure}` : `${monthNames[selectedMonth]} ${year} ${measure}`}</p><h2>{money.whole.format(periodTotal)}</h2>
             <div className={`delta ${periodChange === null ? 'neutral' : periodChange > 0 ? 'up' : 'down'}`}>
               {period === 'all' ? <>{firstSpending ? <>{monthNames[monthOf(firstSpending)]} {yearOf(firstSpending)} <span>first transaction</span></> : 'Nothing yet'}</>
                 : periodChange === null ? <>No prior {period} data</> : <>{periodChange > 0 ? '↑' : '↓'} {Math.abs(periodChange).toFixed(1)}% <span>vs. prior {period}</span></>}
@@ -605,9 +599,9 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           </article>
           <article className="metric-card">
             <div className="metric-icon"><Icon name="calendar"/></div>
-            <p>{period === 'all' ? `Yearly average · ${yearsLabel}` : period === 'month' ? 'Daily average' : 'Monthly average'}</p><h2>{usd.format(averageValue)}</h2>
+            <p>{period === 'all' ? `Yearly average · ${yearsLabel}` : period === 'month' ? 'Daily average' : 'Monthly average'}</p><h2>{money.whole.format(averageValue)}</h2>
             <div className="delta neutral">{period === 'all' ? (years.length > 1
-              ? <>{usd.format(latestSoFar)} <span>in {latestYear} vs {usd.format(previousSameMonths)} in {latestYear - 1}{sameMonthsLabel}</span></>
+              ? <>{money.whole.format(latestSoFar)} <span>in {latestYear} vs {money.whole.format(previousSameMonths)} in {latestYear - 1}{sameMonthsLabel}</span></>
               : <>{allMonthsWithSpending} <span>month{allMonthsWithSpending === 1 ? '' : 's'} with {reimbursedOnly ? 'reimbursements' : 'spending'}</span></>)
               : period === 'year' ? <>{monthsWithSpending} <span>month{monthsWithSpending === 1 ? '' : 's'} with {reimbursedOnly ? 'reimbursements' : 'spending'}</span></> : <>{daysInMonth(year, selectedMonth)} <span>days</span></>}</div>
           </article>
@@ -623,14 +617,14 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             <p>Biggest change vs. {priorLabel}</p>
             <h2 className="wallet-metric-name" title={biggestChange?.name}>{biggestChange?.name ?? '—'}</h2>
             <div className={`delta ${biggestChange && biggestChange.change < 0 ? 'wallet-delta-down' : biggestChange ? '' : 'neutral'}`}>{biggestChange
-              ? <>{biggestChange.change > 0 ? '↑' : '↓'} {usd.format(Math.abs(biggestChange.change))} <span>{usd.format(biggestChange.before)} → {usd.format(biggestChange.now)}</span></>
+              ? <>{biggestChange.change > 0 ? '↑' : '↓'} {money.whole.format(Math.abs(biggestChange.change))} <span>{money.whole.format(biggestChange.before)} → {money.whole.format(biggestChange.now)}</span></>
               : <>No {period === 'month' ? 'prior month' : 'prior year'} data</>}</div>
           </article>}
           <article className="metric-card">
             <div className="metric-icon"><Icon name="receipt"/></div>
             <p>Most frequent merchant</p><h2 className="wallet-metric-name" title={topMerchant?.label}>{topMerchant?.label ?? '—'}</h2>
             <div className="delta neutral">{topMerchant
-              ? <>{topMerchant.visits} visit{topMerchant.visits === 1 ? '' : 's'} <span>{usd.format(topMerchant.total)}</span></>
+              ? <>{topMerchant.visits} visit{topMerchant.visits === 1 ? '' : 's'} <span>{money.whole.format(topMerchant.total)}</span></>
               : 'No purchases'}</div>
           </article>
         </section>
@@ -662,7 +656,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
                 title={`See ${c.name} transactions`}
                 onClick={() => showCategoryTransactions(c.id === -1 ? 'none' : String(c.id))}
               >
-                <div className="category-meta"><span>{c.name}</span><strong>{usd.format(c.value)}</strong></div>
+                <div className="category-meta"><span>{c.name}</span><strong>{money.whole.format(c.value)}</strong></div>
                 <div className="category-track"><span style={{ width: `${periodTotal > 0 ? Math.min(100, (c.value / periodTotal) * 100) : 0}%`, backgroundColor: c.color }}></span></div>
                 <small>{periodTotal > 0 ? Math.round((c.value / periodTotal) * 100) : 0}%</small>
               </button>)}
@@ -733,10 +727,10 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
                         const reimbursed = reimbursedPart(t)
                         const amount = <div className="amount-figures">
                           <div className="amount-line">
-                            {reimbursed > 0 && <s className="amount-original">{usdExact.format(t.amount)}</s>}
-                            <strong>{t.direction === 'credit' ? '+' : ''}{usdExact.format(t.amount - reimbursed)}</strong>
+                            {reimbursed > 0 && <s className="amount-original">{money.exact.format(t.amount)}</s>}
+                            <strong>{t.direction === 'credit' ? '+' : ''}{money.exact.format(t.amount - reimbursed)}</strong>
                           </div>
-                          {reimbursed > 0 && <span className="reimbursed-tag">Reimbursed {usdExact.format(reimbursed)}</span>}
+                          {reimbursed > 0 && <span className="reimbursed-tag">Reimbursed {money.exact.format(reimbursed)}</span>}
                         </div>
                         // Rows without the ••• button keep its space, so every amount lines up.
                         if (!canReimburse(t)) return <div className="amount-cell">{amount}<span className="row-more-space" aria-hidden="true"/></div>
@@ -758,7 +752,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             </table>
           </div>
           <div className="table-footer">
-            <span>{reimbursedOnly && <><strong className="reimbursed-total">{usdExact.format(sum(tableRows.map(reimbursedPart)))} reimbursed</strong> · </>}{activeView === 'overview'
+            <span>{reimbursedOnly && <><strong className="reimbursed-total">{money.exact.format(sum(tableRows.map(reimbursedPart)))} reimbursed</strong> · </>}{activeView === 'overview'
               ? `Showing the latest ${displayedTransactions.length} of ${tableRows.length} transactions`
               : tableRows.length ? `Showing ${(currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, tableRows.length)} of ${tableRows.length} transactions` : 'No transactions'}</span>
             {activeView === 'overview'
@@ -938,7 +932,6 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <button className="btn secondary full" onClick={() => setCategoryManagerOpen(false)}>Done</button>
         </section>
       </div>}
-
 
       {showProfile && <ProfileDialog name={userName} email={userEmail} notice={notice} onClose={() => { setShowProfile(false); setNotice(null) }} act={act} pending={pending}/>}
       {editingAccount && <EditAccountDialog account={editingAccount} onClose={() => setEditingAccount(null)} act={act} pending={pending}/>}
