@@ -304,7 +304,9 @@ undone.
   count.
 - **Tax returns**: one column per tax year with W-2 wages, interest income, capital gains,
   any other income lines you add, tax paid, the effective tax rate and after-tax income.
-  Use **+ Add tax return**, or click a value to edit that year.
+  Use **+ Add tax return**, or click a value to edit that year. In a rupee (INR) Wallet the
+  section follows India instead: financial years (FY 2025–26, April to March), gross salary
+  from Form 16, and tax paid as TDS, advance and self-assessment tax from Form 26AS / AIS.
 - Charts of assets, liabilities and net worth, and of income and tax by year. Hover a year
   for its figures.
 

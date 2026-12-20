@@ -30,6 +30,7 @@ import { findSimilar, merchantKey, merchantLabel, type SimilarMatch } from '@/li
 import { NON_SPENDING_CATEGORIES, applyChoice, canReimburse, choiceOf, isSpendingKind, reimbursedPart, spendValue } from '@/lib/categorize'
 import { Icon, KIND_LABELS, formatDay } from './ui'
 import { useMoney } from './money'
+import { taxFormsFor } from '@/lib/tax-forms'
 
 // ---------- Formatting and calculation helpers ----------
 
@@ -842,7 +843,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <div className="data-flow-grid">
             <button onClick={() => chooseDataFlow('statement')}><span><Icon name="upload"/></span><div><strong>Bank statement</strong><small>Import bank or credit-card transactions</small></div><b>→</b></button>
             <button onClick={() => chooseDataFlow('networth')}><span><Icon name="wallet"/></span><div><strong>Account balances</strong><small>Bank, investment and loan balances for net worth</small></div><b>→</b></button>
-            <button onClick={() => chooseDataFlow('tax')}><span><Icon name="receipt"/></span><div><strong>Tax return details</strong><small>A year&apos;s wages, interest, capital gains and tax paid</small></div><b>→</b></button>
+            <button onClick={() => chooseDataFlow('tax')}><span><Icon name="receipt"/></span><div><strong>Tax return details</strong><small>{taxFormsFor(money.currency).cardSummary}</small></div><b>→</b></button>
           </div>
         </section>
       </div>}
