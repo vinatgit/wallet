@@ -477,6 +477,19 @@ describe('updates', () => {
     }))
   })
 
+  it('on Windows, Download opens the Windows installer', async () => {
+    const exe = `https://github.com/vinatgit/wallet/releases/download/v1.2.0/Wallet-Setup-${process.arch}.exe`
+    ;(latest.body as { assets: object[] }).assets.push({ name: `Wallet-Setup-${process.arch}.exe`, browser_download_url: exe })
+    const realPlatform = process.platform
+    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
+    try {
+      const { app } = await launched({ answers: { messageBox: [0] } })
+      await eventually(() => expect(app.electron.shell.openExternal).toHaveBeenCalledWith(exe))
+    } finally {
+      Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
+    }
+  })
+
   it('checks again while open, but offers each version only once', async () => {
     vi.stubEnv('WALLET_UPDATE_INTERVAL_MS', '50')
     latest.body = { tag_name: 'v1.0.1', html_url: 'https://github.com/vinatgit/wallet/releases/tag/v1.0.1', assets: [] }

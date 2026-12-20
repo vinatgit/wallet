@@ -552,7 +552,7 @@ function isNewer(candidate, current) {
   return false
 }
 
-/** The latest release: its version and where to download it (this Mac's disk image if listed). */
+/** The latest release: its version and where to download it (this computer's installer if listed). */
 async function latestRelease() {
   const response = await fetch(latestReleaseURL(), {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Wallet-desktop' },
@@ -568,8 +568,10 @@ async function latestRelease() {
   }
   const dmgName = `Wallet-${process.arch}.dmg`
   const dmg = assetURL(dmgName)
+  // Windows downloads its installer; macOS (and anything else) the disk image.
+  const installer = process.platform === 'win32' ? assetURL(`Wallet-Setup-${process.arch}.exe`) : dmg
   const page = typeof release.html_url === 'string' && release.html_url.startsWith('https://') ? release.html_url : null
-  return { version, download: dmg ?? page, page, dmg, dmgName, sums: assetURL('SHA256SUMS.txt') }
+  return { version, download: installer ?? page, page, dmg, dmgName, sums: assetURL('SHA256SUMS.txt') }
 }
 
 let checkingForUpdate = false

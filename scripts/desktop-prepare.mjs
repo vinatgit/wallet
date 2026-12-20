@@ -19,13 +19,15 @@ if (!fs.existsSync(path.join(standalone, 'server.js'))) {
  * points them at absolute paths in this checkout, so each link is rewritten as a relative one
  * inside the copy (keeping one copy of every package). A link that points outside the build
  * is replaced by a copy of its target.
+ * On Windows every link is replaced by a copy, because the installer can't hold links. (The
+ * Windows build installs packages without pnpm's links, so only Next's few aliases are left.)
  */
 function copyServer(from, to) {
   const entry = fs.lstatSync(from)
   if (entry.isSymbolicLink()) {
     const target = fs.realpathSync(from)
     const inside = path.relative(standalone, target)
-    if (!inside.startsWith('..') && !path.isAbsolute(inside)) {
+    if (process.platform !== 'win32' && !inside.startsWith('..') && !path.isAbsolute(inside)) {
       const type = fs.statSync(target).isDirectory() ? 'dir' : 'file'
       fs.symlinkSync(path.relative(path.dirname(to), path.join(out, inside)), to, type)
     } else {
