@@ -1,4 +1,9 @@
-// Installs a new Wallet release on macOS without the browser.
+// Installs a new Wallet release without the browser, on macOS and Windows.
+//
+// Windows: the release's installer is downloaded and checked against SHA256SUMS.txt the same way.
+// A file Node downloads has no "downloaded from the internet" mark, so SmartScreen doesn't stop
+// it. Once Wallet quits, the installer runs silently over the installed copy (keeping your data)
+// and, if asked, opens Wallet again. The steps below are the macOS ones.
 //
 // Wallet is signed ad hoc, so macOS asks you to allow it (Privacy & Security → Open Anyway) when
 // it was downloaded by a browser: browsers put a "quarantine" flag on what they download, and
@@ -150,4 +155,33 @@ function launchInstaller({ staged, bundle, dir, pid, relaunch, logFile }) {
   return child
 }
 
-module.exports = { findChecksum, downloadVerified, appBundlePath, cannotReplace, prepareUpdate, launchInstaller, INSTALL_SCRIPT }
+/**
+ * Windows: starts the downloaded installer silently, on its own so it keeps going after Wallet
+ * quits. /S is a silent install, --updated keeps the existing shortcuts, and --force-run opens
+ * Wallet when it's done. The installer waits for (or closes) the running Wallet itself.
+ */
+function launchWindowsInstaller({ installer, relaunch, logFile, spawnImpl = spawn }) {
+  const args = ['/S', '--updated', ...(relaunch ? ['--force-run'] : [])]
+  try {
+    fs.mkdirSync(path.dirname(logFile), { recursive: true })
+    fs.appendFileSync(logFile, `${new Date().toISOString()}: running ${installer} ${args.join(' ')}\n`)
+  } catch {
+    // The log is only for troubleshooting.
+  }
+  const child = spawnImpl(installer, args, { detached: true, stdio: 'ignore', windowsHide: true })
+  child.unref()
+  return child
+}
+
+/** Removes update downloads left in `tmpDir` by earlier runs (on Windows the installer stays). */
+function removeOldDownloads(tmpDir) {
+  try {
+    for (const name of fs.readdirSync(tmpDir)) {
+      if (name.startsWith('wallet-update-')) fs.rmSync(path.join(tmpDir, name), { recursive: true, force: true })
+    }
+  } catch {
+    // Nothing to tidy.
+  }
+}
+
+module.exports = { findChecksum, downloadVerified, appBundlePath, cannotReplace, prepareUpdate, launchInstaller, launchWindowsInstaller, removeOldDownloads, INSTALL_SCRIPT }

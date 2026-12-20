@@ -19,6 +19,8 @@ const updater = require('../../desktop/updater.cjs') as {
   cannotReplace: (bundle: string) => string | null
   prepareUpdate: (options: { dmg: string; dir: string; version: string; runCommand: (command: string, args: string[]) => Promise<string> }) => Promise<string>
   launchInstaller: (options: { staged: string; bundle: string; dir: string; pid: number; relaunch: boolean; logFile: string }) => unknown
+  launchWindowsInstaller: (options: { installer: string; relaunch: boolean; logFile: string; spawnImpl: (command: string, args: string[], options: object) => { unref: () => void } }) => unknown
+  removeOldDownloads: (tmpDir: string) => void
 }
 
 let root: string
@@ -198,5 +200,35 @@ describe('the install script', () => {
     expect(fs.readFileSync(path.join(bundle, 'version'), 'utf8')).toBe('old')
     expect(fs.readdirSync(path.dirname(bundle))).toEqual(['Wallet.app'])
     expect(fs.existsSync(path.join(root, 'opened'))).toBe(false)
+  })
+})
+
+describe('Windows', () => {
+  it('runs the installer silently, on its own, and opens Wallet afterwards only when asked', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallet-win-'))
+    const logFile = path.join(dir, 'logs', 'update.log')
+    const calls: Array<[string, string[], object]> = []
+    const unref = vi.fn()
+    const spawnImpl = (command: string, args: string[], options: object) => {
+      calls.push([command, args, options])
+      return { unref }
+    }
+    updater.launchWindowsInstaller({ installer: 'C:\\Temp\\Wallet-Setup-x64.exe', relaunch: true, logFile, spawnImpl })
+    updater.launchWindowsInstaller({ installer: 'C:\\Temp\\Wallet-Setup-x64.exe', relaunch: false, logFile, spawnImpl })
+    expect(calls[0]).toEqual(['C:\\Temp\\Wallet-Setup-x64.exe', ['/S', '--updated', '--force-run'], expect.objectContaining({ detached: true, stdio: 'ignore' })])
+    expect(calls[1][1]).toEqual(['/S', '--updated'])
+    expect(unref).toHaveBeenCalledTimes(2)
+    expect(fs.readFileSync(logFile, 'utf8')).toContain('Wallet-Setup-x64.exe /S --updated --force-run')
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('tidies up earlier update downloads only', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wallet-tmp-'))
+    fs.mkdirSync(path.join(tmp, 'wallet-update-abc'))
+    fs.writeFileSync(path.join(tmp, 'wallet-update-abc', 'Wallet-Setup-x64.exe'), 'x')
+    fs.mkdirSync(path.join(tmp, 'something-else'))
+    updater.removeOldDownloads(tmp)
+    expect(fs.readdirSync(tmp)).toEqual(['something-else'])
+    fs.rmSync(tmp, { recursive: true, force: true })
   })
 })

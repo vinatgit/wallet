@@ -72,8 +72,12 @@ there's a newer version it shows **Wallet x.y.z is available**. **Later** waits 
 launch to ask again about that version, **Skip This Version** stops the prompt for it altogether,
 and **Wallet → Check for Updates…** (**Help → Check for Updates…** on Windows) checks at any time.
 
-On Windows, **Download** opens the new installer in your browser; run it and it replaces the
-old version, keeping your data.
+On Windows, **Install** downloads the new installer and checks its SHA-256 against the release's
+`SHA256SUMS.txt`. When you choose **Restart Now** (or the next time you quit, if you choose
+**Later**), Wallet quits, the installer runs silently over the old version, and Wallet opens
+again. Your data stays where it is, and SmartScreen doesn't ask again, because it only checks
+files a browser downloaded. A line is added to `%APPDATA%\Wallet\logs\update.log` for each
+install. If the download fails, Wallet offers to open it in your browser instead.
 
 On a Mac, **Install** updates Wallet in place:
 
