@@ -25,10 +25,26 @@ function merchantWords(description: string) {
   return text.split(/\s+/).filter(word => word.length > 1 && !NOISE.has(word))
 }
 
+/**
+ * Apps that pass your money on to someone else. The name says nothing about what you paid for
+ * (every Venmo payment reads "VENMO PAYMENT"), so only the amount can tell two payments apart.
+ * "PAYPAL *SPOTIFY" is not one of these: the prefix is dropped and Spotify is the merchant.
+ */
+const PLATFORMS: Record<string, string> = { venmo: 'Venmo', zelle: 'Zelle', paypal: 'PayPal', cashapp: 'Cash App', 'cash app': 'Cash App', upi: 'UPI', 'apple cash': 'Apple Cash' }
+
+/** The payment app a description is for ("venmo", "cash app", …), or null for an ordinary merchant. */
+export function platformOf(description: string): string | null {
+  const words = merchantWords(description)
+  const name = [words.slice(0, 2).join(' '), words[0]].find(candidate => candidate !== undefined && candidate in PLATFORMS)
+  return name === undefined ? null : name === 'cashapp' ? 'cash app' : name
+}
+
 /** A readable merchant name for display: "COSTCO WHSE #0001 SEATTLE WA" → "Costco Whse". */
 export function merchantLabel(description: string) {
   const lower = description.toLowerCase()
   if (/^(aplpay\s+)?(amzn|amazon|amz\*?)\b|^(aplpay\s+)?amz\*/.test(lower) || lower.includes('amazon.com')) return 'Amazon'
+  const platform = platformOf(description)
+  if (platform) return PLATFORMS[platform]
   const words = merchantWords(description).slice(0, 2)
   return words.length ? words.map(word => word[0].toUpperCase() + word.slice(1)).join(' ') : description.trim()
 }
@@ -36,25 +52,35 @@ export function merchantLabel(description: string) {
 export function merchantKey(description: string) {
   const lower = description.toLowerCase().trim()
   if (/^(aplpay\s+)?(amzn|amazon|amz\*?)\b|^(aplpay\s+)?amz\*/.test(lower) || lower.includes('amazon.com')) return 'amazon'
+  const platform = platformOf(description)
+  if (platform) return platform
   const words = merchantWords(description)
     // "joe's", "joes" and "joe" should match.
     .map(word => (word.length > 3 ? word.replace(/s$/, '') : word))
   return words.slice(0, 2).join(' ')
 }
 
-export type SimilarMatch = { transaction: TransactionData; sameMerchant: boolean; sameAmount: boolean }
+export type SimilarMatch = {
+  transaction: TransactionData
+  sameMerchant: boolean
+  sameAmount: boolean
+  /** Whether the row starts ticked: the same merchant, and for a payment app the same amount too. */
+  likely: boolean
+}
 
 /** Rows that share a merchant and/or the exact amount with `source`, excluding ones already set to `choice`. */
 export function findSimilar(source: TransactionData, all: TransactionData[], choice: string): SimilarMatch[] {
   const key = merchantKey(source.merchant || source.description)
   const cents = Math.round(source.amount * 100)
+  // Two Venmo payments are only alike when the amount matches too.
+  const platform = platformOf(source.merchant || source.description) !== null
   return all
     .filter(t => t.id !== source.id && choiceOf(t) !== choice)
-    .map(t => ({
-      transaction: t,
-      sameMerchant: key !== '' && merchantKey(t.merchant || t.description) === key,
-      sameAmount: Math.round(t.amount * 100) === cents && t.direction === source.direction,
-    }))
+    .map(t => {
+      const sameMerchant = key !== '' && merchantKey(t.merchant || t.description) === key
+      const sameAmount = Math.round(t.amount * 100) === cents && t.direction === source.direction
+      return { transaction: t, sameMerchant, sameAmount, likely: sameMerchant && (!platform || sameAmount) }
+    })
     .filter(match => match.sameMerchant || match.sameAmount)
     .sort((a, b) => {
       const score = (m: SimilarMatch) => (m.sameMerchant ? 2 : 0) + (m.sameAmount ? 1 : 0)

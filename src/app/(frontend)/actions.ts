@@ -10,6 +10,7 @@ import {
   holdingBalances,
   holdings,
   media,
+  settings,
   statements,
   taxReturns,
   taxReturnsOtherIncome,
@@ -17,13 +18,13 @@ import {
   type Database,
   admins,
 } from '@/db'
-import { applyChoice, canReimburse, isSpendingKind, isValidChoice } from '@/lib/categorize'
-import { bankCategoryNames, holderNamesFromText, parseStatementCSV } from '@/lib/statement-import'
-import { learnFromHistory, suggestFromHistory } from '@/lib/learning'
+import { applyChoice, canReimburse, isValidChoice } from '@/lib/categorize'
+import { holderNamesFromText, parseStatementCSV } from '@/lib/statement-import'
+import { learnFromHistory, resolveImportRow } from '@/lib/learning'
 import { checkPassword, hashPassword, normalizeEmail, verifyPassword } from '@/lib/auth'
 import { currentAccount, startSession } from '@/lib/session'
 import { deleteUpload, saveUpload } from '@/lib/uploads'
-import { isManual } from '@/lib/wallet-data'
+import { PLATFORM_LIMIT_KEY, loadSettings } from '@/lib/wallet-data'
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string }
 
@@ -51,6 +52,25 @@ function found<T>(row: T | undefined): T {
 }
 
 const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim()
+
+/** The categories picked in the import preview: row position → choice. Anything unreadable or unknown is ignored. */
+function pickedChoices(json: string, knownCategoryIds: Set<number>) {
+  const picked = new Map<number, string>()
+  if (!json) return picked
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(json)
+  } catch {
+    return picked
+  }
+  if (!parsed || typeof parsed !== 'object') return picked
+  for (const [index, choice] of Object.entries(parsed)) {
+    if (!/^\d+$/.test(index) || typeof choice !== 'string' || !isValidChoice(choice)) continue
+    if (/^\d+$/.test(choice) && !knownCategoryIds.has(Number(choice))) continue
+    picked.set(Number(index), choice)
+  }
+  return picked
+}
 
 // ---------- Statement import ----------
 
@@ -132,23 +152,27 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
     const categories = await db.select().from(expenseCategories)
     const categoryIds = new Map(categories.map(row => [row.name.trim().toLowerCase(), row.id]))
 
-    // Reuse your past categorization: same merchant → same category (or Transfer / Income).
-    const learned = learnFromHistory(history.map(row => ({
+    // Reuse your past categorization where your own choices are clear (see src/lib/learning.ts).
+    const rules = learnFromHistory(history.map(row => ({
       description: row.description,
       merchant: row.merchant ?? '',
       kind: row.kind,
       categoryId: row.categoryId,
-      date: row.date.slice(0, 10),
-      manual: isManual(row),
+      amount: row.amount,
+      direction: row.direction,
+      manual: Boolean(row.handSet),
       bankCategory: row.bankCategory ?? '',
     })))
+    const { platformLimit } = await loadSettings(db)
     const knownCategoryIds = new Set(categories.map(row => row.id))
+    // Categories you picked in the preview, by the row's position in the file.
+    const picked = pickedChoices(text(form, 'choices'), knownCategoryIds)
     let learnedCount = 0
 
     const occurrences = new Map<string, number>()
     const newRows: Array<typeof transactions.$inferInsert> = []
     let duplicates = 0
-    for (const row of rows) {
+    for (const [index, row] of rows.entries()) {
       // Identical rows within one file are legitimate (two coffees, same day), so number them.
       const baseKey = `${accountId}|${row.date}|${row.direction}|${Math.round(row.amount * 100)}|${row.description.toLowerCase().replace(/\s+/g, ' ')}`
       const occurrence = (occurrences.get(baseKey) ?? 0) + 1
@@ -159,20 +183,10 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
         continue
       }
 
-      let kind = row.kind
-      let categoryId: number | null = null
-      const suggestion = suggestFromHistory(row, learned)
-      const suggested = suggestion ? applyChoice(row, suggestion.choice) : null
-      if (suggested && (suggested.categoryId === null || knownCategoryIds.has(suggested.categoryId))) {
-        kind = suggested.kind
-        categoryId = suggested.categoryId
-        learnedCount += 1
-      } else if (row.category && isSpendingKind(row.kind)) {
-        for (const name of bankCategoryNames(row.category).candidates) {
-          categoryId = categoryIds.get(name.toLowerCase()) ?? null
-          if (categoryId !== null) break
-        }
-      }
+      const choice = picked.get(index)
+      const resolved = resolveImportRow(row, rules, { categoryIds, platformLimit })
+      const { kind, categoryId } = choice === undefined ? resolved : applyChoice(row, choice)
+      if (choice === undefined && (resolved.source === 'amount' || resolved.source === 'merchant' || resolved.source === 'bank')) learnedCount += 1
 
       newRows.push({
         accountId,
@@ -186,6 +200,8 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
         categoryId: kind === 'transfer' ? null : categoryId,
         bankCategory: row.category || null,
         externalId,
+        // A category you picked in the preview is your own choice; one the app filled in is not.
+        handSet: choice !== undefined && choice !== '',
       })
     }
 
@@ -317,7 +333,11 @@ export async function undoStatement(statementId: number): Promise<ActionResult> 
 
 // ---------- Transactions and categories ----------
 
-export async function categorizeTransactions(transactionIds: number[], choice: string): Promise<ActionResult> {
+/**
+ * Sets the category (or Transfer / Income) of some transactions. This counts as your own choice,
+ * which imports learn from; `byHand: false` is for putting back a category the app had filled in.
+ */
+export async function categorizeTransactions(transactionIds: number[], choice: string, byHand = true): Promise<ActionResult> {
   return run(async () => {
     const { db } = await signedIn()
     if (!isValidChoice(choice)) throw new Error('Unknown category.')
@@ -331,7 +351,7 @@ export async function categorizeTransactions(transactionIds: number[], choice: s
         const next = applyChoice({ kind: row.kind, direction: row.direction }, choice)
         // A reimbursement only applies to spending, so it goes if the row becomes a transfer or income.
         const reimbursed = canReimburse({ kind: next.kind, direction: row.direction }) ? row.reimbursed : null
-        await tx.update(transactions).set({ kind: next.kind, categoryId: next.categoryId, reimbursed }).where(eq(transactions.id, row.id))
+        await tx.update(transactions).set({ kind: next.kind, categoryId: next.categoryId, reimbursed, handSet: byHand && choice !== '' }).where(eq(transactions.id, row.id))
       }
     })
     return ids.length > 1 ? { ok: true, message: `Updated ${rows.length} transactions.` } : { ok: true }
@@ -343,9 +363,7 @@ export async function setReimbursed(transactionId: number, amount: number | null
   return run(async () => {
     const { db } = await signedIn()
     const row = found((await db.select().from(transactions).where(eq(transactions.id, transactionId)))[0])
-    // updated_at is kept as it was: it marks rows whose category you chose, which category
-    // suggestions learn from, and a reimbursement says nothing about the category.
-    const save = (reimbursed: number | null) => db.update(transactions).set({ reimbursed, updatedAt: row.updatedAt }).where(eq(transactions.id, row.id))
+    const save = (reimbursed: number | null) => db.update(transactions).set({ reimbursed }).where(eq(transactions.id, row.id))
     if (amount === null) {
       await save(null)
       return { ok: true }
@@ -356,6 +374,17 @@ export async function setReimbursed(transactionId: number, amount: number | null
     if (cents > Math.round(row.amount * 100)) throw new Error('The reimbursement can’t be more than the purchase.')
     await save(cents / 100)
     return { ok: true }
+  })
+}
+
+/** Sets the amount above which Venmo, Zelle and similar payments are left for you to categorize. */
+export async function savePlatformLimit(amount: number): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    if (!Number.isFinite(amount) || amount < 0) throw new Error('Enter an amount of zero or more.')
+    const value = String(Math.round(amount * 100) / 100)
+    await db.insert(settings).values({ key: PLATFORM_LIMIT_KEY, value }).onConflictDoUpdate({ target: settings.key, set: { value } })
+    return { ok: true, message: 'Saved.' }
   })
 }
 
@@ -377,7 +406,7 @@ export async function deleteCategory(categoryId: number): Promise<ActionResult> 
     const { db } = await signedIn()
     const category = found((await db.select().from(expenseCategories).where(eq(expenseCategories.id, categoryId)))[0])
     const count = await db.transaction(async tx => {
-      const rows = await tx.update(transactions).set({ categoryId: null }).where(eq(transactions.categoryId, categoryId)).returning({ id: transactions.id })
+      const rows = await tx.update(transactions).set({ categoryId: null, handSet: false }).where(eq(transactions.categoryId, categoryId)).returning({ id: transactions.id })
       await tx.delete(expenseCategories).where(eq(expenseCategories.id, categoryId))
       return rows.length
     })

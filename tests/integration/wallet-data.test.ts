@@ -34,7 +34,7 @@ describe('loadWalletData', () => {
     await d.insert(db.transactions).values([
       {
         id: 10, date: '2026-01-02T12:00:00.000Z', description: 'CAFE', amount: 4.5, direction: 'debit', kind: 'expense', categoryId: 3,
-        accountId: 1, statementId: 20, createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-03T00:00:00.000Z', bankCategory: 'Dining',
+        accountId: 1, statementId: 20, handSet: true, bankCategory: 'Dining',
       },
       { id: 11, date: '2026-01-03T12:00:00.000Z', description: 'PAY', amount: 9, direction: 'credit', kind: 'income', accountId: 1 },
     ])
@@ -71,10 +71,24 @@ describe('loadWalletData', () => {
   })
 })
 
+describe('loadSettings', () => {
+  it('starts the Venmo-style limit at a round amount in your home currency, until you set one', async () => {
+    const { loadSettings } = await import('@/lib/wallet-data')
+    const d = db.getDb()
+    expect(await loadSettings(d)).toEqual({ platformLimit: 100 })
+    await d.insert(db.admins).values({ email: 'jane@example.com', currency: 'INR' })
+    expect(await loadSettings(d)).toEqual({ platformLimit: 10_000 })
+    await d.insert(db.settings).values({ key: 'platformLimit', value: '2500' })
+    expect(await loadSettings(d)).toEqual({ platformLimit: 2500 })
+    await d.delete(db.settings)
+    await d.delete(db.admins)
+  })
+})
+
 describe('the Drizzle schema', () => {
   it('matches the tables the migrations create, column for column', async () => {
     const tables = (Object.values(db) as unknown[]).filter((value): value is SQLiteTable => typeof value === 'object' && value !== null && Symbol.for('drizzle:IsDrizzleTable') in value)
-    expect(tables.length).toBe(10)
+    expect(tables.length).toBe(11)
     const client = (db.getDb() as unknown as { $client: { execute: (sql: string) => Promise<{ rows: Array<Record<string, unknown>> }> } }).$client
     for (const table of tables) {
       const config = getTableConfig(table)

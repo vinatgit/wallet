@@ -5,7 +5,7 @@ import { integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 // types and nullability mirror what is on disk, so an existing wallet.db works as is.
 //
 // Dates and timestamps are ISO 8601 strings (e.g. 2026-01-02T12:00:00.000Z). updated_at is bumped
-// on every update; the dashboard uses it to tell imported rows from rows you have edited.
+// on every update.
 
 const now = () => new Date().toISOString()
 
@@ -88,7 +88,15 @@ export const transactions = sqliteTable('transactions', {
   notes: text('notes'),
   /** How much of a purchase or fee was paid back to you (e.g. by your employer); null if none. Spending counts only the rest. */
   reimbursed: real('reimbursed'),
+  /** true when you chose this row's category yourself. Only these rows teach the app how to categorize imports. */
+  handSet: integer('hand_set', { mode: 'boolean' }),
   ...timestamps,
+})
+
+/** Your preferences, one row each (e.g. the amount above which Venmo-style payments are left for you to categorize). */
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
 })
 
 /** Something you own or owe, tracked for net worth. */

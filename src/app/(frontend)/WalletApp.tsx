@@ -1,7 +1,7 @@
 'use client'
 
 import ProfileMenu from './ProfileMenu'
-import { EditAccountDialog, ProfileDialog } from './SettingsDialogs'
+import { CategoryRulesDialog, EditAccountDialog, ProfileDialog } from './SettingsDialogs'
 import { walletDesktop } from '@/lib/desktop-bridge'
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
@@ -72,6 +72,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const [pending, startTransition] = useTransition()
   const [notice, setNotice] = useState<{ type: 'ok' | 'error'; text: string } | null>(null)
   const [showProfile, setShowProfile] = useState(false)
+  const [showCategoryRules, setShowCategoryRules] = useState(false)
   const [editingAccount, setEditingAccount] = useState<AccountData | null>(null)
   // In the Mac app: the sign-in that just worked is saved for Touch ID, if you asked for that.
   useEffect(() => {
@@ -122,7 +123,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const [search, setSearch] = useState('')
   const [transactionPage, setTransactionPage] = useState(1)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
-  const [bulkUndo, setBulkUndo] = useState<{ count: number; label: string; before: { id: number; choice: string; reimbursed: number }[] } | null>(null)
+  const [bulkUndo, setBulkUndo] = useState<{ count: number; label: string; before: { id: number; choice: string; manual: boolean; reimbursed: number }[] } | null>(null)
   const [overrides, setOverrides] = useState<Record<number, Pick<TransactionData, 'kind' | 'categoryId'>>>({})
   const [similarPrompt, setSimilarPrompt] = useState<{ source: TransactionData; choice: string; matches: SimilarMatch[] } | null>(null)
 
@@ -372,7 +373,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   function setSelectedCategory(choice: string) {
     const rows = selectedRows
     if (!rows.length) return
-    const before = rows.map(t => ({ id: t.id, choice: choiceOf(t), reimbursed: reimbursedPart(t) }))
+    const before = rows.map(t => ({ id: t.id, choice: choiceOf(t), manual: t.manual, reimbursed: reimbursedPart(t) }))
     setOverrides(current => {
       const next = { ...current }
       for (const t of rows) next[t.id] = applyChoice(t, choice)
@@ -399,11 +400,17 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
       return next
     })
     setBulkUndo(null)
-    const groups = new Map<string, number[]>()
-    for (const row of before) groups.set(row.choice, [...(groups.get(row.choice) ?? []), row.id])
+    // Rows go back as they were, including whether their category was your own choice.
+    const groups = new Map<string, { choice: string; manual: boolean; ids: number[] }>()
+    for (const row of before) {
+      const key = `${row.choice}|${row.manual}`
+      const group = groups.get(key) ?? { choice: row.choice, manual: row.manual, ids: [] }
+      group.ids.push(row.id)
+      groups.set(key, group)
+    }
     act(async () => {
-      for (const [choice, ids] of groups) {
-        const result = await categorizeTransactions(ids, choice)
+      for (const { choice, manual, ids } of groups.values()) {
+        const result = await categorizeTransactions(ids, choice, manual)
         if (!result.ok) return result
       }
       // Making a row a transfer or income drops its reimbursement, so put it back.
@@ -504,7 +511,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <button className={`nav-item ${activeView === 'networth' ? 'active' : ''}`} onClick={() => setActiveView('networth')}><Icon name="trend"/>Net worth</button>
         </nav>
         <div className="sidebar-bottom">
-          <ProfileMenu name={userName} email={userEmail} onProfile={() => setShowProfile(true)}/>
+          <ProfileMenu name={userName} email={userEmail} onProfile={() => setShowProfile(true)} onCategoryRules={() => setShowCategoryRules(true)}/>
           <div className="sidebar-who"><strong title={userEmail}>{userName || userEmail || 'Signed in'}</strong>{userName && userEmail && <span>{userEmail}</span>}</div>
         </div>
       </aside>
@@ -890,6 +897,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         accounts={openAccounts}
         categories={data.categories}
         transactions={data.transactions}
+        platformLimit={data.settings.platformLimit}
         holderName={userName}
         onClose={() => setImportOpen(false)}
         onFinished={message => setNotice({ type: 'ok', text: message })}
@@ -934,6 +942,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
       </div>}
 
       {showProfile && <ProfileDialog name={userName} email={userEmail} notice={notice} onClose={() => { setShowProfile(false); setNotice(null) }} act={act} pending={pending}/>}
+      {showCategoryRules && <CategoryRulesDialog platformLimit={data.settings.platformLimit} onClose={() => setShowCategoryRules(false)} act={act} pending={pending}/>}
       {editingAccount && <EditAccountDialog account={editingAccount} onClose={() => setEditingAccount(null)} act={act} pending={pending}/>}
     </div>
   )
