@@ -1,5 +1,5 @@
 // Starts the built Wallet server (pnpm build) on a new, empty database for the end-to-end tests,
-// the way the desktop app and Docker run it: NODE_ENV=production, so migrations run on startup.
+// the way the desktop app runs it: NODE_ENV=production, so migrations run on startup.
 // Usage: node scripts/e2e-server.mjs  (PORT defaults to 3123)
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -13,7 +13,7 @@ if (!fs.existsSync(path.join(standalone, 'server.js'))) {
   console.error('No standalone build found in .next/standalone. Run pnpm build first.')
   process.exit(1)
 }
-// The standalone server serves static files only from its own folder (as in the Dockerfile).
+// The standalone server serves static files only from its own folder.
 fs.cpSync(path.join(root, '.next', 'static'), path.join(standalone, '.next', 'static'), { recursive: true })
 
 const port = process.env.PORT || '3123'
