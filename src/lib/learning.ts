@@ -32,6 +32,10 @@ export const AMOUNT_RULE_MINIMUM = 2
 export const ACCOUNT_MAJORITY = 0.9
 /** …out of at least this many. */
 export const ACCOUNT_RULE_MINIMUM = 5
+/** Only your most recent choices count, so a rule follows when your habits change: this many per merchant (and per merchant + amount, or bank label)… */
+export const RECENT_CHOICES = 20
+/** …and this many per account. */
+export const RECENT_ACCOUNT_CHOICES = 50
 /** Payment-app rows above this amount (in US dollars) are left for you, unless you change it. */
 export const DEFAULT_PLATFORM_LIMIT = 100
 
@@ -40,7 +44,7 @@ const PLATFORM_LIMITS: Record<string, number> = { USD: 100, INR: 10_000 }
 
 export const defaultPlatformLimit = (currency: string) => PLATFORM_LIMITS[currency] ?? DEFAULT_PLATFORM_LIMIT
 
-type HistoryRow = Pick<TransactionData, 'description' | 'merchant' | 'kind' | 'categoryId' | 'amount' | 'direction' | 'manual' | 'bankCategory'> & { accountId?: number | null }
+type HistoryRow = Pick<TransactionData, 'description' | 'merchant' | 'kind' | 'categoryId' | 'amount' | 'direction' | 'manual' | 'bankCategory'> & { accountId?: number | null; date?: string }
 
 export type Rule = {
   /** The category (or Transfer / Income) to fill in, or null when your choices are too mixed. */
@@ -80,8 +84,12 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
   else map.set(key, [value])
 }
 
-/** Works out the rules your own choices add up to. */
-export function learnFromHistory(rows: HistoryRow[]): LearnedRules {
+const recent = <T>(choices: T[], count = RECENT_CHOICES) => choices.slice(0, count)
+
+/** Works out the rules your own choices add up to, from your most recent choices. */
+export function learnFromHistory(history: HistoryRow[]): LearnedRules {
+  // Newest first, so each rule can keep just your latest choices. Rows without a date count as oldest.
+  const rows = [...history].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''))
   const byMerchant = new Map<string, Array<{ choice: string; row: HistoryRow }>>()
   const byLabel = new Map<string, string[]>()
   const byAccount = new Map<number, string[]>()
@@ -100,6 +108,7 @@ export function learnFromHistory(rows: HistoryRow[]): LearnedRules {
   for (const [key, choices] of byMerchant) {
     const byAmount = new Map<string, string[]>()
     for (const { choice, row } of choices) push(byAmount, amountKey(key, row), choice)
+    for (const [amount, amountChoices] of byAmount) byAmount.set(amount, recent(amountChoices))
     // Choices an amount rule accounts for are left out of the merchant's general rule, so a
     // regular $79.99 membership charge doesn't blur what the rest of Costco is.
     const settled = new Set<string>()
@@ -110,14 +119,14 @@ export function learnFromHistory(rows: HistoryRow[]): LearnedRules {
       if (rule.choice !== null) settled.add(amount)
     }
     if (platformOf(key)) continue
-    const rest = choices.filter(({ row }) => !settled.has(amountKey(key, row))).map(({ choice }) => choice)
+    const rest = recent(choices.filter(({ row }) => !settled.has(amountKey(key, row))).map(({ choice }) => choice))
     if (rest.length) merchants.set(key, ruleFrom(rest))
   }
 
   const bankLabels = new Map<string, Rule>()
-  for (const [label, choices] of byLabel) if (choices.length >= AMOUNT_RULE_MINIMUM) bankLabels.set(label, ruleFrom(choices))
+  for (const [label, choices] of byLabel) if (choices.length >= AMOUNT_RULE_MINIMUM) bankLabels.set(label, ruleFrom(recent(choices)))
   const accounts = new Map<number, Rule>()
-  for (const [accountId, choices] of byAccount) if (choices.length >= ACCOUNT_RULE_MINIMUM) accounts.set(accountId, ruleFrom(choices, ACCOUNT_MAJORITY))
+  for (const [accountId, choices] of byAccount) if (choices.length >= ACCOUNT_RULE_MINIMUM) accounts.set(accountId, ruleFrom(recent(choices, RECENT_ACCOUNT_CHOICES), ACCOUNT_MAJORITY))
   return { amounts, merchants, bankLabels, accounts }
 }
 
