@@ -463,6 +463,8 @@ td.amount.wallet-credit strong {
 .settings-hint { color: #758287; font-size: 11px; }
 .liability-form input:disabled { color: #758287; cursor: default; }
 .settings-note { color: #758287; font-size: 11px; margin: 10px 0 16px; }
+.settings-list { margin: 12px 0 0; padding-left: 18px; color: #4d5c61; font-size: 12px; line-height: 1.5; }
+.settings-list li + li { margin-top: 6px; }
 .settings-notice { margin: 0 0 4px !important; padding: 9px 12px; border-radius: 8px; font-size: 12px; }
 .settings-notice.ok { background: #e5f1ec; color: #2f6455; }
 .settings-notice.error { background: #fbe9e3; color: #9a3d22; }
@@ -920,6 +922,12 @@ td.amount.wallet-credit strong {
   border-radius: 8px;
   padding: 1px 6px;
   white-space: nowrap;
+}
+
+/* A row left uncategorized on purpose (mixed past choices, or a large payment-app amount). */
+.wallet-import-table em.wallet-learned.wallet-left-blank {
+  color: #8a6a3c;
+  background: #f6efe2;
 }
 
 .wallet-point-label {

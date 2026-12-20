@@ -1,5 +1,6 @@
 import { asc, desc } from 'drizzle-orm'
-import { expenseCategories, financialAccounts, holdingBalances, holdings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
+import { expenseCategories, financialAccounts, holdingBalances, holdings, settings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
+import { DEFAULT_PLATFORM_LIMIT } from './learning'
 
 // Plain, serializable shapes passed from the server page to the client dashboard.
 
@@ -32,7 +33,7 @@ export type TransactionData = {
   /** The statement import this row came from, if any. */
   statementId: Id | null
   notes: string
-  /** Edited after import (e.g. you changed its category), so it reflects your own choice. */
+  /** You chose this row's category yourself, so imports can learn from it. */
   manual: boolean
   /** The category label from the bank's export, as imported ('' if none). */
   bankCategory: string
@@ -90,15 +91,27 @@ export type WalletData = {
   statements: StatementData[]
   holdings: HoldingData[]
   taxReturns: TaxReturnData[]
+  settings: SettingsData
 }
 
-/** The import never re-saves a row, so a later update means it was edited (e.g. recategorized). */
-export const isManual = (row: { createdAt: string; updatedAt: string }) => Date.parse(row.updatedAt) - Date.parse(row.createdAt) > 5000
+export type SettingsData = {
+  /** Venmo, Zelle and similar payments above this amount are never categorized for you. */
+  platformLimit: number
+}
+
+export const PLATFORM_LIMIT_KEY = 'platformLimit'
+
+/** Your preferences, with defaults for anything you haven't set. */
+export async function loadSettings(db: Database): Promise<SettingsData> {
+  const saved = new Map((await db.select().from(settings)).map(row => [row.key, row.value]))
+  const limit = Number(saved.get(PLATFORM_LIMIT_KEY) ?? NaN)
+  return { platformLimit: Number.isFinite(limit) && limit >= 0 ? limit : DEFAULT_PLATFORM_LIMIT }
+}
 
 const day = (value: unknown) => (typeof value === 'string' ? value.slice(0, 10) : '')
 
 export async function loadWalletData(db: Database): Promise<WalletData> {
-  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows] = await Promise.all([
+  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData] = await Promise.all([
     db.select().from(financialAccounts).orderBy(asc(financialAccounts.nickname)),
     db.select().from(expenseCategories).orderBy(asc(expenseCategories.name)),
     db.select().from(transactions).orderBy(desc(transactions.date), desc(transactions.id)),
@@ -107,6 +120,7 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     db.select().from(holdingBalances).orderBy(asc(holdingBalances.year)),
     db.select().from(taxReturns).orderBy(desc(taxReturns.year)),
     db.select().from(taxReturnsOtherIncome).orderBy(asc(taxReturnsOtherIncome.order)),
+    loadSettings(db),
   ])
 
   const countByAccount = new Map<Id, number>()
@@ -124,7 +138,7 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
       accountId: row.accountId,
       statementId: row.statementId,
       notes: row.notes ?? '',
-      manual: isManual(row),
+      manual: Boolean(row.handSet),
       bankCategory: row.bankCategory ?? '',
       reimbursed: row.reimbursed ?? 0,
     }
@@ -175,5 +189,6 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
       otherIncome: otherIncomeRows.filter(item => item.parentId === row.id).map(item => ({ label: item.label, amount: item.amount })),
       notes: row.notes ?? '',
     })),
+    settings: settingsData,
   }
 }

@@ -41,9 +41,9 @@ async function shape(db: Opened) {
 
 const payloadEraSchema = fs.readFileSync(path.join(fixturesDir, 'payload-era-schema.sql'), 'utf8')
 
-const ALL_MIGRATIONS = ['0001_baseline', '0002_reimbursed', '0003_home_currency']
+const ALL_MIGRATIONS = ['0001_baseline', '0002_reimbursed', '0003_home_currency', '0004_category_rules']
 
-const WALLET_TABLES = ['admins', 'expense_categories', 'financial_accounts', 'holding_balances', 'holdings', 'media', 'statements', 'tax_returns', 'tax_returns_other_income', 'transactions', 'wallet_migrations']
+const WALLET_TABLES = ['admins', 'expense_categories', 'financial_accounts', 'holding_balances', 'holdings', 'media', 'settings', 'statements', 'tax_returns', 'tax_returns_other_income', 'transactions', 'wallet_migrations']
 
 describe('a new, empty database', () => {
   it('gets every table, once', async () => {
@@ -89,12 +89,12 @@ async function payloadEraDatabase() {
 describe('a database from the Payload versions of Wallet', () => {
   it('keeps every row of your data', async () => {
     const db = await payloadEraDatabase()
-    const before = Object.fromEntries(await Promise.all(WALLET_TABLES.filter(t => t !== 'admins' && t !== 'wallet_migrations').map(async t => [t, await db.rows(`SELECT * FROM \`${t}\` ORDER BY 1`)])))
+    const before = Object.fromEntries(await Promise.all(WALLET_TABLES.filter(t => t !== 'admins' && t !== 'wallet_migrations' && t !== 'settings').map(async t => [t, await db.rows(`SELECT * FROM \`${t}\` ORDER BY 1`)])))
     expect(await db.migrate()).toEqual(ALL_MIGRATIONS)
     for (const [table, rows] of Object.entries(before)) {
       const after = await db.rows(`SELECT * FROM \`${table}\` ORDER BY 1`)
       // Columns added since the Payload versions start out empty.
-      const added = table === 'transactions' ? ['reimbursed'] : []
+      const added = table === 'transactions' ? ['reimbursed', 'hand_set'] : []
       for (const row of after) for (const column of added) expect(row[column], `${table}.${column}`).toBeNull()
       expect(after.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => !added.includes(key)))), table).toEqual(rows)
     }
@@ -149,6 +149,33 @@ describe('the schema the app uses', () => {
       const columns = (await db.rows(`PRAGMA table_info(\`${config.name}\`)`)).map(c => String(c.name))
       expect(columns, config.name).toEqual(expect.arrayContaining(config.columns.map(c => c.name)))
     }
+  })
+})
+
+describe('marking the categories you chose yourself', () => {
+  it('carries over the old guess once: rows saved again after their import, that have a category', async () => {
+    const db = await open()
+    const { migrations } = await import('@/db/migrate')
+    // Back to how the database was before this migration.
+    await db.client.executeMultiple("DROP TABLE settings; ALTER TABLE transactions DROP COLUMN hand_set; DELETE FROM wallet_migrations WHERE name = '0004_category_rules';")
+    const row = (id: number, updatedAt: string, category: string, kind = 'expense') =>
+      `INSERT INTO transactions (id, account_id, date, description, amount, direction, kind, category_id, created_at, updated_at) VALUES (${id}, 1, '2026-01-02T12:00:00.000Z', 'CAFE', 4.5, 'debit', '${kind}', ${category}, '2026-01-02T00:00:00.000Z', '${updatedAt}');`
+    await db.client.executeMultiple(`
+      INSERT INTO financial_accounts (id, nickname, institution, account_type, created_at, updated_at) VALUES (1, 'Checking', 'Bank', 'checking', '', '');
+      INSERT INTO expense_categories (id, name, created_at, updated_at) VALUES (1, 'Food', '', '');
+      ${row(1, '2026-01-02T00:00:02.000Z', '1')}
+      ${row(2, '2026-01-09T00:00:00.000Z', '1')}
+      ${row(3, '2026-01-09T00:00:00.000Z', 'NULL')}
+      ${row(4, '2026-01-09T00:00:00.000Z', 'NULL', 'transfer')}
+    `)
+    expect(await db.migrate()).toEqual(['0004_category_rules'])
+    expect(migrations.map(migration => migration.name)).toEqual(ALL_MIGRATIONS)
+    expect(await db.rows('SELECT id, hand_set FROM transactions ORDER BY id')).toEqual([
+      { id: 1, hand_set: null },
+      { id: 2, hand_set: 1 },
+      { id: 3, hand_set: null },
+      { id: 4, hand_set: 1 },
+    ])
   })
 })
 

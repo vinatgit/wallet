@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { signOutAction } from './auth-actions'
 
 /** The account icon: clicking it opens a small menu with Profile and Sign out. */
-export default function ProfileMenu({ name, email, onProfile }: { name: string; email: string; onProfile: () => void }) {
+export default function ProfileMenu({ name, email, onProfile, onCategoryRules }: { name: string; email: string; onProfile: () => void; onCategoryRules: () => void }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -59,6 +59,7 @@ export default function ProfileMenu({ name, email, onProfile }: { name: string; 
             {email && <span>{email}</span>}
           </div>
           <button type="button" role="menuitem" className="profile-menu-item" onClick={() => { setOpen(false); onProfile() }}>Profile</button>
+          <button type="button" role="menuitem" className="profile-menu-item" onClick={() => { setOpen(false); onCategoryRules() }}>Category rules</button>
           <form action={signOutAction}>
             <button type="submit" role="menuitem" className="profile-menu-item">Sign out</button>
           </form>

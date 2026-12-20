@@ -36,8 +36,9 @@ export default function SimilarTransactionsDialog({
   onClose: () => void
 }) {
   const money = useMoney()
-  // Same-merchant matches start ticked; amount-only matches are weaker, so they start unticked.
-  const [selected, setSelected] = useState<Set<number>>(() => new Set(matches.filter(m => m.sameMerchant).map(m => m.transaction.id)))
+  // Likely matches start ticked: the same merchant, or for Venmo and the like the same amount too.
+  // The rest are weaker guesses, so they start unticked.
+  const [selected, setSelected] = useState<Set<number>>(() => new Set(matches.filter(m => m.likely).map(m => m.transaction.id)))
   const everythingOn = matches.length > 0 && matches.every(m => selected.has(m.transaction.id))
   const merchantMatches = matches.filter(m => m.sameMerchant)
   const amountMatches = matches.filter(m => !m.sameMerchant)

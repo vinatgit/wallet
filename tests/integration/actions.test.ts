@@ -44,7 +44,7 @@ const rowsOf = <T extends SQLiteTable>(table: T) => db.getDb().select().from(tab
 
 /** Empties the finance tables so each test starts clean. */
 async function clearData() {
-  for (const table of [db.transactions, db.statements, db.holdingBalances, db.holdings, db.taxReturnsOtherIncome, db.taxReturns, db.expenseCategories, db.financialAccounts, db.media]) {
+  for (const table of [db.transactions, db.statements, db.holdingBalances, db.holdings, db.taxReturnsOtherIncome, db.taxReturns, db.expenseCategories, db.financialAccounts, db.media, db.settings]) {
     await db.getDb().delete(table)
   }
 }
@@ -140,13 +140,7 @@ describe('importStatement', () => {
     const [coffee] = (await rowsOf(db.expenseCategories))
     await actions.importStatement(csvForm('chase-card.csv', newCard))
     const starbucks = (await transactions()).find(t => t.description.startsWith('STARBUCKS'))!
-    // A change made after import counts as yours once the row has been saved more than 5 seconds after it was created.
-    vi.useFakeTimers({ now: Date.now() + 10_000, toFake: ['Date'] })
-    try {
-      expect(await actions.categorizeTransactions([starbucks.id], String(coffee.id))).toEqual({ ok: true })
-    } finally {
-      vi.useRealTimers()
-    }
+    expect(await actions.categorizeTransactions([starbucks.id], String(coffee.id))).toEqual({ ok: true })
     const next = 'Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n03/01/2026,03/01/2026,STARBUCKS STORE 00999,Food & Drink,Sale,-5.00,\n'
     const [account] = (await rowsOf(db.financialAccounts))
     expect(await actions.importStatement(csvForm('march.csv', { accountId: String(account.id) }, next))).toEqual({
@@ -155,6 +149,51 @@ describe('importStatement', () => {
     })
     const march = (await transactions()).find(t => t.description === 'STARBUCKS STORE 00999')!
     expect(march.categoryId).toBe(coffee.id)
+    // Your choice is marked as yours; what the import filled in is not, so it can't reinforce itself.
+    expect((await transactions()).filter(t => t.handSet).map(t => t.id)).toEqual([starbucks.id])
+  })
+
+  it('leaves Venmo payments uncategorized unless you have categorized that exact amount twice, up to your limit', async () => {
+    await actions.createCategory('Utilities')
+    const [utilities] = (await rowsOf(db.expenseCategories))
+    const venmo = (rows: Array<[string, number]>) => `Date,Description,Amount\n${rows.map(([date, amount], index) => `${date},VENMO PAYMENT 10${index}${amount} WEB ID: 3264681992,${amount.toFixed(2)}`).join('\n')}\n`
+    await actions.importStatement(csvForm('jan.csv', newCard, venmo([['01/05/2026', 72], ['01/20/2026', 300], ['01/21/2026', 14]])))
+    const [account] = (await rowsOf(db.financialAccounts))
+    const first = await transactions()
+    const idOf = (amount: number) => first.find(t => t.amount === amount)!.id
+
+    // One choice for "Venmo" is not a rule for every Venmo payment.
+    await actions.categorizeTransactions([idOf(72), idOf(300)], String(utilities.id))
+    await actions.importStatement(csvForm('feb.csv', { accountId: String(account.id) }, venmo([['02/05/2026', 72], ['02/20/2026', 300], ['02/21/2026', 45]])))
+    expect((await transactions()).filter(t => t.date.startsWith('2026-02')).map(t => t.categoryId)).toEqual([null, null, null])
+
+    // The same amount, chosen twice, is. Above the limit it still isn't, until the limit is raised.
+    const february = await transactions()
+    await actions.categorizeTransactions(february.filter(t => t.date.startsWith('2026-02') && t.amount !== 45).map(t => t.id), String(utilities.id))
+    const march = venmo([['03/05/2026', 72], ['03/20/2026', 300], ['03/21/2026', 45]])
+    expect(await actions.importStatement(csvForm('mar.csv', { accountId: String(account.id) }, march))).toEqual({ ok: true, message: 'Imported 3 transactions, 1 categorized from your past choices.' })
+    expect((await transactions()).filter(t => t.date.startsWith('2026-03')).map(t => [t.amount, t.categoryId])).toEqual([[72, utilities.id], [300, null], [45, null]])
+
+    expect(await actions.savePlatformLimit(-1)).toEqual({ ok: false, error: 'Enter an amount of zero or more.' })
+    expect(await actions.savePlatformLimit(500)).toEqual({ ok: true, message: 'Saved.' })
+    const april = venmo([['04/20/2026', 300]])
+    await actions.importStatement(csvForm('apr.csv', { accountId: String(account.id) }, april))
+    expect((await transactions()).find(t => t.date.startsWith('2026-04'))).toMatchObject({ categoryId: utilities.id, handSet: false })
+  })
+
+  it('saves the categories you pick in the preview as your own choices', async () => {
+    await actions.createCategory('Coffee')
+    const [coffee] = (await rowsOf(db.expenseCategories))
+    const source = 'Date,Description,Amount\n01/02/2026,COFFEE,4.50\n01/03/2026,BAGEL,3.00\n01/04/2026,TEA,2.00\n01/05/2026,CAKE,6.00\n'
+    // Row positions in the file; an unknown category and a made-up value are ignored.
+    const choices = JSON.stringify({ 0: String(coffee.id), 1: 'kind:transfer', 2: '9999', 3: 'nonsense' })
+    expect(await actions.importStatement(csvForm('jan.csv', { ...newCard, choices }, source))).toEqual({ ok: true, message: 'Imported 4 transactions.' })
+    expect((await transactions()).map(t => [t.description, t.kind, t.categoryId, t.handSet])).toEqual([
+      ['COFFEE', 'expense', coffee.id, true],
+      ['BAGEL', 'transfer', null, true],
+      ['TEA', 'expense', null, false],
+      ['CAKE', 'expense', null, false],
+    ])
   })
 
   it('treats Zelle to the signed-in person as a transfer', async () => {
@@ -248,7 +287,7 @@ describe('reimbursements', () => {
     const payment = rows.find(t => t.kind === 'transfer')!
 
     expect(await actions.setReimbursed(coffee.id, coffee.amount)).toEqual({ ok: true })
-    expect((await transactions()).find(t => t.id === coffee.id)).toMatchObject({ reimbursed: coffee.amount, updatedAt: coffee.updatedAt })
+    expect((await transactions()).find(t => t.id === coffee.id)).toMatchObject({ reimbursed: coffee.amount, handSet: false })
     expect(await actions.setReimbursed(coffee.id, 2.005)).toEqual({ ok: true })
     expect((await transactions()).find(t => t.id === coffee.id)?.reimbursed).toBe(2.01)
 

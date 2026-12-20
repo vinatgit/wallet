@@ -332,3 +332,44 @@ test('past net worth balances stay locked until you unlock them', async ({ page 
   await expect(pastCell).toHaveClass(/locked/)
   await expect(pastCell).toHaveText('$5,000')
 })
+
+test('categories can be changed in the import preview, and large Venmo payments are left alone', async ({ page }) => {
+  await signIn(page)
+  const venmo = 'Date,Description,Amount\n05/01/2026,VENMO PAYMENT 1001 WEB ID: 1,72.00\n05/02/2026,VENMO PAYMENT 1002 WEB ID: 1,260.00\n05/03/2026,CORNER BAKERY,8.00\n'
+  const dialog = page.locator('.import-modal')
+  const open = async () => {
+    await page.getByRole('button', { name: 'Add data' }).click()
+    await page.getByRole('button', { name: /Bank statement/ }).click()
+    await dialog.getByLabel('Upload CSV statement').setInputFiles({ name: 'may.csv', mimeType: 'text/csv', buffer: Buffer.from(venmo) })
+  }
+
+  await open()
+  await expect(dialog).toContainText('$340.00 spending')
+  // Above the default limit, a Venmo payment says why it has no category.
+  await expect(dialog.locator('tr', { hasText: 'VENMO PAYMENT 1002' })).toContainText('over $100')
+  await expect(dialog.locator('tr', { hasText: 'VENMO PAYMENT 1001' })).not.toContainText('over')
+
+  await dialog.getByRole('button', { name: 'Category for VENMO PAYMENT 1002 WEB ID: 1' }).click()
+  await page.getByRole('option', { name: /Transfer/ }).click()
+  await expect(dialog.getByRole('button', { name: 'Category for VENMO PAYMENT 1002 WEB ID: 1' })).toHaveText('Transfer')
+  await expect(dialog).toContainText('$80.00 spending')
+  await expect(dialog.getByRole('tab', { name: /Transfers/ })).toContainText('1')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+
+  // The limit is yours to set.
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Category rules' }).click()
+  const rules = page.getByRole('dialog', { name: 'Category rules' })
+  await rules.getByLabel('Amount limit for payment apps').fill('50')
+  await rules.getByRole('button', { name: 'Save' }).click()
+  await expect(rules).toBeHidden()
+  await open()
+  await expect(dialog.locator('tr', { hasText: 'VENMO PAYMENT 1001' })).toContainText('over $50')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Category rules' }).click()
+  await rules.getByLabel('Amount limit for payment apps').fill('100')
+  await rules.getByRole('button', { name: 'Save' }).click()
+  await expect(rules).toBeHidden()
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findSimilar, merchantKey, merchantLabel } from '@/lib/similar'
+import { findSimilar, merchantKey, merchantLabel, platformOf } from '@/lib/similar'
 import { transaction } from '../helpers/transactions'
 
 describe('merchantKey', () => {
@@ -29,6 +29,24 @@ describe('merchantKey', () => {
   })
 })
 
+describe('platformOf', () => {
+  it('recognizes payment apps, which all share one key whatever follows the name', () => {
+    expect(platformOf('VENMO            PAYMENT    1047200257360   WEB ID: 3264681992')).toBe('venmo')
+    expect(merchantKey('VENMO            PAYMENT    1047200257360   WEB ID: 3264681992')).toBe('venmo')
+    expect(merchantKey('Zelle payment to Sam Lee 12345')).toBe('zelle')
+    expect(merchantKey('CASH APP*SAM LEE')).toBe('cash app')
+    expect(merchantKey('UPI/123456/CHAI POINT')).toBe('upi')
+    expect(merchantLabel('PAYPAL INST XFER')).toBe('PayPal')
+  })
+
+  it('leaves ordinary merchants alone, including ones paid through PayPal', () => {
+    expect(platformOf('PAYPAL *SPOTIFY')).toBeNull()
+    expect(merchantKey('PAYPAL *SPOTIFY')).toBe('spotify')
+    expect(platformOf('COSTCO WHSE #1')).toBeNull()
+    expect(platformOf('#123')).toBeNull()
+  })
+})
+
 describe('merchantLabel', () => {
   it('gives a readable name for display', () => {
     expect(merchantLabel('COSTCO WHSE #0001 SEATTLE WA')).toBe('Costco Whse')
@@ -52,12 +70,19 @@ describe('findSimilar', () => {
     const sameAmountOtherWay = transaction({ id: 6, description: 'GROCERY REFUND', amount: 5.75, direction: 'credit', kind: 'refund' })
     const unrelated = transaction({ id: 7, description: 'GAS STATION', amount: 40 })
     const matches = findSimilar(source, [source, unrelated, sameAmount, sameMerchantOlder, sameAmountOtherWay, sameMerchantNewer, sameBoth], '99')
-    expect(matches.map(m => [m.transaction.id, m.sameMerchant, m.sameAmount])).toEqual([
-      [2, true, true],
-      [3, true, false],
-      [4, true, false],
-      [5, false, true],
+    expect(matches.map(m => [m.transaction.id, m.sameMerchant, m.sameAmount, m.likely])).toEqual([
+      [2, true, true, true],
+      [3, true, false, true],
+      [4, true, false, true],
+      [5, false, true, false],
     ])
+  })
+
+  it('treats payments through an app as alike only when the amount matches too', () => {
+    const venmo = transaction({ id: 20, description: 'VENMO PAYMENT 111', amount: 72 })
+    const sameAmount = transaction({ id: 21, description: 'VENMO PAYMENT 222', amount: 72 })
+    const otherAmount = transaction({ id: 22, description: 'VENMO PAYMENT 333', amount: 260 })
+    expect(findSimilar(venmo, [sameAmount, otherAmount], '99').map(m => [m.transaction.id, m.likely])).toEqual([[21, true], [22, false]])
   })
 
   it('leaves out rows already set to the chosen category', () => {

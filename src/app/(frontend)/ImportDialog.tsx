@@ -2,11 +2,12 @@
 
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { bankCategoryNames, holderNamesFromText, parseStatementCSV, type ParsedTransaction, type SkippedRow, type StatementPreview } from '@/lib/statement-import'
-import { applyChoice, isSpendingKind } from '@/lib/categorize'
-import { learnFromHistory, suggestFromHistory, type LearnedSuggestion } from '@/lib/learning'
+import { holderNamesFromText, parseStatementCSV, type ParsedTransaction, type SkippedRow, type StatementPreview } from '@/lib/statement-import'
+import { NON_SPENDING_CATEGORIES, applyChoice, choiceOf, isSpendingKind } from '@/lib/categorize'
+import { learnFromHistory, resolveImportRow, type LearnedSource } from '@/lib/learning'
 import type { AccountData, CategoryData, TransactionData } from '@/lib/wallet-data'
 import { importStatement } from './actions'
+import Dropdown, { type DropdownOption } from './Dropdown'
 import { Icon, KIND_LABELS, formatDay } from './ui'
 import { useMoney } from './money'
 
@@ -14,11 +15,16 @@ type RowFilter = 'all' | ParsedTransaction['kind'] | 'duplicate' | 'skipped'
 
 const MAX_SIZE = 10 * 1024 * 1024
 
-const LEARNED_HINTS: Record<LearnedSuggestion['source'], { label: string; title: string }> = {
-  manual: { label: 'your choice', title: 'You chose this category for this merchant before' },
-  bank: { label: 'bank label', title: "You've moved rows with this bank category into this category before" },
-  history: { label: 'past use', title: 'The category used most often for this merchant' },
-}
+const UNCATEGORIZED_COLOR = '#a9b2b5'
+
+/** Why a row has the category it has, shown beside it. The first three were filled in from your past choices. */
+const hintFor = (source: LearnedSource, limit: string): { label: string; title: string; filled: boolean } => ({
+  amount: { label: '↺ same amount', title: 'You chose this for the same merchant and amount before', filled: true },
+  merchant: { label: '↺ your choice', title: 'You usually choose this category for this merchant', filled: true },
+  bank: { label: '↺ bank label', title: "You usually move rows with this bank category into this category", filled: true },
+  mixed: { label: 'mixed past choices', title: 'Your past choices for this differ, so it is left for you', filled: false },
+  large: { label: `over ${limit}`, title: `Payments through apps like Venmo above ${limit} are left for you. You can change the amount under Category rules.`, filled: false },
+}[source])
 
 const rowKey = (row: { date: string; direction: string; amount: number; description: string }) =>
   `${row.date}|${row.direction}|${Math.round(row.amount * 100)}|${row.description.toLowerCase().replace(/\s+/g, ' ')}`
@@ -27,6 +33,7 @@ export default function ImportDialog({
   accounts,
   categories,
   transactions,
+  platformLimit,
   holderName,
   onClose,
   onFinished,
@@ -34,6 +41,8 @@ export default function ImportDialog({
   accounts: AccountData[]
   categories: CategoryData[]
   transactions: TransactionData[]
+  /** Venmo-style payments above this amount are left uncategorized. */
+  platformLimit: number
   /** The signed-in user's name, to recognize Zelle transfers to yourself. */
   holderName: string
   onClose: () => void
@@ -48,6 +57,8 @@ export default function ImportDialog({
   const [skipped, setSkipped] = useState<SkippedRow[]>([])
   const [error, setError] = useState('')
   const [filter, setFilter] = useState<RowFilter>('all')
+  // Categories you pick here, by the row's position in the file. They are saved as your own choices.
+  const [picked, setPicked] = useState<Record<number, string>>({})
   const [account, setAccount] = useState(accounts[0] ? String(accounts[0].id) : 'new')
   const [newAccount, setNewAccount] = useState({ nickname: '', institution: '', accountType: 'credit-card', lastFour: '' })
 
@@ -59,6 +70,7 @@ export default function ImportDialog({
     setRows([])
     setSkipped([])
     setFilter('all')
+    setPicked({})
     if (!selected.name.toLowerCase().endsWith('.csv')) {
       setError('Please choose a CSV file.')
       return
@@ -81,23 +93,15 @@ export default function ImportDialog({
     }
   }
 
-  // Same learning the server applies on import, so the preview shows what will actually be saved.
-  const learned = useMemo(() => learnFromHistory(transactions), [transactions])
-  const categoryNames = useMemo(() => new Map(categories.map(category => [category.id, category.name])), [categories])
-  const categoryByName = useMemo(() => new Map(categories.map(category => [category.name.trim().toLowerCase(), category.name])), [categories])
-  const resolve = (row: ParsedTransaction): { kind: ParsedTransaction['kind']; category: string; learned: LearnedSuggestion['source'] | null; bankCategory?: string } => {
-    const suggestion = suggestFromHistory(row, learned)
-    const next = suggestion ? applyChoice(row, suggestion.choice) : null
-    if (suggestion && next && (next.categoryId === null || categoryNames.has(next.categoryId))) {
-      const category = next.kind === 'transfer' ? 'Transfer' : next.kind === 'income' ? 'Income' : next.categoryId === null ? 'Uncategorized' : categoryNames.get(next.categoryId) ?? ''
-      return { kind: next.kind, category, learned: suggestion.source }
-    }
-    if (row.kind === 'transfer' || row.kind === 'income') return { kind: row.kind, category: row.kind === 'transfer' ? 'Transfer' : 'Income', learned: null }
-    // Only categories you already have are used; the bank's own label is shown as a hint otherwise.
-    const bank = bankCategoryNames(row.category)
-    const matched = bank.candidates.map(name => categoryByName.get(name.toLowerCase())).find(Boolean)
-    return { kind: row.kind, category: matched ?? 'Uncategorized', learned: null, bankCategory: matched ? undefined : bank.label || undefined }
-  }
+  // The same rules the server applies on import, so the preview shows what will actually be saved.
+  const rules = useMemo(() => learnFromHistory(transactions), [transactions])
+  const categoryIds = useMemo(() => new Map(categories.map(category => [category.name.trim().toLowerCase(), category.id])), [categories])
+  const categoryOptions: DropdownOption[] = useMemo(() => [
+    { value: '', label: 'Uncategorized', color: UNCATEGORIZED_COLOR },
+    ...categories.map(category => ({ value: String(category.id), label: category.name, color: category.color })),
+    ...NON_SPENDING_CATEGORIES.map(item => ({ value: item.value, label: item.name, color: item.color, group: 'Not spending' })),
+  ], [categories])
+  const colorOf = (choice: string) => categoryOptions.find(option => option.value === choice)?.color ?? UNCATEGORIZED_COLOR
 
   // Mirrors the server's duplicate check: same account, date, direction, amount and description,
   // numbered so repeated identical rows (two coffees on one day) are counted individually.
@@ -115,23 +119,26 @@ export default function ImportDialog({
       const key = rowKey(row)
       const occurrence = (seen.get(key) ?? 0) + 1
       seen.set(key, occurrence)
-      return { row, index, duplicate: occurrence <= (existing.get(key) ?? 0), resolved: resolve(row) }
+      const suggested = resolveImportRow(row, rules, { categoryIds, platformLimit })
+      // A category you pick here replaces whatever the app would have filled in.
+      const choice = picked[index]
+      const resolved = choice === undefined ? suggested : { ...applyChoice(row, choice), source: null, bankLabel: suggested.bankLabel }
+      return { row, index, duplicate: occurrence <= (existing.get(key) ?? 0), resolved, choice: choiceOf(resolved), hint: resolved.source ? hintFor(resolved.source, money.whole.format(platformLimit)) : null }
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, account, transactions, learned, categoryNames, categoryByName])
+  }, [rows, account, transactions, rules, categoryIds, platformLimit, picked, money])
 
   const summary = useMemo(() => {
     const byKind = { expense: 0, refund: 0, fee: 0, transfer: 0, income: 0 }
     let spending = 0
     let duplicateCount = 0
     let learnedCount = 0
-    for (const { row, duplicate, resolved } of annotated) {
+    for (const { row, duplicate, resolved, hint } of annotated) {
       if (duplicate) {
         duplicateCount += 1
         continue
       }
       byKind[resolved.kind] += 1
-      if (resolved.learned) learnedCount += 1
+      if (hint?.filled) learnedCount += 1
       if (isSpendingKind(resolved.kind)) spending += row.direction === 'debit' ? row.amount : -row.amount
     }
     return { byKind, spending, duplicateCount, learnedCount, newCount: annotated.length - duplicateCount }
@@ -144,6 +151,7 @@ export default function ImportDialog({
     if (!file) return
     const form = new FormData()
     form.set('file', file)
+    form.set('choices', JSON.stringify(picked))
     if (account === 'new') {
       form.set('accountNickname', newAccount.nickname)
       form.set('accountInstitution', newAccount.institution)
@@ -171,7 +179,7 @@ export default function ImportDialog({
         <div className="import-icon"><Icon name="upload" size={24}/></div>
         <p className="section-label">ADD NEW DATA</p>
         <h2>Import a statement</h2>
-        <p>Upload a CSV export from your bank or credit card. Review every row here before anything is saved.</p>
+        <p>Upload a CSV export from your bank or credit card. Review every row here, and change any category, before anything is saved.</p>
         <div className={`upload-zone ${preview ? 'has-file' : ''}`}>
           <Icon name="upload" size={28}/>
           <strong>{preview ? preview.fileName : 'Drop your statement here'}</strong>
@@ -234,11 +242,24 @@ export default function ImportDialog({
                 <thead><tr><th>Date</th><th>Description</th><th>Type</th><th>Category</th><th className="amount">Amount</th></tr></thead>
                 <tbody>
                   {visibleRows.length === 0 && <tr><td colSpan={5} className="wallet-muted">No rows in this group.</td></tr>}
-                  {visibleRows.map(({ row, index, duplicate, resolved }) => <tr key={index} className={duplicate ? 'wallet-duplicate' : ''}>
+                  {visibleRows.map(({ row, index, duplicate, resolved, choice, hint }) => <tr key={index} className={duplicate ? 'wallet-duplicate' : ''}>
                     <td>{formatDay(row.date)}</td>
                     <td>{row.description}{duplicate && <em> · already imported</em>}</td>
                     <td><span className="category-tag">{KIND_LABELS[resolved.kind]}</span></td>
-                    <td>{resolved.category}{resolved.bankCategory && <small className="wallet-bank-category" title="Category from the bank's file. Create a category with this name to have it used.">Bank: {resolved.bankCategory}</small>}{resolved.learned && <em className="wallet-learned" title={LEARNED_HINTS[resolved.learned].title}>↺ {LEARNED_HINTS[resolved.learned].label}</em>}</td>
+                    <td>
+                      {duplicate
+                        ? categoryOptions.find(option => option.value === choice)?.label
+                        : <Dropdown
+                          variant="pill"
+                          color={colorOf(choice)}
+                          ariaLabel={`Category for ${row.description}`}
+                          options={categoryOptions}
+                          value={choice}
+                          onChange={value => setPicked(current => ({ ...current, [index]: value }))}
+                        />}
+                      {resolved.bankLabel && <small className="wallet-bank-category" title="Category from the bank's file. Create a category with this name to have it used.">Bank: {resolved.bankLabel}</small>}
+                      {hint && <em className={`wallet-learned ${hint.filled ? '' : 'wallet-left-blank'}`} title={hint.title}>{hint.label}</em>}
+                    </td>
                     <td className={`amount ${row.direction === 'credit' ? 'wallet-credit' : ''}`}><strong>{row.direction === 'credit' ? '+' : '−'}{money.exact.format(row.amount)}</strong></td>
                   </tr>)}
                 </tbody>

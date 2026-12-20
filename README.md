@@ -269,7 +269,14 @@ category in the breakdown to see its transactions.
 
 On **Transactions**, filter by category and account, search, and set each transaction's
 category. When you categorize one, Wallet offers to apply the same category to similar
-transactions. It also remembers your choices and suggests them for future imports.
+transactions.
+
+Imports learn from the categories you choose yourself, and fill one in only when your choices
+are clear: a merchant and exact amount you've categorized the same way at least twice (a
+regular $79.99 charge), or a merchant where at least three in four of your choices agree.
+Mixed choices leave the row uncategorized. Venmo, Zelle, PayPal, Cash App and UPI payments
+only ever match on the exact amount, and above an amount you set under **Category rules** in
+the account menu ($100 to start with) they are always left for you.
 
 **Transfer** and **Income** aren't spending: card payments, moves between your own
 accounts, investing and tax payments are recognised as transfers on import and left out of
@@ -316,6 +323,7 @@ Accounts. Recognised CSV exports:
   out from the rows)
 
 Before anything is saved, a preview shows every row with its type and suggested category,
+which you can change there,
 plus any rows that will be skipped and why (pending, incomplete, balance lines). Imports
 never create categories. The original file is kept in `uploads/`, and rows already imported
 for the same account are skipped, so overlapping statements are safe to import.
