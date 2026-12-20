@@ -71,6 +71,20 @@ describe('loadWalletData', () => {
   })
 })
 
+describe('loadSettings', () => {
+  it('starts the Venmo-style limit at a round amount in your home currency, until you set one', async () => {
+    const { loadSettings } = await import('@/lib/wallet-data')
+    const d = db.getDb()
+    expect(await loadSettings(d)).toEqual({ platformLimit: 100 })
+    await d.insert(db.admins).values({ email: 'jane@example.com', currency: 'INR' })
+    expect(await loadSettings(d)).toEqual({ platformLimit: 10_000 })
+    await d.insert(db.settings).values({ key: 'platformLimit', value: '2500' })
+    expect(await loadSettings(d)).toEqual({ platformLimit: 2500 })
+    await d.delete(db.settings)
+    await d.delete(db.admins)
+  })
+})
+
 describe('the Drizzle schema', () => {
   it('matches the tables the migrations create, column for column', async () => {
     const tables = (Object.values(db) as unknown[]).filter((value): value is SQLiteTable => typeof value === 'object' && value !== null && Symbol.for('drizzle:IsDrizzleTable') in value)

@@ -53,19 +53,20 @@ export function ProfileDialog({ name, email, notice, onClose, act, pending }: { 
 
 /** How imports pick categories, and the one part of it you set: the limit for payment apps. */
 export function CategoryRulesDialog({ platformLimit, onClose, act, pending }: { platformLimit: number; onClose: () => void; act: Act; pending: boolean }) {
+  const money = useMoney()
   const [limit, setLimit] = useState(String(platformLimit))
   const amount = Number(limit)
   const valid = limit.trim() !== '' && Number.isFinite(amount) && amount >= 0
   return <Dialog label="IMPORTS" title="Category rules" onClose={onClose} pending={pending}>
     <p>When you import a statement, Wallet fills in a category only where your own past choices are clear. Anything else is left uncategorized for you.</p>
     <ul className="settings-list">
-      <li><strong>A merchant and an exact amount</strong> you have categorized the same way at least twice, like a regular $79.99 charge.</li>
+      <li><strong>A merchant and an exact amount</strong> you have categorized the same way at least twice, like a regular {money.exact.format(79.99)} charge.</li>
       <li><strong>A merchant in general</strong>, when at least three in four of your choices for it agree.</li>
       <li><strong>Venmo, Zelle, PayPal, Cash App and UPI</strong> only ever match on the exact amount, because the name says nothing about what a payment was for.</li>
     </ul>
     <form onSubmit={event => { event.preventDefault(); act(() => savePlatformLimit(amount), onClose) }}>
       <div className="liability-form settings-form">
-        <label className="wide"><span>Leave Venmo-style payments above this amount for me</span><input inputMode="decimal" aria-label="Amount limit for payment apps" value={limit} onChange={event => setLimit(event.target.value.replace(/[^0-9.]/g, ''))} required/></label>
+        <label className="wide"><span>Leave Venmo-style payments above this amount ({money.symbol}) for me</span><input inputMode="decimal" aria-label="Amount limit for payment apps" value={limit} onChange={event => setLimit(event.target.value.replace(/[^0-9.]/g, ''))} required/></label>
       </div>
       <p className="settings-note">Larger payments are rarer and matter more, so they always come in uncategorized.</p>
       <div className="modal-actions">

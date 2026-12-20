@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PLATFORM_LIMIT, learnFromHistory, resolveImportRow } from '@/lib/learning'
+import { DEFAULT_PLATFORM_LIMIT, defaultPlatformLimit, learnFromHistory, resolveImportRow } from '@/lib/learning'
 import type { TransactionData } from '@/lib/wallet-data'
 import { transaction } from '../helpers/transactions'
 
@@ -78,6 +78,12 @@ describe('learnFromHistory', () => {
       chosen('D', 5, { bankCategory: 'Shopping' }),
     ])
     expect(Object.fromEntries(rules.bankLabels)).toEqual({ 'food & drink': { choice: '2', agree: 2, total: 2 } })
+  })
+})
+
+describe('defaultPlatformLimit', () => {
+  it('is about $100 in your home currency, rounded to a power of ten', () => {
+    expect(['USD', 'EUR', 'INR', 'JPY', 'KRW', 'HKD', 'XYZ'].map(defaultPlatformLimit)).toEqual([100, 100, 10_000, 10_000, 100_000, 1000, 100])
   })
 })
 

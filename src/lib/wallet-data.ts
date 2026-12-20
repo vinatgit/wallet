@@ -1,6 +1,6 @@
 import { asc, desc } from 'drizzle-orm'
-import { expenseCategories, financialAccounts, holdingBalances, holdings, settings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
-import { DEFAULT_PLATFORM_LIMIT } from './learning'
+import { admins, expenseCategories, financialAccounts, holdingBalances, holdings, settings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
+import { defaultPlatformLimit } from './learning'
 
 // Plain, serializable shapes passed from the server page to the client dashboard.
 
@@ -95,7 +95,7 @@ export type WalletData = {
 }
 
 export type SettingsData = {
-  /** Venmo, Zelle and similar payments above this amount are never categorized for you. */
+  /** Venmo, Zelle and similar payments above this amount (in your home currency) are never categorized for you. */
   platformLimit: number
 }
 
@@ -105,7 +105,10 @@ export const PLATFORM_LIMIT_KEY = 'platformLimit'
 export async function loadSettings(db: Database): Promise<SettingsData> {
   const saved = new Map((await db.select().from(settings)).map(row => [row.key, row.value]))
   const limit = Number(saved.get(PLATFORM_LIMIT_KEY) ?? NaN)
-  return { platformLimit: Number.isFinite(limit) && limit >= 0 ? limit : DEFAULT_PLATFORM_LIMIT }
+  if (Number.isFinite(limit) && limit >= 0) return { platformLimit: limit }
+  // Not set yet: a round amount in your home currency.
+  const [account] = await db.select({ currency: admins.currency }).from(admins).limit(1)
+  return { platformLimit: defaultPlatformLimit(account?.currency ?? 'USD') }
 }
 
 const day = (value: unknown) => (typeof value === 'string' ? value.slice(0, 10) : '')
