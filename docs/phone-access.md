@@ -8,6 +8,19 @@ awake with Wallet running.
 Phone access is **off by default**: Wallet only listens on `127.0.0.1`, so nothing else on
 the network can reach it.
 
+In the desktop app, phone access is also **hidden behind a feature flag**. Over plain HTTP the
+phone can't autofill your password and the connection isn't encrypted, so it isn't worth it for
+most people. Without the flag, the File menu has no phone items and a phone access setting saved
+by an earlier version is ignored (but kept). To show it, start Wallet with
+`WALLET_PHONE_ACCESS_FEATURE=on`:
+
+```bash
+open --env WALLET_PHONE_ACCESS_FEATURE=on -a Wallet                # macOS (quit Wallet first)
+WALLET_PHONE_ACCESS_FEATURE=on pnpm desktop                        # from the repo
+```
+
+On Windows, set it as a user environment variable, then start Wallet.
+
 ## What to know first
 
 - **Home network only.** When you turn phone access on, Wallet remembers that network's router

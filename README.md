@@ -255,7 +255,8 @@ http://wallet.localhost (and http://localhost also works). To change the name or
 ## Phone access
 
 To open Wallet on your phone while it runs on your Mac (same Wi-Fi, data stays on the Mac),
-see [docs/phone-access.md](docs/phone-access.md).
+see [docs/phone-access.md](docs/phone-access.md). In the desktop app it's hidden unless you start
+it with `WALLET_PHONE_ACCESS_FEATURE=on`.
 
 ## Using the app
 

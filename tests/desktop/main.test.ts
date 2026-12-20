@@ -176,6 +176,7 @@ describe('phone access', () => {
 
   beforeEach(() => {
     vi.stubEnv('WALLET_NETWORK_CHECK_MS', '50')
+    vi.stubEnv('WALLET_PHONE_ACCESS_FEATURE', 'on')
   })
 
   /** Whether a phone at `address` gets an answer from Wallet on its port. */
@@ -251,13 +252,31 @@ describe('phone access', () => {
     expect(app.trays[0].template.some(item => item.label === 'Phone Access: On (Home Network)')).toBe(true)
   })
 
-  it('stays off at launch away from home, and treats settings without a home router as off', async () => {
+  it('is hidden and stays off without the feature flag, even if it was turned on before', async () => {
+    vi.stubEnv('WALLET_PHONE_ACCESS_FEATURE', '')
     writeConfig({ phoneAccess: true, homeRouter: HOME.router })
-    const away = await launched({ network: CAFE })
-    await eventually(() => expect(away.app.trays[0]?.template.some(item => item.label === 'Phone Access: Paused (Not on Home Network)')).toBe(true))
-    expect(await reachable(CAFE.address, new URL(away.url).port)).toBe(false)
-    await away.app.cleanup()
+    const { app, url, child } = await launched({ network: HOME })
+    for (const label of [TOGGLE, 'Phone Address…']) expect(app.menuItem('File', label).visible).toBe(false)
+    expect(app.menuItem('File', 'Phone Access: Off').visible).toBe(false)
+    expect(app.trays).toHaveLength(0)
+    expect(await reachable(HOME.address, new URL(url).port)).toBe(false)
+    // The saved setting is kept for when the flag comes back.
+    expect(readConfig()).toMatchObject({ phoneAccess: true, homeRouter: HOME.router })
+    // Closing the window quits, as with phone access off.
+    app.windows[0].emit('closed')
+    app.app.emit('window-all-closed')
+    await eventually(() => expect(child.killed).toBe(true))
+  })
 
+  // One launch per test: two launches in one test could pass the 5-second limit on a slow runner.
+  it('stays off at launch away from home', async () => {
+    writeConfig({ phoneAccess: true, homeRouter: HOME.router })
+    const { app, url } = await launched({ network: CAFE })
+    await eventually(() => expect(app.trays[0]?.template.some(item => item.label === 'Phone Access: Paused (Not on Home Network)')).toBe(true))
+    expect(await reachable(CAFE.address, new URL(url).port)).toBe(false)
+  })
+
+  it('treats settings without a home router as off', async () => {
     // Phone access turned on by an older version, before it was tied to a network.
     writeConfig({ phoneAccess: true })
     const old = await launched({ network: HOME })
