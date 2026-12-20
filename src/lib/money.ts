@@ -5,38 +5,10 @@
 // Indian grouping (₹12,34,567.89, and lakh/crore when shortened). It depends only on the
 // currency, not on the device, so the phone and the computer always show the same thing.
 
-/** The currencies offered when creating an account, most common first. */
+/** The currencies offered when creating an account. Limited to these two for now. */
 export const CURRENCIES = [
   { code: 'USD', name: 'US dollar' },
-  { code: 'EUR', name: 'Euro' },
-  { code: 'GBP', name: 'British pound' },
   { code: 'INR', name: 'Indian rupee' },
-  { code: 'CAD', name: 'Canadian dollar' },
-  { code: 'AUD', name: 'Australian dollar' },
-  { code: 'NZD', name: 'New Zealand dollar' },
-  { code: 'SGD', name: 'Singapore dollar' },
-  { code: 'HKD', name: 'Hong Kong dollar' },
-  { code: 'JPY', name: 'Japanese yen' },
-  { code: 'CNY', name: 'Chinese yuan' },
-  { code: 'KRW', name: 'South Korean won' },
-  { code: 'CHF', name: 'Swiss franc' },
-  { code: 'SEK', name: 'Swedish krona' },
-  { code: 'NOK', name: 'Norwegian krone' },
-  { code: 'DKK', name: 'Danish krone' },
-  { code: 'PLN', name: 'Polish złoty' },
-  { code: 'AED', name: 'UAE dirham' },
-  { code: 'SAR', name: 'Saudi riyal' },
-  { code: 'ZAR', name: 'South African rand' },
-  { code: 'BRL', name: 'Brazilian real' },
-  { code: 'MXN', name: 'Mexican peso' },
-  { code: 'IDR', name: 'Indonesian rupiah' },
-  { code: 'MYR', name: 'Malaysian ringgit' },
-  { code: 'THB', name: 'Thai baht' },
-  { code: 'PHP', name: 'Philippine peso' },
-  { code: 'PKR', name: 'Pakistani rupee' },
-  { code: 'BDT', name: 'Bangladeshi taka' },
-  { code: 'LKR', name: 'Sri Lankan rupee' },
-  { code: 'NPR', name: 'Nepalese rupee' },
 ] as const
 
 export const DEFAULT_CURRENCY = 'USD'

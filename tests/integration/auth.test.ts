@@ -38,7 +38,7 @@ describe('creating the account', () => {
     await expect(auth.createAccount(db.getDb(), { ...jane, name: ' ' })).rejects.toThrow('Please enter your name.')
     await expect(auth.createAccount(db.getDb(), { ...jane, email: 'nope' })).rejects.toThrow('Enter a valid email address.')
     await expect(auth.createAccount(db.getDb(), { ...jane, password: 'short' })).rejects.toThrow('at least 8 characters')
-    await expect(auth.createAccount(db.getDb(), { ...jane, currency: 'XYZ' })).rejects.toThrow('Choose your home currency.')
+    await expect(auth.createAccount(db.getDb(), { ...jane, currency: 'EUR' })).rejects.toThrow('Choose your home currency.')
     expect(await auth.accountCount(db.getDb())).toBe(0)
   })
 
