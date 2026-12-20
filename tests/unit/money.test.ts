@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { localeFor, makeMoney, stripMoney } from '@/lib/money'
+import { CURRENCIES, localeFor, makeMoney, stripMoney } from '@/lib/money'
 
 describe('home currency formatting', () => {
-  it('uses US grouping with the currency’s own symbol', () => {
+  it('offers only US dollars and Indian rupees for now', () => {
+    expect(CURRENCIES.map(c => c.code)).toEqual(['USD', 'INR'])
+  })
+
+  it('uses US grouping for dollars', () => {
     expect(makeMoney('USD').exact.format(1234567.5)).toBe('$1,234,567.50')
-    expect(makeMoney('EUR').whole.format(1234567.5)).toBe('€1,234,568')
-    expect(makeMoney('GBP').compact.format(1234567)).toBe('£1.2M')
-    expect(makeMoney('JPY').exact.format(1234.4)).toBe('¥1,234')
+    expect(makeMoney('USD').whole.format(1234567.5)).toBe('$1,234,568')
+    expect(makeMoney('USD').compact.format(1234567)).toBe('$1.2M')
   })
 
   it('uses Indian grouping for rupees, and lakh/crore when shortened', () => {
@@ -18,12 +21,13 @@ describe('home currency formatting', () => {
 
   it('gives the symbol for amount inputs and a typographic minus', () => {
     expect(makeMoney('INR').symbol).toBe('₹')
-    expect(makeMoney('CAD').symbol).toBe('CA$')
+    expect(makeMoney('USD').symbol).toBe('$')
     expect(makeMoney('USD').signed(-1234.6)).toBe('−$1,235')
   })
 
-  it('falls back to dollars for an unknown code', () => {
+  it('falls back to dollars for a currency that isn’t offered', () => {
     expect(makeMoney('XYZ').currency).toBe('USD')
+    expect(makeMoney('EUR').currency).toBe('USD')
   })
 
   it('strips symbols and separators from typed amounts', () => {
