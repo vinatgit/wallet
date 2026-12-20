@@ -5,7 +5,7 @@ import { NON_SPENDING_CATEGORIES, choiceOf } from '@/lib/categorize'
 import { learnFromHistory, listRules, matchesRule, type ListedRule, type RuleStatus } from '@/lib/learning'
 import { merchantKey, platformOf } from '@/lib/similar'
 import { stripMoney } from '@/lib/money'
-import type { CategoryData, TransactionData } from '@/lib/wallet-data'
+import type { AccountData, CategoryData, TransactionData } from '@/lib/wallet-data'
 import type { RuleEdit } from '@/lib/learning'
 import { categorizeTransactions, removeRuleEdit, savePlatformLimit, saveRuleEdit, type ActionResult } from './actions'
 import Dropdown, { type DropdownOption } from './Dropdown'
@@ -17,7 +17,7 @@ type Act = (action: () => Promise<ActionResult>, onSuccess?: () => void) => void
 const STATUS_LABELS: Record<RuleStatus, string> = { pinned: 'Set by you', learned: 'Learned', mixed: 'Mixed', off: 'Off' }
 
 /** A rule just pinned, whose existing transactions you may want to update too. */
-type Applying = { rule: Pick<RuleEdit, 'merchant' | 'direction' | 'amountCents'>; label: string; choice: string }
+type Applying = { rule: Pick<RuleEdit, 'merchant' | 'direction' | 'amountCents' | 'accountId'>; label: string; choice: string }
 
 /**
  * Category rules: every rule imports use, highest priority first, with the ones you set at the
@@ -29,6 +29,7 @@ export default function CategoryRules({
   ruleEdits,
   transactions,
   categories,
+  accounts,
   notice,
   act,
   pending,
@@ -38,6 +39,7 @@ export default function CategoryRules({
   ruleEdits: RuleEdit[]
   transactions: TransactionData[]
   categories: CategoryData[]
+  accounts: AccountData[]
   notice: { type: 'ok' | 'error'; text: string } | null
   act: Act
   pending: boolean
@@ -49,7 +51,12 @@ export default function CategoryRules({
   const limitValid = limit.trim() !== '' && Number.isFinite(limitAmount) && limitAmount >= 0
   const [search, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
-  const [draft, setDraft] = useState({ merchant: '', amount: '', choice: '' })
+  const [draft, setDraft] = useState({ merchant: '', amount: '', account: '', choice: '' })
+  const accountNames = useMemo(() => new Map(accounts.map(account => [account.id, `${account.nickname}${account.lastFour ? ` •• ${account.lastFour}` : ''}`])), [accounts])
+  const accountOptions: DropdownOption[] = useMemo(() => [
+    { value: '', label: 'Any account' },
+    ...accounts.filter(account => !account.closed).map(account => ({ value: String(account.id), label: accountNames.get(account.id)! })),
+  ], [accounts, accountNames])
   const [applying, setApplying] = useState<Applying | null>(null)
 
   const options: DropdownOption[] = useMemo(() => [
@@ -58,12 +65,13 @@ export default function CategoryRules({
   ], [categories])
   const optionFor = (choice: string | null) => options.find(option => option.value === choice)
 
-  const rules = useMemo(() => listRules(learnFromHistory(transactions), ruleEdits, transactions), [transactions, ruleEdits])
+  const rules = useMemo(() => listRules(learnFromHistory(transactions), ruleEdits, transactions, accountNames), [transactions, ruleEdits, accountNames])
   const query = search.trim().toLowerCase()
-  const visible = query ? rules.filter(rule => `${rule.label} ${rule.merchant}`.toLowerCase().includes(query)) : rules
+  const scopeOf = (rule: Pick<ListedRule, 'accountId'>) => (rule.accountId === null ? '' : accountNames.get(rule.accountId) ?? 'a closed account')
+  const visible = query ? rules.filter(rule => `${rule.label} ${rule.merchant} ${scopeOf(rule)}`.toLowerCase().includes(query)) : rules
 
-  const target = (rule: Pick<ListedRule, 'merchant' | 'direction' | 'amountCents'>) =>
-    ({ merchant: rule.merchant, amount: rule.amountCents === null ? null : rule.amountCents / 100, direction: rule.direction ?? undefined })
+  const target = (rule: Pick<ListedRule, 'merchant' | 'direction' | 'amountCents' | 'accountId'>) =>
+    ({ merchant: rule.merchant, accountId: rule.accountId, amount: rule.amountCents === null ? null : rule.amountCents / 100, direction: rule.direction ?? undefined })
 
   /** Pins a category, then offers to update the transactions the rule covers. */
   function pin(rule: Applying['rule'], label: string, choice: string) {
@@ -74,25 +82,31 @@ export default function CategoryRules({
 
   function addRule() {
     const amount = draft.amount.trim() ? Number(stripMoney(draft.amount)) : null
-    const merchant = merchantKey(draft.merchant)
-    const rule = { merchant, direction: amount === null ? null : 'debit' as const, amountCents: amount === null ? null : Math.round(amount * 100) }
-    act(() => saveRuleEdit({ merchant: draft.merchant, amount, choice: draft.choice }), () => {
+    const accountId = draft.account ? Number(draft.account) : null
+    const merchant = draft.merchant.trim() ? merchantKey(draft.merchant) : ''
+    const rule = { merchant, accountId, direction: amount === null ? null : 'debit' as const, amountCents: amount === null ? null : Math.round(amount * 100) }
+    const label = merchant ? draft.merchant.trim() : `everything else on ${accountNames.get(accountId!)}`
+    act(() => saveRuleEdit({ merchant: draft.merchant, accountId, amount, choice: draft.choice }), () => {
       setAdding(false)
-      setDraft({ merchant: '', amount: '', choice: '' })
-      if (transactions.some(t => matchesRule(rule, t) && choiceOf(t) !== draft.choice)) setApplying({ rule, label: draft.merchant.trim(), choice: draft.choice })
+      setDraft({ merchant: '', amount: '', account: '', choice: '' })
+      if (transactions.some(t => matchesRule(rule, t) && choiceOf(t) !== draft.choice)) setApplying({ rule, label, choice: draft.choice })
     })
   }
   const draftPlatform = platformOf(draft.merchant) !== null
   const draftAmount = Number(stripMoney(draft.amount))
-  const draftValid = merchantKey(draft.merchant) !== '' && draft.choice !== '' && (draft.amount.trim() ? Number.isFinite(draftAmount) && draftAmount > 0 : !draftPlatform)
+  const draftWholeAccount = !draft.merchant.trim() && draft.account !== ''
+  const draftValid = draft.choice !== '' && (draftWholeAccount
+    ? !draft.amount.trim()
+    : merchantKey(draft.merchant) !== '' && (draft.amount.trim() ? Number.isFinite(draftAmount) && draftAmount > 0 : !draftPlatform))
 
   // "Any other amount" only where the same merchant also has a rule for an exact amount.
   const withAmountRules = useMemo(() => new Set(rules.filter(rule => rule.amountCents !== null).map(rule => rule.merchant)), [rules])
-  const amountText = (rule: ListedRule) => (rule.amountCents === null ? (rule.platform ? 'Every payment' : withAmountRules.has(rule.merchant) ? 'Any other amount' : 'Any amount') : `${rule.direction === 'credit' ? '+' : ''}${money.exact.format(rule.amountCents / 100)}`)
+  const amountText = (rule: ListedRule) => (rule.amountCents === null ? (rule.platform ? 'Every payment' : rule.merchant !== '' && withAmountRules.has(rule.merchant) ? 'Any other amount' : 'Any amount') : `${rule.direction === 'credit' ? '+' : ''}${money.exact.format(rule.amountCents / 100)}`)
 
   function basis(rule: ListedRule) {
     const notes: string[] = []
-    if (rule.learned) notes.push(rule.learned.choice === null ? `your ${rule.learned.total} choices are split, no clear majority` : `${rule.learned.agree} of ${rule.learned.total} of your choices`)
+    if (rule.merchant === '' && rule.learned) notes.push(rule.learned.choice === null ? `your ${rule.learned.total} choices on this account are split, so it isn't used` : `${rule.learned.agree} of ${rule.learned.total} of your choices on this account`)
+    else if (rule.learned) notes.push(rule.learned.choice === null ? `your ${rule.learned.total} choices are split, no clear majority` : `${rule.learned.agree} of ${rule.learned.total} of your choices`)
     if (rule.differs && rule.learned) notes.push(rule.learned.choice ? `your choices lean to ${optionFor(rule.learned.choice)?.label ?? 'another category'}` : 'your recent choices differ')
     if (rule.status === 'learned' && rule.platform && rule.amountCents !== null && rule.amountCents / 100 > platformLimit) notes.push('not used: over your limit, set it to use it')
     if (rule.choice && !optionFor(rule.choice)) notes.push('its category was deleted')
@@ -106,7 +120,7 @@ export default function CategoryRules({
       <button className="modal-close" onClick={onClose} aria-label="Close"><Icon name="x"/></button>
       <p className="section-label">IMPORTS</p>
       <h2>Category rules</h2>
-      <p>When you import a statement, these rules fill in categories, top to bottom. Rules you set come first, and learning never changes them. Learned rules come from your own choices, and anything unclear is left uncategorized. Venmo, Zelle, PayPal, Cash App and UPI only match on an exact amount.</p>
+      <p>When you import a statement, these rules fill in categories, top to bottom. Rules you set come first, and learning never changes them. Learned rules come from your own choices, and anything unclear is left uncategorized. Venmo, Zelle, PayPal, Cash App and UPI only match on an exact amount. A rule for everything else on an account only applies when no merchant rule does.</p>
       {notice && <p className={`settings-notice ${notice.type}`} role="status">{notice.text}</p>}
 
       <form className="rules-limit" onSubmit={event => { event.preventDefault(); act(() => savePlatformLimit(limitAmount)) }}>
@@ -122,8 +136,9 @@ export default function CategoryRules({
       </div>
 
       {adding && <form className="rules-add" onSubmit={event => { event.preventDefault(); if (draftValid) addRule() }}>
-        <label><span>Merchant</span><input value={draft.merchant} onChange={event => setDraft({ ...draft, merchant: event.target.value })} placeholder="e.g. Costco or Venmo" required/></label>
-        <label><span>Exact amount{draftPlatform ? '' : ' (optional)'}</span><input inputMode="decimal" value={draft.amount} onChange={event => setDraft({ ...draft, amount: event.target.value })} placeholder={draftPlatform ? 'Needed for payment apps' : 'Any amount'}/></label>
+        <label><span>Merchant</span><input value={draft.merchant} onChange={event => setDraft({ ...draft, merchant: event.target.value })} placeholder={draft.account ? 'Empty for everything else' : 'e.g. Costco or Venmo'}/></label>
+        <label><span>Exact amount{draftPlatform ? '' : ' (optional)'}</span><input inputMode="decimal" aria-label="Exact amount" value={draft.amount} disabled={draftWholeAccount} onChange={event => setDraft({ ...draft, amount: event.target.value })} placeholder={draftPlatform ? 'Needed for payment apps' : 'Any amount'}/></label>
+        <label><span>Account</span><Dropdown ariaLabel="Account for the new rule" options={accountOptions} value={draft.account} onChange={account => setDraft({ ...draft, account })}/></label>
         <label><span>Category</span><Dropdown ariaLabel="Category for the new rule" options={options} value={draft.choice} placeholder="Choose…" onChange={choice => setDraft({ ...draft, choice })}/></label>
         <button type="submit" className="btn primary" disabled={pending || !draftValid}>Add rule</button>
       </form>}
@@ -135,9 +150,13 @@ export default function CategoryRules({
             {visible.length === 0 && <tr><td colSpan={5} className="wallet-muted">{rules.length ? 'No rules match.' : 'No rules yet. Categorize a few transactions, or add a rule.'}</td></tr>}
             {visible.map(rule => {
               const option = optionFor(rule.choice)
-              const name = `${rule.label}${rule.amountCents === null ? '' : ` ${money.exact.format(rule.amountCents / 100)}`}`
+              const name = `${rule.merchant === '' ? `everything else on ${rule.label}` : rule.label}${rule.amountCents === null ? '' : ` ${money.exact.format(rule.amountCents / 100)}`}${rule.accountId !== null && rule.merchant !== '' ? ` on ${scopeOf(rule)}` : ''}`
               return <tr key={rule.key} className={`rules-row ${rule.status}`}>
-                <td><strong>{rule.label}</strong><em className={`rules-status ${rule.status}`}>{STATUS_LABELS[rule.status]}</em></td>
+                <td>
+                  <strong>{rule.merchant === '' ? `Everything else on ${rule.label}` : rule.label}</strong>
+                  <em className={`rules-status ${rule.status}`}>{STATUS_LABELS[rule.status]}</em>
+                  {rule.accountId !== null && rule.merchant !== '' && <small className="rules-scope">on {scopeOf(rule)}</small>}
+                </td>
                 <td className="amount">{amountText(rule)}</td>
                 <td>
                   {rule.platform && rule.amountCents === null
@@ -149,7 +168,7 @@ export default function CategoryRules({
                       options={options}
                       value={rule.status === 'off' ? '' : rule.choice ?? ''}
                       placeholder={rule.status === 'off' ? 'Off' : 'Choose…'}
-                      onChange={choice => pin(rule, rule.label, choice)}
+                      onChange={choice => pin(rule, rule.merchant === '' ? `everything else on ${rule.label}` : rule.label, choice)}
                     />}
                 </td>
                 <td className="rules-basis">{basis(rule)}</td>

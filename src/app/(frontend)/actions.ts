@@ -165,6 +165,7 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
       direction: row.direction,
       manual: Boolean(row.handSet),
       bankCategory: row.bankCategory ?? '',
+      accountId: row.accountId,
     })))
     const { platformLimit } = await loadSettings(db)
     const edits = editsByKey(await loadRuleEdits(db))
@@ -188,7 +189,7 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
       }
 
       const choice = picked.get(index)
-      const resolved = resolveImportRow(row, rules, { categoryIds, platformLimit, edits })
+      const resolved = resolveImportRow({ ...row, accountId }, rules, { categoryIds, platformLimit, edits })
       const { kind, categoryId } = choice === undefined ? resolved : applyChoice(row, choice)
       if (choice === undefined && (resolved.source === 'pinned' || resolved.source === 'amount' || resolved.source === 'merchant' || resolved.source === 'bank')) learnedCount += 1
 
@@ -382,8 +383,10 @@ export async function setReimbursed(transactionId: number, amount: number | null
 }
 
 export type RuleEditInput = {
-  /** A merchant name or key, e.g. "Costco" or "costco whse". */
+  /** A merchant name or key, e.g. "Costco" or "costco whse"; '' for everything else on an account. */
   merchant: string
+  /** Only for transactions in this account; leave out for every account. */
+  accountId?: number | null
   /** An exact amount, or null for the merchant in general. */
   amount: number | null
   direction?: 'debit' | 'credit'
@@ -391,18 +394,29 @@ export type RuleEditInput = {
   choice: string | null
 }
 
-/** Finds the rule an input describes: its merchant key, direction and amount in cents. */
-function ruleTarget(input: Pick<RuleEditInput, 'merchant' | 'amount' | 'direction'>) {
+type RuleTarget = { merchant: string; accountId: number | null; direction: 'debit' | 'credit' | null; amountCents: number | null }
+
+/** Finds the rule an input describes: its merchant key, account, direction and amount in cents. */
+function ruleTarget(input: Pick<RuleEditInput, 'merchant' | 'amount' | 'direction' | 'accountId'>): RuleTarget {
+  const accountId = input.accountId ?? null
+  if (accountId !== null && !Number.isInteger(accountId)) throw new Error('Choose an account.')
+  if (!input.merchant.trim()) {
+    // A rule for everything else on an account.
+    if (accountId === null) throw new Error('Enter a merchant name, or choose an account.')
+    if (input.amount !== null) throw new Error('An exact amount needs a merchant too.')
+    return { merchant: '', accountId, direction: null, amountCents: null }
+  }
   const merchant = merchantKey(input.merchant)
   if (!merchant) throw new Error('Enter a merchant name.')
-  if (input.amount === null) return { merchant, direction: null, amountCents: null }
+  if (input.amount === null) return { merchant, accountId, direction: null, amountCents: null }
   const amountCents = Math.round(input.amount * 100)
   if (!Number.isFinite(input.amount) || amountCents <= 0) throw new Error('Enter an amount above zero, or leave it empty.')
-  return { merchant, direction: input.direction === 'credit' ? 'credit' as const : 'debit' as const, amountCents }
+  return { merchant, accountId, direction: input.direction === 'credit' ? 'credit' as const : 'debit' as const, amountCents }
 }
 
-const sameRule = (target: ReturnType<typeof ruleTarget>) => and(
+const sameRule = (target: RuleTarget) => and(
   eq(categoryRules.merchant, target.merchant),
+  target.accountId === null ? isNull(categoryRules.accountId) : eq(categoryRules.accountId, target.accountId),
   target.amountCents === null ? isNull(categoryRules.amountCents) : and(eq(categoryRules.amountCents, target.amountCents), eq(categoryRules.direction, target.direction ?? 'debit')),
 )
 
@@ -411,12 +425,13 @@ export async function saveRuleEdit(input: RuleEditInput): Promise<ActionResult> 
   return run(async () => {
     const { db } = await signedIn()
     const target = ruleTarget(input)
+    if (target.accountId !== null) found((await db.select({ id: financialAccounts.id }).from(financialAccounts).where(eq(financialAccounts.id, target.accountId)))[0])
     const { choice } = input
     if (choice !== null) {
       if (choice === '' || !isValidChoice(choice)) throw new Error('Choose a category.')
       if (/^\d+$/.test(choice)) found((await db.select({ id: expenseCategories.id }).from(expenseCategories).where(eq(expenseCategories.id, Number(choice))))[0])
       // "Venmo" alone says nothing about a payment, so a category needs an amount.
-      if (target.amountCents === null && platformOf(target.merchant)) throw new Error('Payments through apps like Venmo need an exact amount for a category rule.')
+      if (target.merchant !== '' && target.amountCents === null && platformOf(target.merchant)) throw new Error('Payments through apps like Venmo need an exact amount for a category rule.')
     }
     await db.transaction(async tx => {
       await tx.delete(categoryRules).where(sameRule(target))
@@ -427,7 +442,7 @@ export async function saveRuleEdit(input: RuleEditInput): Promise<ActionResult> 
 }
 
 /** Removes a rule you set, so what you've chosen in the past applies again. */
-export async function removeRuleEdit(input: Pick<RuleEditInput, 'merchant' | 'amount' | 'direction'>): Promise<ActionResult> {
+export async function removeRuleEdit(input: Pick<RuleEditInput, 'merchant' | 'amount' | 'direction' | 'accountId'>): Promise<ActionResult> {
   return run(async () => {
     const { db } = await signedIn()
     await db.delete(categoryRules).where(sameRule(ruleTarget(input)))

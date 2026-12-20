@@ -98,10 +98,16 @@ leave the row uncategorized. Venmo, Zelle, PayPal, Cash App and UPI payments onl
 the exact amount, and above a limit you set under **Category rules** ($100 or ₹10,000 to start
 with) they are always left for you.
 
+When nothing is known about a merchant, the account is a last resort: if at least 90% of your
+choices on a card (5 or more) agree, new merchants on that card get that category.
+
 **Category rules** also lists every rule, highest priority first: the ones you set, then
 learned, mixed and off. You can pin a category for a merchant or a merchant and exact amount
 (a pinned Zelle rent applies above the limit too), turn a rule off so it never fills anything
-in, or add your own. Learning never changes a rule you set. When you pin one, Wallet offers to
+in, or add your own. A rule can be limited to one account ("Costco on the Citi card"), or cover
+everything else on an account ("anything else on the Amex Gold is Dining"), which applies only
+when no merchant rule does. A merchant name you type also covers longer names that start with
+it, so "Costco" covers "Costco Whse". Learning never changes a rule you set. When you pin one, Wallet offers to
 update the existing transactions it covers, showing them first.
 
 ### Accounts

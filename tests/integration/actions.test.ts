@@ -210,6 +210,39 @@ describe('importStatement', () => {
     expect((await rowsOf(db.categoryRules)).map(r => r.merchant)).toEqual(['safeway'])
   })
 
+  it('limits a rule to one account, or covers everything else on an account', async () => {
+    await actions.createCategory('Dining')
+    await actions.createCategory('Groceries')
+    const [dining, groceries] = (await rowsOf(db.expenseCategories))
+    const source = 'Date,Description,Amount\n05/01/2026,COSTCO WHSE #1,80.00\n05/02/2026,NEW BISTRO,30.00\n'
+    await actions.importStatement(csvForm('may.csv', newCard, source))
+    const [card] = (await rowsOf(db.financialAccounts))
+    expect(await actions.saveRuleEdit({ merchant: 'Costco', accountId: card.id, amount: null, choice: String(groceries.id) })).toEqual({ ok: true })
+    expect(await actions.saveRuleEdit({ merchant: '', accountId: card.id, amount: null, choice: String(dining.id) })).toEqual({ ok: true })
+    expect((await rowsOf(db.categoryRules)).map(r => [r.merchant, r.accountId, r.choice])).toEqual([
+      ['costco', card.id, String(groceries.id)],
+      ['', card.id, String(dining.id)],
+    ])
+
+    // On that card: Costco by its rule, the new place by the card's rule. On another card: neither.
+    await actions.importStatement(csvForm('june.csv', { accountId: String(card.id) }, source.replaceAll('05/', '06/')))
+    await actions.importStatement(csvForm('june-other.csv', { ...newCard, accountNickname: 'Other card' }, source.replaceAll('05/', '06/')))
+    const june = (await transactions()).filter(t => t.date.startsWith('2026-06'))
+    // "Costco" covers "COSTCO WHSE" too.
+    expect(june.map(t => [t.accountId === card.id, t.description, t.categoryId]).sort((a, b) => Number(b[0]) - Number(a[0]))).toEqual([
+      [true, 'COSTCO WHSE #1', groceries.id],
+      [true, 'NEW BISTRO', dining.id],
+      [false, 'COSTCO WHSE #1', null],
+      [false, 'NEW BISTRO', null],
+    ])
+
+    expect(await actions.removeRuleEdit({ merchant: '', accountId: card.id, amount: null })).toEqual({ ok: true })
+    expect((await rowsOf(db.categoryRules)).map(r => r.merchant)).toEqual(['costco'])
+    expect(await actions.saveRuleEdit({ merchant: '', accountId: null, amount: null, choice: String(dining.id) })).toEqual({ ok: false, error: 'Enter a merchant name, or choose an account.' })
+    expect(await actions.saveRuleEdit({ merchant: '', accountId: card.id, amount: 5, choice: String(dining.id) })).toEqual({ ok: false, error: 'An exact amount needs a merchant too.' })
+    expect(await actions.saveRuleEdit({ merchant: 'Shop', accountId: 9999, amount: null, choice: String(dining.id) })).toEqual({ ok: false, error: 'Not Found' })
+  })
+
   it('checks the rules you set', async () => {
     await actions.createCategory('Fun')
     const [fun] = (await rowsOf(db.expenseCategories))

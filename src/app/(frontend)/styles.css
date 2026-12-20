@@ -1724,7 +1724,7 @@ tr.selected td { background: #f4f7f5; }
 .rules-search { flex: 1; display: flex; align-items: center; gap: 6px; border: 1px solid #e4e1d9; border-radius: 8px; padding: 0 10px; color: #8a979b; }
 .rules-search input { flex: 1; border: 0; padding: 9px 0; font: inherit; font-size: 13px; outline: none; background: transparent; }
 .rules-toolbar .btn { padding: 8px 14px; }
-.rules-add { display: grid; grid-template-columns: 2fr 1fr 1.4fr auto; gap: 10px; align-items: end; margin-bottom: 12px; padding: 12px; border: 1px solid #ecebe6; border-radius: 10px; }
+.rules-add { display: grid; grid-template-columns: 1.6fr 1fr 1.3fr 1.3fr auto; gap: 10px; align-items: end; margin-bottom: 12px; padding: 12px; border: 1px solid #ecebe6; border-radius: 10px; }
 .rules-add label { display: grid; gap: 4px; font-size: 11px; font-weight: 600; color: #6c7a7f; }
 .rules-add input { border: 1px solid #e4e1d9; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; }
 .rules-add .btn { padding: 9px 14px; }
@@ -1737,6 +1737,7 @@ tr.selected td { background: #f4f7f5; }
 .rules-status.mixed { background: #f6efe2; color: #8a6a3c; }
 .rules-row.off td { color: #9aa5a8; }
 .rules-basis { color: #758287; font-size: 11px; }
+.rules-scope { display: block; margin-top: 2px; color: #758287; font-size: 11px; }
 .rules-actions { text-align: right; white-space: nowrap; }
 @media (max-width: 720px) {
   .rules-add { grid-template-columns: 1fr; }
