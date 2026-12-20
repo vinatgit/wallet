@@ -82,8 +82,8 @@ describe('learnFromHistory', () => {
 })
 
 describe('defaultPlatformLimit', () => {
-  it('is about $100 in your home currency, rounded to a power of ten', () => {
-    expect(['USD', 'EUR', 'INR', 'JPY', 'KRW', 'HKD', 'XYZ'].map(defaultPlatformLimit)).toEqual([100, 100, 10_000, 10_000, 100_000, 1000, 100])
+  it('is $100, or ₹10,000 for Indian rupees', () => {
+    expect(['USD', 'INR', 'XYZ'].map(defaultPlatformLimit)).toEqual([100, 10_000, 100])
   })
 })
 

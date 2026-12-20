@@ -24,20 +24,10 @@ export const AMOUNT_RULE_MINIMUM = 2
 /** Payment-app rows above this amount (in US dollars) are left for you, unless you change it. */
 export const DEFAULT_PLATFORM_LIMIT = 100
 
-/**
- * The starting limit in other home currencies: about $100, rounded to the nearest power of ten
- * (₹10,000, ¥10,000, €100), so it reads as a round number. From approximate exchange rates;
- * it is only a starting point you can change.
- */
-const PLATFORM_LIMIT_POWERS: Record<string, number> = {
-  USD: 2, EUR: 2, GBP: 2, CAD: 2, AUD: 2, NZD: 2, SGD: 2, CHF: 2,
-  HKD: 3, CNY: 3, SEK: 3, NOK: 3, DKK: 3, PLN: 3, AED: 3, SAR: 3, ZAR: 3, BRL: 3, MXN: 3, MYR: 3,
-  INR: 4, JPY: 4, THB: 4, PHP: 4, PKR: 4, BDT: 4, LKR: 4, NPR: 4,
-  KRW: 5,
-  IDR: 6,
-}
+/** The starting limit in your home currency: $100, or ₹10,000 for Indian rupees. */
+const PLATFORM_LIMITS: Record<string, number> = { USD: 100, INR: 10_000 }
 
-export const defaultPlatformLimit = (currency: string) => 10 ** (PLATFORM_LIMIT_POWERS[currency] ?? 2)
+export const defaultPlatformLimit = (currency: string) => PLATFORM_LIMITS[currency] ?? DEFAULT_PLATFORM_LIMIT
 
 type HistoryRow = Pick<TransactionData, 'description' | 'merchant' | 'kind' | 'categoryId' | 'amount' | 'direction' | 'manual' | 'bankCategory'>
 
