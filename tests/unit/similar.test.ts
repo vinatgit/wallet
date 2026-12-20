@@ -24,6 +24,12 @@ describe('merchantKey', () => {
     }
   })
 
+  it('gives a key its own key back, so a rule saved by key finds the same merchant', () => {
+    for (const description of ["TRADER JOE'S #552", 'AplPay UBER EATS', 'COSTCO WHSE #1', 'VENMO PAYMENT 1', 'CASH APP*SAM', 'AMZN Mktp US', 'SHELL OIL 123', 'Blue Bottle Coffee']) {
+      expect(merchantKey(merchantKey(description))).toBe(merchantKey(description))
+    }
+  })
+
   it('returns "" when nothing meaningful is left', () => {
     expect(merchantKey('POS 1234 #5678')).toBe('')
   })

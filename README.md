@@ -278,6 +278,12 @@ Mixed choices leave the row uncategorized. Venmo, Zelle, PayPal, Cash App and UP
 only ever match on the exact amount, and above an amount you set under **Category rules** in
 the account menu ($100 to start with) they are always left for you.
 
+**Category rules** also lists every rule, highest priority first: the ones you set, then
+learned, mixed and off. You can pin a category for a merchant or a merchant and exact amount
+(a pinned Zelle rent applies above the limit too), turn a rule off so it never fills anything
+in, or add your own. Learning never changes a rule you set. When you pin one, Wallet offers to
+update the existing transactions it covers, showing them first.
+
 **Transfer** and **Income** aren't spending: card payments, moves between your own
 accounts, investing and tax payments are recognised as transfers on import and left out of
 totals. Refunds and cash back reduce spending.

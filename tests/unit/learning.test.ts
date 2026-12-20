@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PLATFORM_LIMIT, defaultPlatformLimit, learnFromHistory, resolveImportRow } from '@/lib/learning'
+import { DEFAULT_PLATFORM_LIMIT, defaultPlatformLimit, editsByKey, learnFromHistory, listRules, matchesRule, resolveImportRow, type RuleEdit } from '@/lib/learning'
 import type { TransactionData } from '@/lib/wallet-data'
 import { transaction } from '../helpers/transactions'
 
@@ -160,5 +160,92 @@ describe('resolveImportRow', () => {
 
   it('does not apply bank categories to transfers and income', () => {
     expect(resolve('NEW PLACE', 20, { kind: 'transfer', category: 'Groceries' })).toEqual({ kind: 'transfer', categoryId: null, source: null })
+  })
+})
+
+describe('rules you set yourself', () => {
+  const rules = learnFromHistory([
+    ...several(3, 'SAFEWAY', 1),
+    chosen(VENMO, 4, { amount: 72 }),
+    chosen(VENMO, 4, { amount: 72 }),
+    chosen('COSTCO WHSE', 3, { amount: 79.99 }),
+    chosen('COSTCO WHSE', 3, { amount: 79.99 }),
+    ...several(4, 'COSTCO WHSE', 1),
+  ])
+  const edit = (merchant: string, choice: string | null, amountCents: number | null = null): RuleEdit => ({ merchant, direction: amountCents === null ? null : 'debit', amountCents, choice })
+  const resolve = (edits: RuleEdit[], ...args: Parameters<typeof row>) => resolveImportRow(row(...args), rules, { ...options, edits: editsByKey(edits) })
+
+  it('a pin beats what was learned', () => {
+    expect(resolve([edit('safeway', '2')], 'SAFEWAY #3')).toEqual({ kind: 'expense', categoryId: 2, source: 'pinned' })
+    expect(resolve([edit('new place', 'kind:transfer')], 'NEW PLACE')).toEqual({ kind: 'transfer', categoryId: null, source: 'pinned' })
+  })
+
+  it('an exact amount you learned still beats a pin for the merchant in general', () => {
+    expect(resolve([edit('costco whse', '5')], 'COSTCO WHSE #9', 79.99)).toEqual({ kind: 'expense', categoryId: 3, source: 'amount' })
+    expect(resolve([edit('costco whse', '5')], 'COSTCO WHSE #9', 12)).toEqual({ kind: 'expense', categoryId: 5, source: 'pinned' })
+    expect(resolve([edit('costco whse', '5', 7999)], 'COSTCO WHSE #9', 79.99)).toEqual({ kind: 'expense', categoryId: 5, source: 'pinned' })
+  })
+
+  it('a pinned payment-app amount applies above your limit', () => {
+    expect(resolve([edit('zelle', '4', 190000)], 'ZELLE PAYMENT TO LANDLORD', 1900)).toEqual({ kind: 'expense', categoryId: 4, source: 'pinned' })
+    expect(resolve([edit('zelle', '4', 190000)], 'ZELLE PAYMENT TO LANDLORD', 1950)).toEqual({ kind: 'expense', categoryId: null, source: 'large' })
+  })
+
+  it('a rule turned off fills nothing in, even the bank\'s own category', () => {
+    expect(resolve([edit('safeway', null)], 'SAFEWAY #3', 20, { category: 'Groceries' })).toEqual({ kind: 'expense', categoryId: null, source: 'off' })
+    expect(resolve([edit('venmo', null, 7200)], VENMO, 72)).toEqual({ kind: 'expense', categoryId: null, source: 'off' })
+    // Turning off the merchant turns off its amounts too, but not an amount you pinned.
+    expect(resolve([edit('costco whse', null)], 'COSTCO WHSE', 79.99)).toEqual({ kind: 'expense', categoryId: null, source: 'off' })
+    expect(resolve([edit('costco whse', null), edit('costco whse', '3', 7999)], 'COSTCO WHSE', 79.99)).toEqual({ kind: 'expense', categoryId: 3, source: 'pinned' })
+  })
+
+  it('a pin to a deleted category is ignored', () => {
+    expect(resolve([edit('safeway', '77')], 'SAFEWAY #3')).toEqual({ kind: 'expense', categoryId: 1, source: 'merchant' })
+  })
+})
+
+describe('listRules', () => {
+  const history = [
+    ...several(4, 'COSTCO WHSE #1', 1),
+    chosen('COSTCO WHSE #2', 3, { amount: 79.99 }),
+    chosen('COSTCO WHSE #2', 3, { amount: 79.99 }),
+    chosen('CORNER SHOP', 1, { amount: 3 }),
+    chosen('CORNER SHOP', 2, { amount: 4 }),
+    chosen(VENMO, 4, { amount: 72 }),
+    chosen(VENMO, 4, { amount: 72 }),
+    ...several(3, 'SAFEWAY', 1),
+  ]
+  const rules = learnFromHistory(history)
+
+  it('lists your rules first, then learned, mixed and off, with readable names', () => {
+    const edits: RuleEdit[] = [
+      { merchant: 'safeway', direction: null, amountCents: null, choice: '2' },
+      { merchant: 'corner shop', direction: null, amountCents: null, choice: null },
+      { merchant: 'zelle', direction: 'debit', amountCents: 190000, choice: '5' },
+    ]
+    const listed = listRules(rules, edits, history)
+    expect(listed.map(r => [r.key, r.label, r.status, r.choice, r.differs])).toEqual([
+      ['safeway', 'Safeway', 'pinned', '2', true],
+      ['zelle|debit|190000', 'Zelle', 'pinned', '5', false],
+      ['costco whse', 'Costco Whse', 'learned', '1', false],
+      ['costco whse|debit|7999', 'Costco Whse', 'learned', '3', false],
+      ['venmo|debit|7200', 'Venmo', 'learned', '4', false],
+      ['corner shop', 'Corner Shop', 'off', null, false],
+    ])
+    expect(listed.find(r => r.key === 'venmo|debit|7200')).toMatchObject({ platform: true, amountCents: 7200, learned: { agree: 2, total: 2 } })
+  })
+
+  it('shows a mixed rule as mixed', () => {
+    expect(listRules(rules, [], history).find(r => r.key === 'corner shop')).toMatchObject({ status: 'mixed', choice: null })
+  })
+})
+
+describe('matchesRule', () => {
+  it('matches the merchant, and for an amount rule the amount and direction too', () => {
+    const rule = { merchant: 'venmo', direction: 'debit' as const, amountCents: 7200 }
+    expect(matchesRule(rule, transaction({ description: VENMO, amount: 72 }))).toBe(true)
+    expect(matchesRule(rule, transaction({ description: VENMO, amount: 72, direction: 'credit' }))).toBe(false)
+    expect(matchesRule(rule, transaction({ description: VENMO, amount: 73 }))).toBe(false)
+    expect(matchesRule({ merchant: 'safeway', direction: null, amountCents: null }, transaction({ description: 'SAFEWAY #9', amount: 1 }))).toBe(true)
   })
 })

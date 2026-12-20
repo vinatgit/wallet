@@ -1,9 +1,10 @@
 'use server'
 
 import { randomBytes } from 'node:crypto'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import {
   ACCOUNT_TYPES,
+  categoryRules,
   expenseCategories,
   financialAccounts,
   getDb,
@@ -20,11 +21,12 @@ import {
 } from '@/db'
 import { applyChoice, canReimburse, isValidChoice } from '@/lib/categorize'
 import { holderNamesFromText, parseStatementCSV } from '@/lib/statement-import'
-import { learnFromHistory, resolveImportRow } from '@/lib/learning'
+import { editsByKey, learnFromHistory, resolveImportRow } from '@/lib/learning'
+import { merchantKey, platformOf } from '@/lib/similar'
 import { checkPassword, hashPassword, normalizeEmail, verifyPassword } from '@/lib/auth'
 import { currentAccount, startSession } from '@/lib/session'
 import { deleteUpload, saveUpload } from '@/lib/uploads'
-import { PLATFORM_LIMIT_KEY, loadSettings } from '@/lib/wallet-data'
+import { PLATFORM_LIMIT_KEY, loadRuleEdits, loadSettings } from '@/lib/wallet-data'
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string }
 
@@ -164,6 +166,7 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
       bankCategory: row.bankCategory ?? '',
     })))
     const { platformLimit } = await loadSettings(db)
+    const edits = editsByKey(await loadRuleEdits(db))
     const knownCategoryIds = new Set(categories.map(row => row.id))
     // Categories you picked in the preview, by the row's position in the file.
     const picked = pickedChoices(text(form, 'choices'), knownCategoryIds)
@@ -184,9 +187,9 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
       }
 
       const choice = picked.get(index)
-      const resolved = resolveImportRow(row, rules, { categoryIds, platformLimit })
+      const resolved = resolveImportRow(row, rules, { categoryIds, platformLimit, edits })
       const { kind, categoryId } = choice === undefined ? resolved : applyChoice(row, choice)
-      if (choice === undefined && (resolved.source === 'amount' || resolved.source === 'merchant' || resolved.source === 'bank')) learnedCount += 1
+      if (choice === undefined && (resolved.source === 'pinned' || resolved.source === 'amount' || resolved.source === 'merchant' || resolved.source === 'bank')) learnedCount += 1
 
       newRows.push({
         accountId,
@@ -377,6 +380,60 @@ export async function setReimbursed(transactionId: number, amount: number | null
   })
 }
 
+export type RuleEditInput = {
+  /** A merchant name or key, e.g. "Costco" or "costco whse". */
+  merchant: string
+  /** An exact amount, or null for the merchant in general. */
+  amount: number | null
+  direction?: 'debit' | 'credit'
+  /** A category id, kind:transfer or kind:income; null turns the rule off. */
+  choice: string | null
+}
+
+/** Finds the rule an input describes: its merchant key, direction and amount in cents. */
+function ruleTarget(input: Pick<RuleEditInput, 'merchant' | 'amount' | 'direction'>) {
+  const merchant = merchantKey(input.merchant)
+  if (!merchant) throw new Error('Enter a merchant name.')
+  if (input.amount === null) return { merchant, direction: null, amountCents: null }
+  const amountCents = Math.round(input.amount * 100)
+  if (!Number.isFinite(input.amount) || amountCents <= 0) throw new Error('Enter an amount above zero, or leave it empty.')
+  return { merchant, direction: input.direction === 'credit' ? 'credit' as const : 'debit' as const, amountCents }
+}
+
+const sameRule = (target: ReturnType<typeof ruleTarget>) => and(
+  eq(categoryRules.merchant, target.merchant),
+  target.amountCents === null ? isNull(categoryRules.amountCents) : and(eq(categoryRules.amountCents, target.amountCents), eq(categoryRules.direction, target.direction ?? 'debit')),
+)
+
+/** Pins a category for a merchant (or a merchant and exact amount), or turns its rule off. */
+export async function saveRuleEdit(input: RuleEditInput): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    const target = ruleTarget(input)
+    const { choice } = input
+    if (choice !== null) {
+      if (choice === '' || !isValidChoice(choice)) throw new Error('Choose a category.')
+      if (/^\d+$/.test(choice)) found((await db.select({ id: expenseCategories.id }).from(expenseCategories).where(eq(expenseCategories.id, Number(choice))))[0])
+      // "Venmo" alone says nothing about a payment, so a category needs an amount.
+      if (target.amountCents === null && platformOf(target.merchant)) throw new Error('Payments through apps like Venmo need an exact amount for a category rule.')
+    }
+    await db.transaction(async tx => {
+      await tx.delete(categoryRules).where(sameRule(target))
+      await tx.insert(categoryRules).values({ ...target, choice })
+    })
+    return { ok: true }
+  })
+}
+
+/** Removes a rule you set, so what you've chosen in the past applies again. */
+export async function removeRuleEdit(input: Pick<RuleEditInput, 'merchant' | 'amount' | 'direction'>): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    await db.delete(categoryRules).where(sameRule(ruleTarget(input)))
+    return { ok: true }
+  })
+}
+
 /** Sets the amount above which Venmo, Zelle and similar payments are left for you to categorize. */
 export async function savePlatformLimit(amount: number): Promise<ActionResult> {
   return run(async () => {
@@ -408,6 +465,8 @@ export async function deleteCategory(categoryId: number): Promise<ActionResult> 
     const count = await db.transaction(async tx => {
       const rows = await tx.update(transactions).set({ categoryId: null, handSet: false }).where(eq(transactions.categoryId, categoryId)).returning({ id: transactions.id })
       await tx.delete(expenseCategories).where(eq(expenseCategories.id, categoryId))
+      // Rules you pinned to it no longer apply.
+      await tx.delete(categoryRules).where(eq(categoryRules.choice, String(categoryId)))
       return rows.length
     })
     return { ok: true, message: `Deleted ${category.name}${count ? `; ${count} transaction${count === 1 ? ' is' : 's are'} now uncategorized` : ''}.` }

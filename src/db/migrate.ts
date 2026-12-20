@@ -6,6 +6,7 @@ import { baseline } from './migrations/0001_baseline'
 import { reimbursed } from './migrations/0002_reimbursed'
 import { homeCurrency } from './migrations/0003_home_currency'
 import { categoryRules } from './migrations/0004_category_rules'
+import { categoryRuleEdits } from './migrations/0005_category_rule_edits'
 
 // Brings the database up to date when the server starts (see src/instrumentation.ts).
 //
@@ -16,7 +17,7 @@ import { categoryRules } from './migrations/0004_category_rules'
 
 export type Migration = { name: string; up: (tx: Transaction) => Promise<void> }
 
-export const migrations: Migration[] = [baseline, reimbursed, homeCurrency, categoryRules]
+export const migrations: Migration[] = [baseline, reimbursed, homeCurrency, categoryRules, categoryRuleEdits]
 
 /** The database file behind a file: URL, or null for other URLs (e.g. :memory:). */
 export function databaseFile(url: string): string | null {

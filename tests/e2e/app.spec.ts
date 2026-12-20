@@ -362,6 +362,8 @@ test('categories can be changed in the import preview, and large Venmo payments 
   const rules = page.getByRole('dialog', { name: 'Category rules' })
   await rules.getByLabel('Amount limit for payment apps').fill('50')
   await rules.getByRole('button', { name: 'Save' }).click()
+  await expect(rules.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await rules.getByRole('button', { name: 'Done' }).click()
   await expect(rules).toBeHidden()
   await open()
   await expect(dialog.locator('tr', { hasText: 'VENMO PAYMENT 1001' })).toContainText('over $50')
@@ -371,5 +373,41 @@ test('categories can be changed in the import preview, and large Venmo payments 
   await page.getByRole('menuitem', { name: 'Category rules' }).click()
   await rules.getByLabel('Amount limit for payment apps').fill('100')
   await rules.getByRole('button', { name: 'Save' }).click()
+  await expect(rules.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await rules.getByRole('button', { name: 'Done' }).click()
   await expect(rules).toBeHidden()
+})
+
+test('a rule you add in Category rules can update past transactions, and be removed', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Category rules' }).click()
+  const rules = page.getByRole('dialog', { name: 'Category rules' })
+  await rules.getByRole('button', { name: 'Add a rule' }).click()
+  await rules.getByPlaceholder('e.g. Costco or Venmo').fill('Shell Oil')
+  await rules.getByRole('button', { name: 'Category for the new rule' }).click()
+  await page.getByRole('option', { name: /Transfer/ }).click()
+  await rules.getByRole('button', { name: 'Add rule' }).click()
+
+  // It offers to update the transactions the rule covers, showing them first.
+  const apply = page.getByRole('dialog', { name: 'Update existing transactions' })
+  await expect(apply).toContainText('SHELL OIL 12345')
+  await apply.getByRole('button', { name: 'Update 1 transaction' }).click()
+  await expect(apply).toBeHidden()
+
+  // Back in the list, the rule is yours.
+  const row = rules.locator('tr', { hasText: 'Shell Oil' })
+  await expect(row).toContainText('Set by you')
+  await expect(rules.getByRole('button', { name: 'Category for Shell Oil' })).toHaveText('Transfer')
+  await rules.getByRole('button', { name: 'Remove your rule for Shell Oil' }).click()
+  // The transaction you updated is now your own choice, so the same rule is learned from it.
+  await expect(row).toContainText('Learned')
+  await expect(row).toContainText('1 of 1 of your choices')
+  await rules.getByRole('button', { name: 'Done' }).click()
+
+  // Put the transaction back as it was for the tests that follow.
+  await page.getByRole('button', { name: 'Transactions', exact: true }).click()
+  await page.getByRole('button', { name: /^Category for SHELL OIL 12345/ }).first().click()
+  await page.getByRole('option', { name: /Uncategorized/ }).click()
+  await expect(page.getByRole('button', { name: /^Category for SHELL OIL 12345/ }).first()).toHaveText('Uncategorized')
 })

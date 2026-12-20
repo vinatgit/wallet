@@ -1,6 +1,6 @@
 import { asc, desc } from 'drizzle-orm'
-import { admins, expenseCategories, financialAccounts, holdingBalances, holdings, settings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
-import { defaultPlatformLimit } from './learning'
+import { admins, categoryRules, expenseCategories, financialAccounts, holdingBalances, holdings, settings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
+import { defaultPlatformLimit, type RuleEdit } from './learning'
 
 // Plain, serializable shapes passed from the server page to the client dashboard.
 
@@ -92,6 +92,8 @@ export type WalletData = {
   holdings: HoldingData[]
   taxReturns: TaxReturnData[]
   settings: SettingsData
+  /** The category rules you set yourself. */
+  ruleEdits: RuleEdit[]
 }
 
 export type SettingsData = {
@@ -100,6 +102,11 @@ export type SettingsData = {
 }
 
 export const PLATFORM_LIMIT_KEY = 'platformLimit'
+
+/** The category rules you set yourself (pins and rules turned off). */
+export async function loadRuleEdits(db: Database): Promise<RuleEdit[]> {
+  return (await db.select().from(categoryRules)).map(row => ({ merchant: row.merchant, direction: row.direction, amountCents: row.amountCents, choice: row.choice }))
+}
 
 /** Your preferences, with defaults for anything you haven't set. */
 export async function loadSettings(db: Database): Promise<SettingsData> {
@@ -114,7 +121,7 @@ export async function loadSettings(db: Database): Promise<SettingsData> {
 const day = (value: unknown) => (typeof value === 'string' ? value.slice(0, 10) : '')
 
 export async function loadWalletData(db: Database): Promise<WalletData> {
-  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData] = await Promise.all([
+  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData, ruleEdits] = await Promise.all([
     db.select().from(financialAccounts).orderBy(asc(financialAccounts.nickname)),
     db.select().from(expenseCategories).orderBy(asc(expenseCategories.name)),
     db.select().from(transactions).orderBy(desc(transactions.date), desc(transactions.id)),
@@ -124,6 +131,7 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     db.select().from(taxReturns).orderBy(desc(taxReturns.year)),
     db.select().from(taxReturnsOtherIncome).orderBy(asc(taxReturnsOtherIncome.order)),
     loadSettings(db),
+    loadRuleEdits(db),
   ])
 
   const countByAccount = new Map<Id, number>()
@@ -193,5 +201,6 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
       notes: row.notes ?? '',
     })),
     settings: settingsData,
+    ruleEdits,
   }
 }
