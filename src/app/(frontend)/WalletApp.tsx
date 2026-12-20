@@ -1,7 +1,8 @@
 'use client'
 
 import ProfileMenu from './ProfileMenu'
-import { CategoryRulesDialog, EditAccountDialog, ProfileDialog } from './SettingsDialogs'
+import { EditAccountDialog, ProfileDialog } from './SettingsDialogs'
+import CategoryRules from './CategoryRules'
 import { walletDesktop } from '@/lib/desktop-bridge'
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
@@ -898,6 +899,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         categories={data.categories}
         transactions={data.transactions}
         platformLimit={data.settings.platformLimit}
+        ruleEdits={data.ruleEdits}
         holderName={userName}
         onClose={() => setImportOpen(false)}
         onFinished={message => setNotice({ type: 'ok', text: message })}
@@ -942,7 +944,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
       </div>}
 
       {showProfile && <ProfileDialog name={userName} email={userEmail} notice={notice} onClose={() => { setShowProfile(false); setNotice(null) }} act={act} pending={pending}/>}
-      {showCategoryRules && <CategoryRulesDialog platformLimit={data.settings.platformLimit} onClose={() => setShowCategoryRules(false)} act={act} pending={pending}/>}
+      {showCategoryRules && <CategoryRules platformLimit={data.settings.platformLimit} ruleEdits={data.ruleEdits} transactions={data.transactions} categories={data.categories} notice={notice} act={act} pending={pending} onClose={() => { setShowCategoryRules(false); setNotice(null) }}/>}
       {editingAccount && <EditAccountDialog account={editingAccount} onClose={() => setEditingAccount(null)} act={act} pending={pending}/>}
     </div>
   )

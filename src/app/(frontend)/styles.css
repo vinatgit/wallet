@@ -1712,3 +1712,33 @@ tr.selected td { background: #f4f7f5; }
 .spend-hover-label b { color: #fff; font-weight: 600; }
 .spend-hover-label i { width: 10px; height: 2px; border-radius: 1px; }
 .spend-hover-label i.dashed { height: 0; border-top: 1.5px dashed #9aa4a8; }
+
+/* ---------- Category rules ---------- */
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rules-limit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 14px; background: #f6f5f1; border-radius: 10px; font-size: 12px; color: #4d5c61; margin: 4px 0 16px; }
+.rules-limit label { font-weight: 600; }
+.rules-limit-input { display: inline-flex; align-items: center; gap: 4px; background: #fff; border: 1px solid #e4e1d9; border-radius: 8px; padding: 0 8px; }
+.rules-limit-input input { width: 90px; border: 0; padding: 7px 0; font: inherit; background: transparent; outline: none; }
+.rules-limit .btn { margin-left: auto; padding: 7px 14px; }
+.rules-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.rules-search { flex: 1; display: flex; align-items: center; gap: 6px; border: 1px solid #e4e1d9; border-radius: 8px; padding: 0 10px; color: #8a979b; }
+.rules-search input { flex: 1; border: 0; padding: 9px 0; font: inherit; font-size: 13px; outline: none; background: transparent; }
+.rules-toolbar .btn { padding: 8px 14px; }
+.rules-add { display: grid; grid-template-columns: 2fr 1fr 1.4fr auto; gap: 10px; align-items: end; margin-bottom: 12px; padding: 12px; border: 1px solid #ecebe6; border-radius: 10px; }
+.rules-add label { display: grid; gap: 4px; font-size: 11px; font-weight: 600; color: #6c7a7f; }
+.rules-add input { border: 1px solid #e4e1d9; border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; }
+.rules-add .btn { padding: 9px 14px; }
+.rules-table { max-height: 420px; }
+.rules-table td { vertical-align: middle; }
+.rules-table td:first-child { color: inherit; white-space: normal; }
+.rules-status { margin-left: 8px; font-style: normal; font-size: 10px; border-radius: 8px; padding: 1px 6px; white-space: nowrap; background: #eef0ee; color: #6c7a7f; }
+.rules-status.pinned { background: #e4edf3; color: #31515d; }
+.rules-status.learned { background: #eaf2ef; color: #3f7a6c; }
+.rules-status.mixed { background: #f6efe2; color: #8a6a3c; }
+.rules-row.off td { color: #9aa5a8; }
+.rules-basis { color: #758287; font-size: 11px; }
+.rules-actions { text-align: right; white-space: nowrap; }
+@media (max-width: 720px) {
+  .rules-add { grid-template-columns: 1fr; }
+  .rules-basis { display: none; }
+}

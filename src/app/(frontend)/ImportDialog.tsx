@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { holderNamesFromText, parseStatementCSV, type ParsedTransaction, type SkippedRow, type StatementPreview } from '@/lib/statement-import'
 import { NON_SPENDING_CATEGORIES, applyChoice, choiceOf, isSpendingKind } from '@/lib/categorize'
-import { learnFromHistory, resolveImportRow, type LearnedSource } from '@/lib/learning'
+import { editsByKey, learnFromHistory, resolveImportRow, type LearnedSource, type RuleEdit } from '@/lib/learning'
 import type { AccountData, CategoryData, TransactionData } from '@/lib/wallet-data'
 import { importStatement } from './actions'
 import Dropdown, { type DropdownOption } from './Dropdown'
@@ -19,6 +19,8 @@ const UNCATEGORIZED_COLOR = '#a9b2b5'
 
 /** Why a row has the category it has, shown beside it. The first three were filled in from your past choices. */
 const hintFor = (source: LearnedSource, limit: string): { label: string; title: string; filled: boolean } => ({
+  pinned: { label: '↺ your rule', title: 'A rule you set in Category rules', filled: true },
+  off: { label: 'rule turned off', title: 'You turned this rule off in Category rules, so it is left for you', filled: false },
   amount: { label: '↺ same amount', title: 'You chose this for the same merchant and amount before', filled: true },
   merchant: { label: '↺ your choice', title: 'You usually choose this category for this merchant', filled: true },
   bank: { label: '↺ bank label', title: "You usually move rows with this bank category into this category", filled: true },
@@ -34,6 +36,7 @@ export default function ImportDialog({
   categories,
   transactions,
   platformLimit,
+  ruleEdits,
   holderName,
   onClose,
   onFinished,
@@ -43,6 +46,8 @@ export default function ImportDialog({
   transactions: TransactionData[]
   /** Venmo-style payments above this amount are left uncategorized. */
   platformLimit: number
+  /** The category rules you set yourself. */
+  ruleEdits: RuleEdit[]
   /** The signed-in user's name, to recognize Zelle transfers to yourself. */
   holderName: string
   onClose: () => void
@@ -95,6 +100,7 @@ export default function ImportDialog({
 
   // The same rules the server applies on import, so the preview shows what will actually be saved.
   const rules = useMemo(() => learnFromHistory(transactions), [transactions])
+  const edits = useMemo(() => editsByKey(ruleEdits), [ruleEdits])
   const categoryIds = useMemo(() => new Map(categories.map(category => [category.name.trim().toLowerCase(), category.id])), [categories])
   const categoryOptions: DropdownOption[] = useMemo(() => [
     { value: '', label: 'Uncategorized', color: UNCATEGORIZED_COLOR },
@@ -119,13 +125,13 @@ export default function ImportDialog({
       const key = rowKey(row)
       const occurrence = (seen.get(key) ?? 0) + 1
       seen.set(key, occurrence)
-      const suggested = resolveImportRow(row, rules, { categoryIds, platformLimit })
+      const suggested = resolveImportRow(row, rules, { categoryIds, platformLimit, edits })
       // A category you pick here replaces whatever the app would have filled in.
       const choice = picked[index]
       const resolved = choice === undefined ? suggested : { ...applyChoice(row, choice), source: null, bankLabel: suggested.bankLabel }
       return { row, index, duplicate: occurrence <= (existing.get(key) ?? 0), resolved, choice: choiceOf(resolved), hint: resolved.source ? hintFor(resolved.source, money.whole.format(platformLimit)) : null }
     })
-  }, [rows, account, transactions, rules, categoryIds, platformLimit, picked, money])
+  }, [rows, account, transactions, rules, categoryIds, platformLimit, edits, picked, money])
 
   const summary = useMemo(() => {
     const byKind = { expense: 0, refund: 0, fee: 0, transfer: 0, income: 0 }

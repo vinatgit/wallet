@@ -44,7 +44,7 @@ const rowsOf = <T extends SQLiteTable>(table: T) => db.getDb().select().from(tab
 
 /** Empties the finance tables so each test starts clean. */
 async function clearData() {
-  for (const table of [db.transactions, db.statements, db.holdingBalances, db.holdings, db.taxReturnsOtherIncome, db.taxReturns, db.expenseCategories, db.financialAccounts, db.media, db.settings]) {
+  for (const table of [db.transactions, db.statements, db.holdingBalances, db.holdings, db.taxReturnsOtherIncome, db.taxReturns, db.expenseCategories, db.financialAccounts, db.media, db.settings, db.categoryRules]) {
     await db.getDb().delete(table)
   }
 }
@@ -179,6 +179,46 @@ describe('importStatement', () => {
     const april = venmo([['04/20/2026', 300]])
     await actions.importStatement(csvForm('apr.csv', { accountId: String(account.id) }, april))
     expect((await transactions()).find(t => t.date.startsWith('2026-04'))).toMatchObject({ categoryId: utilities.id, handSet: false })
+  })
+
+  it('applies the rules you set: pins first, even above the limit, and nothing for a rule turned off', async () => {
+    await actions.createCategory('Rent')
+    await actions.createCategory('Groceries')
+    const [rent, groceries] = (await rowsOf(db.expenseCategories))
+    expect(await actions.saveRuleEdit({ merchant: 'ZELLE PAYMENT TO LANDLORD', amount: 1900, choice: String(rent.id) })).toEqual({ ok: true })
+    expect(await actions.saveRuleEdit({ merchant: 'Corner Shop', amount: null, choice: null })).toEqual({ ok: true })
+    // Saving again replaces the rule rather than adding a second one.
+    expect(await actions.saveRuleEdit({ merchant: 'safeway', amount: null, choice: 'kind:transfer' })).toEqual({ ok: true })
+    expect(await actions.saveRuleEdit({ merchant: 'SAFEWAY #12', amount: null, choice: String(groceries.id) })).toEqual({ ok: true })
+    expect((await rowsOf(db.categoryRules)).map(r => [r.merchant, r.direction, r.amountCents, r.choice])).toEqual([
+      ['zelle', 'debit', 190000, String(rent.id)],
+      ['corner shop', null, null, null],
+      ['safeway', null, null, String(groceries.id)],
+    ])
+
+    const source = 'Date,Description,Amount\n05/01/2026,ZELLE PAYMENT TO LANDLORD,1900.00\n05/02/2026,CORNER SHOP,8.00\n05/03/2026,SAFEWAY #3,41.00\n'
+    expect(await actions.importStatement(csvForm('may.csv', newCard, source))).toEqual({ ok: true, message: 'Imported 3 transactions, 2 categorized from your past choices.' })
+    expect((await transactions()).map(t => [t.description, t.categoryId, t.handSet])).toEqual([
+      ['ZELLE PAYMENT TO LANDLORD', rent.id, false],
+      ['CORNER SHOP', null, false],
+      ['SAFEWAY #3', groceries.id, false],
+    ])
+
+    // Removing a rule lets learning apply again; deleting a category removes rules pinned to it.
+    expect(await actions.removeRuleEdit({ merchant: 'corner shop', amount: null })).toEqual({ ok: true })
+    await actions.deleteCategory(rent.id)
+    expect((await rowsOf(db.categoryRules)).map(r => r.merchant)).toEqual(['safeway'])
+  })
+
+  it('checks the rules you set', async () => {
+    await actions.createCategory('Fun')
+    const [fun] = (await rowsOf(db.expenseCategories))
+    expect(await actions.saveRuleEdit({ merchant: 'VENMO PAYMENT 123', amount: null, choice: String(fun.id) })).toEqual({ ok: false, error: 'Payments through apps like Venmo need an exact amount for a category rule.' })
+    expect(await actions.saveRuleEdit({ merchant: 'Venmo', amount: null, choice: null })).toEqual({ ok: true })
+    expect(await actions.saveRuleEdit({ merchant: '#123', amount: null, choice: String(fun.id) })).toEqual({ ok: false, error: 'Enter a merchant name.' })
+    expect(await actions.saveRuleEdit({ merchant: 'Shop', amount: -2, choice: String(fun.id) })).toEqual({ ok: false, error: 'Enter an amount above zero, or leave it empty.' })
+    expect(await actions.saveRuleEdit({ merchant: 'Shop', amount: null, choice: '' })).toEqual({ ok: false, error: 'Choose a category.' })
+    expect(await actions.saveRuleEdit({ merchant: 'Shop', amount: null, choice: '9999' })).toEqual({ ok: false, error: 'Not Found' })
   })
 
   it('saves the categories you pick in the preview as your own choices', async () => {

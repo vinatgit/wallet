@@ -93,6 +93,24 @@ export const transactions = sqliteTable('transactions', {
   ...timestamps,
 })
 
+/**
+ * A rule you set yourself in Category rules: always use this category (a pin), or, with no
+ * choice, never fill a category in (off). For one merchant, or one merchant and exact amount.
+ * These win over what the app learns from your choices, and learning never changes them.
+ */
+export const categoryRules = sqliteTable('category_rules', {
+  id: integer('id').primaryKey(),
+  /** The merchant key (see merchantKey in src/lib/similar.ts), e.g. "costco whse" or "venmo". */
+  merchant: text('merchant').notNull(),
+  /** With an amount: money out (debit) or in (credit). */
+  direction: text('direction', { enum: ['debit', 'credit'] }),
+  /** The exact amount in cents, or null for the merchant in general. */
+  amountCents: integer('amount_cents'),
+  /** A category id, kind:transfer or kind:income; null turns the rule off. */
+  choice: text('choice'),
+  ...timestamps,
+})
+
 /** Your preferences, one row each (e.g. the amount above which Venmo-style payments are left for you to categorize). */
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
