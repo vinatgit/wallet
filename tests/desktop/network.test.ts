@@ -53,6 +53,19 @@ describe('currentNetwork', () => {
     expect(await network.currentNetwork({ runCommand, interfaces })).toEqual({ router: 'a4:2b:b0:01:02:03', address: '192.168.1.23' })
   })
 
+  it('on Windows, asks PowerShell for the default route and arp for the router', async () => {
+    setPlatform('win32')
+    const wifi = { 'Wi-Fi': [{ family: 'IPv4', internal: false, address: '192.168.1.23' }] }
+    const runCommand = async (command: string, args: string[]) => {
+      if (command === 'powershell.exe') return '192.168.1.1|Wi-Fi\r\n'
+      if (command === 'arp' && args.includes('192.168.1.1'))
+        return '\r\nInterface: 192.168.1.23 --- 0x5\r\n  Internet Address      Physical Address      Type\r\n  192.168.1.10          11-22-33-44-55-66     dynamic\r\n  192.168.1.1           a4-2b-b0-01-02-03     dynamic\r\n'
+      return ''
+    }
+    expect(await network.currentNetwork({ runCommand, interfaces: wifi })).toEqual({ router: 'a4:2b:b0:01:02:03', address: '192.168.1.23' })
+    expect(await network.currentNetwork({ runCommand: async () => '', interfaces: wifi })).toEqual({ router: null, address: null })
+  })
+
   it('reports nothing without a network, or before the router has answered', async () => {
     setPlatform('darwin')
     expect(await network.currentNetwork({ runCommand: async () => '', interfaces })).toEqual({ router: null, address: null })

@@ -552,7 +552,7 @@ function isNewer(candidate, current) {
   return false
 }
 
-/** The latest release: its version and where to download it (this Mac's disk image if listed). */
+/** The latest release: its version and where to download it (this computer's installer if listed). */
 async function latestRelease() {
   const response = await fetch(latestReleaseURL(), {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Wallet-desktop' },
@@ -568,8 +568,12 @@ async function latestRelease() {
   }
   const dmgName = `Wallet-${process.arch}.dmg`
   const dmg = assetURL(dmgName)
+  const exeName = `Wallet-Setup-${process.arch}.exe`
+  const exe = assetURL(exeName)
+  // Windows downloads its installer; macOS (and anything else) the disk image.
+  const installer = process.platform === 'win32' ? exe : dmg
   const page = typeof release.html_url === 'string' && release.html_url.startsWith('https://') ? release.html_url : null
-  return { version, download: dmg ?? page, page, dmg, dmgName, sums: assetURL('SHA256SUMS.txt') }
+  return { version, download: installer ?? page, page, dmg, dmgName, exe, exeName, sums: assetURL('SHA256SUMS.txt') }
 }
 
 let checkingForUpdate = false
@@ -620,7 +624,10 @@ let pendingInstall = null
 
 /** Whether Wallet can install this release itself (otherwise the browser downloads it). */
 function canInstallItself(latest) {
-  return process.platform === 'darwin' && app.isPackaged && Boolean(latest.dmg && latest.sums)
+  if (!app.isPackaged || !latest.sums) return false
+  if (process.platform === 'darwin') return Boolean(latest.dmg)
+  if (process.platform === 'win32') return Boolean(latest.exe)
+  return false
 }
 
 function downloadInBrowser(latest) {
@@ -634,13 +641,14 @@ async function installUpdate(latest) {
     const { response } = await dialog.showMessageBox({
       type: 'warning',
       message: 'Wallet couldn’t install the update itself',
-      detail: `${reason}\n\nDownload it in your browser instead? Then open it and drag Wallet into Applications.`,
+      detail: `${reason}\n\nDownload it in your browser instead? Then ${process.platform === 'win32' ? 'run the installer' : 'open it and drag Wallet into Applications'}.`,
       buttons: ['Download in Browser', 'Cancel'],
       defaultId: 0,
       cancelId: 1,
     })
     if (response === 0) downloadInBrowser(latest)
   }
+  if (process.platform === 'win32') return installWindowsUpdate(latest, fallback)
   const bundle = updater.appBundlePath(process.execPath)
   if (!bundle) return fallback('Wallet isn’t running from an app.')
   const problem = updater.cannotReplace(bundle)
@@ -660,6 +668,13 @@ async function installUpdate(latest) {
     mainWindow?.setProgressBar(-1)
   }
 
+  const relaunch = await askToRestart(latest)
+  pendingInstall = { staged, bundle, dir, relaunch }
+  if (relaunch) quitApp()
+}
+
+/** Asks whether to restart into the downloaded update now (true) or at the next quit. */
+async function askToRestart(latest) {
   const { response } = await dialog.showMessageBox({
     type: 'info',
     message: `Wallet ${latest.version} is ready to install`,
@@ -668,8 +683,25 @@ async function installUpdate(latest) {
     defaultId: 0,
     cancelId: 1,
   })
-  pendingInstall = { staged, bundle, dir, relaunch: response === 0 }
-  if (response === 0) quitApp()
+  return response === 0
+}
+
+/** Windows: downloads and verifies the installer, which runs silently when Wallet quits. */
+async function installWindowsUpdate(latest, fallback) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallet-update-'))
+  let installer
+  try {
+    mainWindow?.setProgressBar(0)
+    installer = await updater.downloadVerified({ url: latest.exe, sumsURL: latest.sums, name: latest.exeName, dir, onProgress: fraction => mainWindow?.setProgressBar(fraction) })
+  } catch (error) {
+    fs.rmSync(dir, { recursive: true, force: true })
+    return fallback(error.message)
+  } finally {
+    mainWindow?.setProgressBar(-1)
+  }
+  const relaunch = await askToRestart(latest)
+  pendingInstall = { installer, relaunch }
+  if (relaunch) quitApp()
 }
 
 /** Starts swapping in a prepared update; it finishes after Wallet has quit. */
@@ -677,8 +709,10 @@ function runPendingInstall() {
   if (!pendingInstall) return
   const install = pendingInstall
   pendingInstall = null
+  const logFile = path.join(appFolder, 'logs', 'update.log')
   try {
-    updater.launchInstaller({ ...install, pid: process.pid, logFile: path.join(appFolder, 'logs', 'update.log') })
+    if (install.installer) updater.launchWindowsInstaller({ installer: install.installer, relaunch: install.relaunch, logFile })
+    else updater.launchInstaller({ ...install, pid: process.pid, logFile })
   } catch {
     // The old version stays; the update is offered again next launch.
   }
@@ -686,6 +720,8 @@ function runPendingInstall() {
 
 /** Checks at launch, then every few hours while Wallet is open. */
 function startUpdateChecks() {
+  // Downloads from an update that has since been installed (or abandoned).
+  if (app.isPackaged) updater.removeOldDownloads(os.tmpdir())
   checkForUpdate().catch(() => {})
   const interval = Number(process.env.WALLET_UPDATE_INTERVAL_MS) || UPDATE_INTERVAL_MS
   setInterval(() => checkForUpdate().catch(() => {}), interval).unref?.()

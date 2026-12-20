@@ -33,33 +33,51 @@ creates an empty database and asks you to create your account. After pulling new
 The app is signed ad hoc, not with an Apple Developer ID. A disk image you build opens normally on
 your own Mac. If you give the image to someone else, macOS blocks the app the first time they
 open it; they can allow it under System Settings → Privacy & Security → Open Anyway, or build
-their own from the repo. Windows and Linux builds work the same way but must be made on
-that system, and are untested.
+their own from the repo. A Windows installer is built the same way (`pnpm desktop:build` on a
+Windows PC), but the easy way is the prebuilt one below. Linux builds must be made on Linux and
+are untested.
 
-### Prebuilt disk image
+### Prebuilt downloads (Mac and Windows)
 
-The **Desktop release** workflow builds the macOS disk image on GitHub's Mac runners, so you
-don't need Node or pnpm at all. Push a tag (`git tag v1.0.0 && git push origin v1.0.0`) to
-publish `Wallet-arm64.dmg` on the repo's Releases page, or run the workflow by hand
-from the Actions tab and download the image from the run (run downloads need a GitHub login and
-expire after 7 days). It's for Apple silicon Macs.
+The **Desktop release** workflow builds the macOS disk image on GitHub's Mac runners and the
+Windows installer on its Windows runners, so you don't need Node or pnpm at all. Push a tag
+(`git tag v1.0.0 && git push origin v1.0.0`) to publish both on the repo's Releases page, or run
+the workflow by hand from the Actions tab and download them from the run (run downloads need a
+GitHub login and expire after 7 days).
 
-The latest release's image always has the same link, which you can share:
-`https://github.com/vinatgit/wallet/releases/latest/download/Wallet-arm64.dmg`. Release downloads
-need no GitHub account when the repo is public. Each run's summary shows
-the commit it built and the image's SHA-256; check your download matches with
-`shasum -a 256 Wallet-*.dmg`.
+The latest release's files always have the same links, which you can share (release downloads
+need no GitHub account when the repo is public):
+
+- Mac (Apple silicon): `https://github.com/vinatgit/wallet/releases/latest/download/Wallet-arm64.dmg`
+- Windows (64-bit Intel/AMD): `https://github.com/vinatgit/wallet/releases/latest/download/Wallet-Setup-x64.exe`
+
+Each run's summary shows the commit it built and each file's SHA-256; check a download matches
+with `shasum -a 256 Wallet-*.dmg` on a Mac, or `Get-FileHash Wallet-Setup-x64.exe` in PowerShell.
 
 Because the app isn't signed with an Apple Developer ID, macOS blocks it the first time you open
 a downloaded copy: choose System Settings → Privacy & Security → **Open Anyway**. You only do this
 once per install.
+
+On Windows, open `Wallet-Setup-x64.exe`. It isn't signed with a code-signing certificate, so
+SmartScreen says "Windows protected your PC" the first time: choose **More info → Run anyway**.
+It installs for your user only (no admin rights) with Start menu and desktop shortcuts, and
+Wallet opens. You sign in with your password; Touch ID is Mac-only. Uninstalling (Settings →
+Apps) keeps your data in `%APPDATA%\Wallet`. If you turn on phone access, Windows Firewall asks
+once whether Wallet may accept connections; allow it on private networks.
 
 ### Updates
 
 When Wallet starts, and every 6 hours while it's open, it asks GitHub for the latest release. If
 there's a newer version it shows **Wallet x.y.z is available**. **Later** waits until the next
 launch to ask again about that version, **Skip This Version** stops the prompt for it altogether,
-and **Wallet → Check for Updates…** checks at any time.
+and **Wallet → Check for Updates…** (**Help → Check for Updates…** on Windows) checks at any time.
+
+On Windows, **Install** downloads the new installer and checks its SHA-256 against the release's
+`SHA256SUMS.txt`. When you choose **Restart Now** (or the next time you quit, if you choose
+**Later**), Wallet quits, the installer runs silently over the old version, and Wallet opens
+again. Your data stays where it is, and SmartScreen doesn't ask again, because it only checks
+files a browser downloaded. A line is added to `%APPDATA%\Wallet\logs\update.log` for each
+install. If the download fails, Wallet offers to open it in your browser instead.
 
 On a Mac, **Install** updates Wallet in place:
 

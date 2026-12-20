@@ -36,8 +36,21 @@ dmg:
   # https://github.com/<owner>/<repo>/releases/latest/download/Wallet-arm64.dmg
   artifactName: Wallet-${arch}.dmg
 win:
+  # An installer (built by the Desktop release workflow on GitHub's Windows runners). Not signed
+  # with a code-signing certificate, so Windows SmartScreen asks once: More info → Run anyway.
   target:
-    - dir
+    - target: nsis
+      arch: [x64]
+nsis:
+  # One click, no admin rights: installs for the current user only, under
+  # %LOCALAPPDATA%\Programs\Wallet, with Start menu and desktop shortcuts. Uninstalling leaves
+  # your data (in %APPDATA%\Wallet) where it is.
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  # No version in the name, so the latest release always has the same download link:
+  # https://github.com/<owner>/<repo>/releases/latest/download/Wallet-Setup-x64.exe
+  artifactName: Wallet-Setup-${arch}.exe
 linux:
   category: Office
   target:
