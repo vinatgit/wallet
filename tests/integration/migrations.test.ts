@@ -41,7 +41,7 @@ async function shape(db: Opened) {
 
 const payloadEraSchema = fs.readFileSync(path.join(fixturesDir, 'payload-era-schema.sql'), 'utf8')
 
-const ALL_MIGRATIONS = ['0001_baseline', '0002_reimbursed', '0003_home_currency', '0004_category_rules', '0005_category_rule_edits']
+const ALL_MIGRATIONS = ['0001_baseline', '0002_reimbursed', '0003_home_currency', '0004_category_rules', '0005_category_rule_edits', '0006_account_rules']
 
 const WALLET_TABLES = ['admins', 'category_rules', 'expense_categories', 'financial_accounts', 'holding_balances', 'holdings', 'media', 'settings', 'statements', 'tax_returns', 'tax_returns_other_income', 'transactions', 'wallet_migrations']
 

@@ -100,8 +100,10 @@ export const transactions = sqliteTable('transactions', {
  */
 export const categoryRules = sqliteTable('category_rules', {
   id: integer('id').primaryKey(),
-  /** The merchant key (see merchantKey in src/lib/similar.ts), e.g. "costco whse" or "venmo". */
+  /** The merchant key (see merchantKey in src/lib/similar.ts), e.g. "costco whse" or "venmo"; '' for everything else on an account. */
   merchant: text('merchant').notNull(),
+  /** Only for transactions in this account, or null for every account. */
+  accountId: integer('account_id'),
   /** With an amount: money out (debit) or in (credit). */
   direction: text('direction', { enum: ['debit', 'credit'] }),
   /** The exact amount in cents, or null for the merchant in general. */

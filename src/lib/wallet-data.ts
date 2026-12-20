@@ -105,7 +105,7 @@ export const PLATFORM_LIMIT_KEY = 'platformLimit'
 
 /** The category rules you set yourself (pins and rules turned off). */
 export async function loadRuleEdits(db: Database): Promise<RuleEdit[]> {
-  return (await db.select().from(categoryRules)).map(row => ({ merchant: row.merchant, direction: row.direction, amountCents: row.amountCents, choice: row.choice }))
+  return (await db.select().from(categoryRules)).map(row => ({ merchant: row.merchant, accountId: row.accountId, direction: row.direction, amountCents: row.amountCents, choice: row.choice }))
 }
 
 /** Your preferences, with defaults for anything you haven't set. */

@@ -945,7 +945,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
       </div>}
 
       {showProfile && <ProfileDialog name={userName} email={userEmail} notice={notice} onClose={() => { setShowProfile(false); setNotice(null) }} act={act} pending={pending}/>}
-      {showCategoryRules && <CategoryRules platformLimit={data.settings.platformLimit} ruleEdits={data.ruleEdits} transactions={data.transactions} categories={data.categories} notice={notice} act={act} pending={pending} onClose={() => { setShowCategoryRules(false); setNotice(null) }}/>}
+      {showCategoryRules && <CategoryRules platformLimit={data.settings.platformLimit} ruleEdits={data.ruleEdits} transactions={data.transactions} categories={data.categories} accounts={data.accounts} notice={notice} act={act} pending={pending} onClose={() => { setShowCategoryRules(false); setNotice(null) }}/>}
       {editingAccount && <EditAccountDialog account={editingAccount} onClose={() => setEditingAccount(null)} act={act} pending={pending}/>}
     </div>
   )

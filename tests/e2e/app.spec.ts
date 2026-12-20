@@ -411,3 +411,31 @@ test('a rule you add in Category rules can update past transactions, and be remo
   await page.getByRole('option', { name: /Uncategorized/ }).click()
   await expect(page.getByRole('button', { name: /^Category for SHELL OIL 12345/ }).first()).toHaveText('Uncategorized')
 })
+
+test('a rule can cover everything else on one account', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Category rules' }).click()
+  const rules = page.getByRole('dialog', { name: 'Category rules' })
+  await rules.getByRole('button', { name: 'Add a rule' }).click()
+  await rules.getByRole('button', { name: 'Account for the new rule' }).click()
+  // The card imported earlier (renamed by an earlier test).
+  const card = page.getByRole('option').nth(1)
+  const cardName = (await card.textContent())!.trim()
+  await card.click()
+  // With an account and no merchant, the rule is for everything else on it, so there's no amount.
+  await expect(rules.getByLabel('Exact amount')).toBeDisabled()
+  await rules.getByRole('button', { name: 'Category for the new rule' }).click()
+  await page.getByRole('option', { name: /Transfer/ }).click()
+  await rules.getByRole('button', { name: 'Add rule' }).click()
+
+  const apply = page.getByRole('dialog', { name: 'Update existing transactions' })
+  await expect(apply).toContainText(`everything else on ${cardName}`)
+  await apply.getByRole('button', { name: 'Only future imports' }).click()
+
+  const row = rules.locator('tr', { hasText: `Everything else on ${cardName}` })
+  await expect(row).toContainText('Set by you')
+  await rules.getByRole('button', { name: `Remove your rule for everything else on ${cardName}` }).click()
+  await expect(row).toHaveCount(0)
+  await rules.getByRole('button', { name: 'Done' }).click()
+})

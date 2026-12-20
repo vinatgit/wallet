@@ -23,6 +23,7 @@ const hintFor = (source: LearnedSource, limit: string): { label: string; title: 
   off: { label: 'rule turned off', title: 'You turned this rule off in Category rules, so it is left for you', filled: false },
   amount: { label: '↺ same amount', title: 'You chose this for the same merchant and amount before', filled: true },
   merchant: { label: '↺ your choice', title: 'You usually choose this category for this merchant', filled: true },
+  account: { label: '↺ usual for this account', title: 'Nearly all your choices for this account are this category, and nothing more specific applies', filled: true },
   bank: { label: '↺ bank label', title: "You usually move rows with this bank category into this category", filled: true },
   mixed: { label: 'mixed past choices', title: 'Your past choices for this differ, so it is left for you', filled: false },
   large: { label: `over ${limit}`, title: `Payments through apps like Venmo above ${limit} are left for you. You can change the amount under Category rules.`, filled: false },
@@ -125,7 +126,7 @@ export default function ImportDialog({
       const key = rowKey(row)
       const occurrence = (seen.get(key) ?? 0) + 1
       seen.set(key, occurrence)
-      const suggested = resolveImportRow(row, rules, { categoryIds, platformLimit, edits })
+      const suggested = resolveImportRow({ ...row, accountId: account === 'new' ? null : Number(account) }, rules, { categoryIds, platformLimit, edits })
       // A category you pick here replaces whatever the app would have filled in.
       const choice = picked[index]
       const resolved = choice === undefined ? suggested : { ...applyChoice(row, choice), source: null, bankLabel: suggested.bankLabel }

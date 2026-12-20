@@ -172,7 +172,7 @@ describe('rules you set yourself', () => {
     chosen('COSTCO WHSE', 3, { amount: 79.99 }),
     ...several(4, 'COSTCO WHSE', 1),
   ])
-  const edit = (merchant: string, choice: string | null, amountCents: number | null = null): RuleEdit => ({ merchant, direction: amountCents === null ? null : 'debit', amountCents, choice })
+  const edit = (merchant: string, choice: string | null, amountCents: number | null = null): RuleEdit => ({ merchant, accountId: null, direction: amountCents === null ? null : 'debit', amountCents, choice })
   const resolve = (edits: RuleEdit[], ...args: Parameters<typeof row>) => resolveImportRow(row(...args), rules, { ...options, edits: editsByKey(edits) })
 
   it('a pin beats what was learned', () => {
@@ -219,9 +219,9 @@ describe('listRules', () => {
 
   it('lists your rules first, then learned, mixed and off, with readable names', () => {
     const edits: RuleEdit[] = [
-      { merchant: 'safeway', direction: null, amountCents: null, choice: '2' },
-      { merchant: 'corner shop', direction: null, amountCents: null, choice: null },
-      { merchant: 'zelle', direction: 'debit', amountCents: 190000, choice: '5' },
+      { merchant: 'safeway', accountId: null, direction: null, amountCents: null, choice: '2' },
+      { merchant: 'corner shop', accountId: null, direction: null, amountCents: null, choice: null },
+      { merchant: 'zelle', accountId: null, direction: 'debit', amountCents: 190000, choice: '5' },
     ]
     const listed = listRules(rules, edits, history)
     expect(listed.map(r => [r.key, r.label, r.status, r.choice, r.differs])).toEqual([
@@ -230,6 +230,8 @@ describe('listRules', () => {
       ['costco whse', 'Costco Whse', 'learned', '1', false],
       ['costco whse|debit|7999', 'Costco Whse', 'learned', '3', false],
       ['venmo|debit|7200', 'Venmo', 'learned', '4', false],
+      // The account the made-up rows are in: its choices are too mixed to use.
+      ['@1|*', 'An account', 'mixed', null, false],
       ['corner shop', 'Corner Shop', 'off', null, false],
     ])
     expect(listed.find(r => r.key === 'venmo|debit|7200')).toMatchObject({ platform: true, amountCents: 7200, learned: { agree: 2, total: 2 } })
@@ -242,10 +244,95 @@ describe('listRules', () => {
 
 describe('matchesRule', () => {
   it('matches the merchant, and for an amount rule the amount and direction too', () => {
-    const rule = { merchant: 'venmo', direction: 'debit' as const, amountCents: 7200 }
+    const rule = { merchant: 'venmo', accountId: null, direction: 'debit' as const, amountCents: 7200 }
     expect(matchesRule(rule, transaction({ description: VENMO, amount: 72 }))).toBe(true)
     expect(matchesRule(rule, transaction({ description: VENMO, amount: 72, direction: 'credit' }))).toBe(false)
     expect(matchesRule(rule, transaction({ description: VENMO, amount: 73 }))).toBe(false)
-    expect(matchesRule({ merchant: 'safeway', direction: null, amountCents: null }, transaction({ description: 'SAFEWAY #9', amount: 1 }))).toBe(true)
+    expect(matchesRule({ merchant: 'safeway', accountId: null, direction: null, amountCents: null }, transaction({ description: 'SAFEWAY #9', amount: 1 }))).toBe(true)
+  })
+})
+
+describe('accounts', () => {
+  // Account 7 is a card used almost only for dining; account 8 is mixed.
+  // A different merchant for every row, so only the account has anything in common.
+  const WORDS = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel', 'india', 'juliet']
+  const onCard = (count: number, categoryId: number, accountId = 7) =>
+    Array.from({ length: count }, (_, index) => chosen(`${WORDS[index]}${WORDS[categoryId]} ${WORDS[accountId]}`, categoryId, { accountId, amount: 10 + index }))
+  const history = [...onCard(9, 2), ...onCard(1, 1), ...onCard(3, 2, 8), ...onCard(2, 1, 8), ...several(3, 'SAFEWAY', 1).map(t => ({ ...t, accountId: 7 }))]
+  const rules = learnFromHistory(history)
+  const edit = (merchant: string, choice: string | null, accountId: number | null, amountCents: number | null = null): RuleEdit => ({ merchant, accountId, direction: amountCents === null ? null : 'debit', amountCents, choice })
+  const resolve = (edits: RuleEdit[], accountId: number | null, ...args: Parameters<typeof row>) =>
+    resolveImportRow({ ...row(...args), accountId }, rules, { ...options, edits: editsByKey(edits) })
+
+  it('learns an account\'s usual category only when at least 90% of 5 or more choices agree', () => {
+    // 9 of 13 on card 7 are Dining (Safeway counts too): below 90%.
+    expect(rules.accounts.get(7)).toEqual({ choice: null, agree: 9, total: 13 })
+    const dining = learnFromHistory([...onCard(9, 2), ...onCard(1, 1)])
+    expect(dining.accounts.get(7)).toEqual({ choice: '2', agree: 9, total: 10 })
+    expect(learnFromHistory(onCard(4, 2)).accounts.has(7)).toBe(false)
+  })
+
+  it('uses the account only for merchants nothing is known about, after the bank\'s own category', () => {
+    const dining = learnFromHistory([...onCard(9, 2), ...onCard(1, 1), ...several(3, 'SAFEWAY', 1).map(t => ({ ...t, accountId: 9 })), chosen('CORNER SHOP', 1, { accountId: 9 }), chosen('CORNER SHOP', 5, { accountId: 9, amount: 6 })])
+    const go = (description: string, category = '') => resolveImportRow({ ...row(description, 20, { category }), accountId: 7 }, dining, options)
+    expect(go('NEW PLACE')).toEqual({ kind: 'expense', categoryId: 2, source: 'account' })
+    expect(go('SAFEWAY')).toEqual({ kind: 'expense', categoryId: 1, source: 'merchant' })
+    expect(go('CORNER SHOP')).toEqual({ kind: 'expense', categoryId: null, source: 'mixed' })
+    expect(go('NEW PLACE', 'Groceries')).toEqual({ kind: 'expense', categoryId: 1, source: null })
+    expect(go(VENMO)).toEqual({ kind: 'expense', categoryId: null, source: null })
+    expect(resolveImportRow({ ...row('NEW PLACE'), accountId: 8 }, dining, options)).toEqual({ kind: 'expense', categoryId: null, source: null })
+    expect(resolveImportRow({ ...row('NEW PLACE', 20, { kind: 'transfer' }), accountId: 7 }, dining, options)).toEqual({ kind: 'transfer', categoryId: null, source: null })
+  })
+
+  it('applies a rule you limited to one account only there, ahead of the same rule for every account', () => {
+    const edits = [edit('costco whse', '1', null), edit('costco whse', '5', 8)]
+    expect(resolve(edits, 8, 'COSTCO WHSE')).toEqual({ kind: 'expense', categoryId: 5, source: 'pinned' })
+    expect(resolve(edits, 7, 'COSTCO WHSE')).toEqual({ kind: 'expense', categoryId: 1, source: 'pinned' })
+    expect(resolve([edit('costco whse', null, 8)], 8, 'COSTCO WHSE')).toEqual({ kind: 'expense', categoryId: null, source: 'off' })
+    expect(resolve([edit('venmo', '4', 8, 26000)], 8, VENMO, 260)).toEqual({ kind: 'expense', categoryId: 4, source: 'pinned' })
+    expect(resolve([edit('venmo', '4', 8, 26000)], 7, VENMO, 260)).toEqual({ kind: 'expense', categoryId: null, source: 'large' })
+  })
+
+  it('a rule for everything else on an account comes after merchant rules, and can be turned off', () => {
+    const edits = [edit('', '5', 8)]
+    expect(resolve(edits, 8, 'NEW PLACE', 20, { category: 'Groceries' })).toEqual({ kind: 'expense', categoryId: 5, source: 'pinned' })
+    expect(resolve(edits, 8, 'SAFEWAY')).toEqual({ kind: 'expense', categoryId: 1, source: 'merchant' })
+    expect(resolve(edits, 7, 'NEW PLACE')).toEqual({ kind: 'expense', categoryId: null, source: null })
+    expect(resolve(edits, 8, VENMO, 50)).toEqual({ kind: 'expense', categoryId: null, source: null })
+    const dining = learnFromHistory([...onCard(9, 2), ...onCard(1, 1)])
+    expect(resolveImportRow({ ...row('NEW PLACE'), accountId: 7 }, dining, { ...options, edits: editsByKey([edit('', null, 7)]) })).toEqual({ kind: 'expense', categoryId: null, source: null })
+  })
+
+  it('lists account rules after merchant rules, named after the account', () => {
+    const dining = learnFromHistory([...onCard(9, 2), ...onCard(1, 1)])
+    const listed = listRules(dining, [edit('costco whse', '5', 8)], [], new Map([[7, 'Amex Gold'], [8, 'Citi']]))
+    expect(listed.filter(r => r.accountId !== null).map(r => [r.key, r.label, r.accountId, r.status])).toEqual([
+      ['@8|costco whse', 'Costco Whse', 8, 'pinned'],
+      ['@7|*', 'Amex Gold', 7, 'learned'],
+    ])
+    // Last among the learned rules.
+    expect(listed.at(-1)?.key).toBe('@7|*')
+  })
+
+  it('a rule for everything else on an account covers its uncategorized spending', () => {
+    const rule = { merchant: '', accountId: 7, direction: null, amountCents: null }
+    expect(matchesRule(rule, transaction({ accountId: 7 }))).toBe(true)
+    expect(matchesRule(rule, transaction({ accountId: 7, categoryId: 3 }))).toBe(false)
+    expect(matchesRule(rule, transaction({ accountId: 7, kind: 'transfer' }))).toBe(false)
+    expect(matchesRule(rule, transaction({ accountId: 8 }))).toBe(false)
+    expect(matchesRule({ merchant: 'safeway', accountId: 7, direction: null, amountCents: null }, transaction({ description: 'SAFEWAY', accountId: 8 }))).toBe(false)
+  })
+})
+
+describe('a rule you add for a merchant\'s first word', () => {
+  it('covers every merchant key starting with it, but a full key wins', () => {
+    const rules = learnFromHistory([])
+    const edits = editsByKey([
+      { merchant: 'costco', accountId: null, direction: null, amountCents: null, choice: '1' },
+      { merchant: 'costco gas', accountId: null, direction: null, amountCents: null, choice: '5' },
+    ])
+    const go = (description: string) => resolveImportRow(row(description), rules, { ...options, edits }).categoryId
+    expect([go('COSTCO WHSE #1'), go('COSTCO GAS #2'), go('COSTCOMART')]).toEqual([1, 5, null])
+    expect(matchesRule({ merchant: 'costco', accountId: null, direction: null, amountCents: null }, transaction({ description: 'COSTCO WHSE #1' }))).toBe(true)
   })
 })
