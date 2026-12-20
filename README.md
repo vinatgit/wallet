@@ -98,6 +98,10 @@ leave the row uncategorized. Venmo, Zelle, PayPal, Cash App and UPI payments onl
 the exact amount, and above a limit you set under **Category rules** ($100 or ₹10,000 to start
 with) they are always left for you.
 
+Only your most recent choices count: the latest 20 for each merchant (or merchant and amount),
+and the latest 50 for each account. When your habit changes, a few corrections leave the
+merchant uncategorized, and about 15 make the new category the rule.
+
 When nothing is known about a merchant, the account is a last resort: if at least 90% of your
 choices on a card (5 or more) agree, new merchants on that card get that category.
 

@@ -166,6 +166,7 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
       manual: Boolean(row.handSet),
       bankCategory: row.bankCategory ?? '',
       accountId: row.accountId,
+      date: row.date.slice(0, 10),
     })))
     const { platformLimit } = await loadSettings(db)
     const edits = editsByKey(await loadRuleEdits(db))

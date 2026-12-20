@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_PLATFORM_LIMIT, defaultPlatformLimit, editsByKey, learnFromHistory, listRules, matchesRule, resolveImportRow, type RuleEdit } from '@/lib/learning'
+import { DEFAULT_PLATFORM_LIMIT, RECENT_ACCOUNT_CHOICES, RECENT_CHOICES, defaultPlatformLimit, editsByKey, learnFromHistory, listRules, matchesRule, resolveImportRow, type RuleEdit } from '@/lib/learning'
 import type { TransactionData } from '@/lib/wallet-data'
 import { transaction } from '../helpers/transactions'
 
@@ -249,6 +249,38 @@ describe('matchesRule', () => {
     expect(matchesRule(rule, transaction({ description: VENMO, amount: 72, direction: 'credit' }))).toBe(false)
     expect(matchesRule(rule, transaction({ description: VENMO, amount: 73 }))).toBe(false)
     expect(matchesRule({ merchant: 'safeway', accountId: null, direction: null, amountCents: null }, transaction({ description: 'SAFEWAY #9', amount: 1 }))).toBe(true)
+  })
+})
+
+describe('recent choices', () => {
+  const day = (index: number) => `2026-${String(1 + Math.floor(index / 28)).padStart(2, '0')}-${String(1 + (index % 28)).padStart(2, '0')}`
+
+  it('counts only your latest choices for a merchant, so a habit change takes over', () => {
+    // 30 old Groceries choices, then 16 newer Household ones: all-time that is mixed, recently it is Household.
+    const old = Array.from({ length: 30 }, (_, index) => chosen('COSTCO WHSE', 1, { amount: 10 + index, date: `2025-01-${String(1 + (index % 28)).padStart(2, '0')}` }))
+    const recent = Array.from({ length: 16 }, (_, index) => chosen('COSTCO WHSE', 5, { amount: 100 + index, date: day(index) }))
+    const rule = learnFromHistory([...recent, ...old]).merchants.get('costco whse')
+    expect(rule).toEqual({ choice: '5', agree: 16, total: RECENT_CHOICES })
+  })
+
+  it('goes blank while new choices are still a minority of the latest ones', () => {
+    const old = Array.from({ length: 30 }, (_, index) => chosen('COSTCO WHSE', 1, { amount: 10 + index, date: `2025-01-${String(1 + (index % 28)).padStart(2, '0')}` }))
+    const recent = Array.from({ length: 6 }, (_, index) => chosen('COSTCO WHSE', 5, { amount: 100 + index, date: day(index) }))
+    expect(learnFromHistory([...old, ...recent]).merchants.get('costco whse')).toEqual({ choice: null, agree: 14, total: RECENT_CHOICES })
+  })
+
+  it('keeps the latest choices for an exact amount and an account too', () => {
+    const amountRows = [
+      ...Array.from({ length: 25 }, (_, index) => chosen('GYM CLUB', 3, { amount: 40, date: `2024-01-${String(1 + (index % 28)).padStart(2, '0')}` })),
+      ...Array.from({ length: 20 }, (_, index) => chosen('GYM CLUB', 2, { amount: 40, date: day(index) })),
+    ]
+    expect(learnFromHistory(amountRows).amounts.get('gym club|debit|4000')).toEqual({ choice: '2', agree: 20, total: RECENT_CHOICES })
+
+    const accountRows = [
+      ...Array.from({ length: 60 }, (_, index) => chosen(`OLD SHOP ${index}`, 1, { accountId: 7, date: `2024-02-${String(1 + (index % 28)).padStart(2, '0')}` })),
+      ...Array.from({ length: 50 }, (_, index) => chosen(`NEW SHOP ${index}`, 4, { accountId: 7, date: day(index) })),
+    ]
+    expect(learnFromHistory(accountRows).accounts.get(7)).toEqual({ choice: '4', agree: 50, total: RECENT_ACCOUNT_CHOICES })
   })
 })
 
