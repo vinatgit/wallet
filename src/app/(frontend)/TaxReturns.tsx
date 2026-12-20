@@ -8,6 +8,7 @@ import { ChartTooltip } from './NetWorth'
 import { Icon } from './ui'
 import { stripMoney } from '@/lib/money'
 import { useMoney } from './money'
+import { taxFormsFor } from '@/lib/tax-forms'
 
 
 /** Blank → null; otherwise a number (NaN when it isn't one). Accepts currency symbols, commas and a leading minus or parentheses. */
@@ -24,6 +25,7 @@ export const totalIncome = (r: TaxReturnData) => r.wages + r.interestIncome + r.
 /** Income per year with the tax paid out of it, for the Net worth tab's chart row. */
 export function TaxChart({ taxReturns }: { taxReturns: TaxReturnData[] }) {
   const money = useMoney()
+  const forms = taxFormsFor(money.currency)
   const [hovered, setHovered] = useState<number | null>(null)
   const years = [...taxReturns].sort((a, b) => a.year - b.year).map(r => ({ year: r.year, income: totalIncome(r), tax: r.taxPaid }))
   const max = Math.max(1, ...years.map(item => item.income), ...years.map(item => item.tax))
@@ -49,7 +51,7 @@ export function TaxChart({ taxReturns }: { taxReturns: TaxReturnData[] }) {
               <rect x={40 + slot * index} y={0} width={slot} height={270} className="chart-hit"/>
               <rect x={x} y={base - h(item.income)} width={width} height={h(item.income)} rx="5" className="income-bar"/>
               <rect x={x} y={base - h(item.tax)} width={width} height={h(item.tax)} rx="5" className="tax-bar"/>
-              <text x={x + width / 2} y="258" textAnchor="middle" className="chart-year">{item.year}</text>
+              <text x={x + width / 2} y="258" textAnchor="middle" className="chart-year">{forms.axisLabel(item.year)}</text>
             </g>
           })}
           <line x1="30" y1={base} x2="620" y2={base} className="zero-line"/>
@@ -57,7 +59,7 @@ export function TaxChart({ taxReturns }: { taxReturns: TaxReturnData[] }) {
         {active && <ChartTooltip
           x={activeX}
           y={Math.max(10, base - h(active.income))}
-          title={`${active.year} tax year`}
+          title={forms.yearTitle(active.year)}
           rows={[
             { label: 'Total income', value: money.signed(active.income), tone: '#a9c4c4' },
             { label: 'Tax paid', value: money.whole.format(active.tax), tone: '#d99163' },
@@ -98,7 +100,8 @@ export default function TaxReturns({
   onRequestHandled?: () => void
 }) {
   const money = useMoney()
-  const currentYear = new Date().getFullYear()
+  const forms = taxFormsFor(money.currency)
+  const currentYear = forms.currentYear()
   const byYear = useMemo(() => new Map(taxReturns.map(r => [r.year, r])), [taxReturns])
   const savedYears = useMemo(() => [...byYear.keys()].sort((a, b) => b - a), [byYear])
 
@@ -138,10 +141,10 @@ export default function TaxReturns({
   for (const year of savedYears) if (!yearOptions.includes(year)) yearOptions.push(year)
 
   const fields = [
-    { key: 'wages', label: 'W-2 wages', hint: 'Box 1 of your W-2s, added together' },
-    { key: 'interestIncome', label: 'Interest income', hint: '1099-INT, Form 1040 line 2b' },
-    { key: 'capitalGains', label: 'Capital gains', hint: 'Net gain, Form 1040 line 7. Enter a loss as negative' },
-    { key: 'taxPaid', label: 'Tax paid', hint: 'Total federal + state income tax for the year' },
+    { key: 'wages', label: forms.wages.label, hint: forms.wages.hint },
+    { key: 'interestIncome', label: 'Interest income', hint: forms.interestIncome.hint },
+    { key: 'capitalGains', label: 'Capital gains', hint: forms.capitalGains.hint },
+    { key: 'taxPaid', label: 'Tax paid', hint: forms.taxPaid.hint },
   ] as const
 
   const parsed = {
@@ -182,13 +185,13 @@ export default function TaxReturns({
     return items.length ? items.reduce((total, item) => total + item.amount, 0) : null
   }
   const incomeRows: Array<{ label: string; value: (r: TaxReturnData) => number | null }> = [
-    { label: 'W-2 wages', value: r => r.wages || null },
+    { label: forms.wages.label, value: r => r.wages || null },
     { label: 'Interest income', value: r => r.interestIncome || null },
     { label: 'Capital gains', value: r => r.capitalGains || null },
     ...otherLabels.map(label => ({ label, value: (r: TaxReturnData) => otherFor(r, label) })),
   ]
   const cell = (year: number, content: string, className = '') => <td key={year} className="nw-cell">
-    <button type="button" className={`nw-value ${className}`} title={`Edit your ${year} return`} onClick={() => openForm(year)}>{content}</button>
+    <button type="button" className={`nw-value ${className}`} title={`Edit your ${forms.yearLabel(year)} return`} onClick={() => openForm(year)}>{content}</button>
   </td>
   const editing = byYear.get(draft.year)
 
@@ -199,13 +202,13 @@ export default function TaxReturns({
         <button type="button" className="btn primary" onClick={() => openForm()}>+ Add tax return</button>
       </div>
       {columns.length === 0
-        ? <div className="data-note"><Icon name="receipt"/><span>Add the figures from each year&apos;s return with <strong>+ Add tax return</strong>: W-2 wages, interest, capital gains and the tax you paid.</span></div>
+        ? <div className="data-note"><Icon name="receipt"/><span>Add the figures from each year&apos;s return with <strong>+ Add tax return</strong>: {forms.summary}.</span></div>
         : <>
           <p className="wallet-muted nw-hint">Figures as reported on each year&apos;s return. Select a value to edit that return.</p>
           <div className="nw-table-wrap" ref={tableWrap}>
             <table className="nw-table tax-table">
               <thead>
-                <tr><th scope="col">Income</th>{columns.map(year => <th scope="col" key={year}>{year}</th>)}</tr>
+                <tr><th scope="col">Income</th>{columns.map(year => <th scope="col" key={year}>{forms.yearLabel(year)}</th>)}</tr>
               </thead>
               <tbody>
                 {incomeRows.map(row => <tr key={row.label}>
@@ -220,7 +223,7 @@ export default function TaxReturns({
                   {columns.map(year => <td key={year}>{money.signed(totalIncome(byYear.get(year)!))}</td>)}
                 </tr>
                 <tr>
-                  <th scope="row" className="nw-name"><div className="nw-name-inner"><div><strong>Tax paid</strong><span>Federal and state</span></div></div></th>
+                  <th scope="row" className="nw-name"><div className="nw-name-inner"><div><strong>Tax paid</strong><span>{forms.taxPaid.subtitle}</span></div></div></th>
                   {columns.map(year => {
                     const r = byYear.get(year)!
                     return cell(year, r.taxPaid ? money.whole.format(r.taxPaid) : '—', r.taxPaid ? '' : 'empty')
@@ -246,7 +249,7 @@ export default function TaxReturns({
             </table>
           </div>
           {columns.some(year => byYear.get(year)!.notes) && <div className="tax-notes">
-            {columns.filter(year => byYear.get(year)!.notes).map(year => <p key={year} className="wallet-muted"><strong>{year}:</strong> {byYear.get(year)!.notes}</p>)}
+            {columns.filter(year => byYear.get(year)!.notes).map(year => <p key={year} className="wallet-muted"><strong>{forms.yearLabel(year)}:</strong> {byYear.get(year)!.notes}</p>)}
           </div>}
         </>}
     </section>
@@ -255,13 +258,13 @@ export default function TaxReturns({
       <section className="import-modal data-entry-modal" onMouseDown={event => event.stopPropagation()}>
         <button className="modal-close" onClick={() => setOpen(false)} aria-label="Close"><Icon name="x"/></button>
         <p className="section-label">TAX RETURN</p>
-        <h2>{editing ? `Edit your ${draft.year} return` : 'Add tax return details'}</h2>
+        <h2>{editing ? `Edit your ${forms.yearLabel(draft.year)} return` : 'Add tax return details'}</h2>
         <p>Enter the totals from your return for one tax year. Leave anything that doesn&apos;t apply blank.</p>
         <div className="liability-form">
           <label><span>Tax year</span>
             <Dropdown
               ariaLabel="Tax year"
-              options={yearOptions.map(year => ({ value: String(year), label: byYear.has(year) ? `${year} · saved` : String(year) }))}
+              options={yearOptions.map(year => ({ value: String(year), label: byYear.has(year) ? `${forms.yearLabel(year)} · saved` : forms.yearLabel(year) }))}
               value={String(draft.year)}
               onChange={value => { setDraft(draftFor(Number(value))); setConfirmDelete(false) }}
             />
@@ -275,16 +278,16 @@ export default function TaxReturns({
           <div className="wide tax-other">
             <span>Other income</span>
             {draft.otherIncome.map((item, index) => <div className="tax-other-row" key={index}>
-              <input value={item.label} onChange={event => setDraft(current => ({ ...current, otherIncome: current.otherIncome.map((row, i) => (i === index ? { ...row, label: event.target.value } : row)) }))} placeholder="e.g. Dividends, Rental, 1099-NEC"/>
+              <input value={item.label} onChange={event => setDraft(current => ({ ...current, otherIncome: current.otherIncome.map((row, i) => (i === index ? { ...row, label: event.target.value } : row)) }))} placeholder={forms.otherIncomePlaceholder}/>
               <div className="money-input"><b>{money.symbol}</b><input inputMode="decimal" value={item.amount} onChange={event => setDraft(current => ({ ...current, otherIncome: current.otherIncome.map((row, i) => (i === index ? { ...row, amount: event.target.value } : row)) }))} placeholder="0"/></div>
               <button type="button" className="modal-close tax-other-remove" aria-label="Remove line" onClick={() => setDraft(current => ({ ...current, otherIncome: current.otherIncome.filter((_, i) => i !== index) }))}><Icon name="x" size={14}/></button>
             </div>)}
             <button type="button" className="text-button" onClick={() => setDraft(current => ({ ...current, otherIncome: [...current.otherIncome, { label: '', amount: '' }] }))}>+ Add an income line</button>
           </div>
-          <label className="wide"><span>Notes</span><input value={draft.notes} onChange={event => setDraft(current => ({ ...current, notes: event.target.value }))} placeholder="Optional, e.g. filed jointly"/></label>
+          <label className="wide"><span>Notes</span><input value={draft.notes} onChange={event => setDraft(current => ({ ...current, notes: event.target.value }))} placeholder={forms.notesPlaceholder}/></label>
         </div>
         {editing && confirmDelete && <div className="wallet-category-confirm">
-          <span>Delete your <strong>{draft.year}</strong> tax return figures?</span>
+          <span>Delete your <strong>{forms.yearLabel(draft.year)}</strong> tax return figures?</span>
           <button type="button" className="text-button" onClick={() => setConfirmDelete(false)}>Cancel</button>
           <button type="button" className="text-button wallet-danger-text" disabled={pending} onClick={() => act(() => deleteTaxReturn(editing.id), () => setOpen(false))}>Delete</button>
         </div>}

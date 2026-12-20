@@ -25,6 +25,7 @@ import { editsByKey, learnFromHistory, resolveImportRow } from '@/lib/learning'
 import { merchantKey, platformOf } from '@/lib/similar'
 import { checkPassword, hashPassword, normalizeEmail, verifyPassword } from '@/lib/auth'
 import { currentAccount, startSession } from '@/lib/session'
+import { taxFormsFor } from '@/lib/tax-forms'
 import { deleteUpload, saveUpload } from '@/lib/uploads'
 import { PLATFORM_LIMIT_KEY, loadRuleEdits, loadSettings } from '@/lib/wallet-data'
 
@@ -636,8 +637,9 @@ export type TaxReturnInput = {
 /** Saves one year's tax return figures, replacing whatever was saved for that year. */
 export async function saveTaxReturn(input: TaxReturnInput): Promise<ActionResult> {
   return run(async () => {
-    const { db } = await signedIn()
+    const { db, account } = await signedIn()
     const { year } = input
+    const forms = taxFormsFor(account.currency)
     if (!Number.isInteger(year) || year < 1900 || year > new Date().getFullYear()) throw new Error('Choose a valid tax year.')
     const amount = (value: number | null, label: string, allowNegative = false) => {
       if (value === null) return null
@@ -652,7 +654,7 @@ export async function saveTaxReturn(input: TaxReturnInput): Promise<ActionResult
       })
     const data = {
       year,
-      wages: amount(input.wages, 'W-2 wages'),
+      wages: amount(input.wages, forms.wages.name),
       interestIncome: amount(input.interestIncome, 'interest income'),
       capitalGains: amount(input.capitalGains, 'capital gains', true),
       taxPaid: amount(input.taxPaid, 'tax paid'),
@@ -670,18 +672,18 @@ export async function saveTaxReturn(input: TaxReturnInput): Promise<ActionResult
         await tx.insert(taxReturnsOtherIncome).values(lines.map((line, order) => ({ ...line, order: order + 1, parentId: id, id: randomBytes(12).toString('hex') })))
       }
     })
-    return { ok: true, message: `Saved your ${year} tax return.` }
+    return { ok: true, message: `Saved your ${forms.yearLabel(year)} tax return.` }
   })
 }
 
 export async function deleteTaxReturn(id: number): Promise<ActionResult> {
   return run(async () => {
-    const { db } = await signedIn()
+    const { db, account } = await signedIn()
     const row = found((await db.select().from(taxReturns).where(eq(taxReturns.id, id)))[0])
     await db.transaction(async tx => {
       await tx.delete(taxReturnsOtherIncome).where(eq(taxReturnsOtherIncome.parentId, id))
       await tx.delete(taxReturns).where(eq(taxReturns.id, id))
     })
-    return { ok: true, message: `Deleted your ${row.year} tax return.` }
+    return { ok: true, message: `Deleted your ${taxFormsFor(account.currency).yearLabel(row.year)} tax return.` }
   })
 }

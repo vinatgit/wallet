@@ -435,6 +435,18 @@ describe('tax returns', () => {
     expect(await actions.deleteTaxReturn(doc.id)).toEqual({ ok: true, message: `Deleted your ${lastYear} tax return.` })
     expect((await rowsOf(db.taxReturns)).length).toBe(0)
   })
+  it('names Indian financial years and salary in a rupee Wallet', async () => {
+    await db.getDb().update(db.admins).set({ currency: 'INR' })
+    try {
+      expect(await actions.saveTaxReturn(input)).toEqual({ ok: true, message: `Saved your FY ${lastYear}–${String((lastYear + 1) % 100).padStart(2, '0')} tax return.` })
+      expect(await actions.saveTaxReturn({ ...input, wages: -1 })).toEqual({ ok: false, error: 'Enter a valid amount for salary.' })
+      const [doc] = await rowsOf(db.taxReturns)
+      expect(doc.year).toBe(lastYear)
+      expect(await actions.deleteTaxReturn(doc.id)).toMatchObject({ message: expect.stringMatching(/^Deleted your FY \d{4}–\d{2} tax return\.$/) })
+    } finally {
+      await db.getDb().update(db.admins).set({ currency: 'USD' })
+    }
+  })
 })
 
 describe('bank and card accounts', () => {
