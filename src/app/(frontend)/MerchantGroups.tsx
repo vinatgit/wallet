@@ -71,6 +71,8 @@ export default function MerchantGroups({ transactions, edits, keptSeparate, focu
   })
   // Which suggestion's name you're typing, and the names typed so far.
   const [suggestionNames, setSuggestionNames] = useState<Record<string, string>>({})
+  // Names you unticked in a suggestion: they're left out when you merge it.
+  const [unticked, setUnticked] = useState<Record<string, string[]>>({})
   const [search, setSearch] = useState('')
 
   const needle = search.trim().toLowerCase()
@@ -115,16 +117,24 @@ export default function MerchantGroups({ transactions, edits, keptSeparate, focu
       {suggestions.length > 0 && <div className="wallet-groups-suggest" role="region" aria-label="Suggested groups">
         <p className="wallet-groups-heading">Look like the same merchant <span>{suggestions.length}</span></p>
         {suggestions.map(suggestion => {
-          const name = suggestionNames[suggestion.key] ?? sharedStart(suggestion.members.map(labelOf))
+          const left = unticked[suggestion.key] ?? []
+          const ticked = suggestion.members.filter(key => !left.includes(key))
+          const toggle = (key: string) => setUnticked({ ...unticked, [suggestion.key]: left.includes(key) ? left.filter(item => item !== key) : [...left, key] })
+          const name = suggestionNames[suggestion.key] ?? (ticked.length ? sharedStart(ticked.map(labelOf)) : '')
           return <div className="wallet-groups-suggestion" key={suggestion.key}>
             <div>
-              <strong>{suggestion.members.map(labelOf).join(' + ')}</strong>
-              <small>{money.whole.format(totalOf(suggestion.members))} spent</small>
+              <div className="wallet-groups-picks" role="group" aria-label={`Names to merge: ${suggestion.members.map(labelOf).join(', ')}`}>
+                {suggestion.members.map(key => <label key={key} className={`wallet-groups-pick ${left.includes(key) ? 'off' : ''}`}>
+                  <input type="checkbox" checked={!left.includes(key)} onChange={() => toggle(key)}/>
+                  {labelOf(key)}<small>{money.whole.format(totalOf([key]))}</small>
+                </label>)}
+              </div>
+              <small>{ticked.length < 2 ? 'Tick at least two names to merge' : `Merge ${ticked.length} of ${suggestion.members.length}: ${money.whole.format(totalOf(ticked))} spent`}</small>
             </div>
             <div className="wallet-groups-suggestion-actions">
               <input aria-label={`Name for ${suggestion.members.map(labelOf).join(' and ')}`} value={name} maxLength={60} onChange={event => setSuggestionNames({ ...suggestionNames, [suggestion.key]: event.target.value })}/>
               <button type="button" className="btn secondary" disabled={pending} onClick={() => act(() => keepMerchantsSeparate(suggestion.key))}>Keep separate</button>
-              <button type="button" className="btn primary" disabled={pending || !name.trim()} onClick={() => act(() => saveMerchantGroup({ name, members: suggestion.members, previous: [] }))}>Merge</button>
+              <button type="button" className="btn primary" disabled={pending || !name.trim() || ticked.length < 2} onClick={() => act(() => saveMerchantGroup({ name, members: ticked, previous: [] }))}>Merge</button>
             </div>
           </div>
         })}
