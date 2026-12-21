@@ -27,7 +27,8 @@ import { checkPassword, hashPassword, normalizeEmail, verifyPassword } from '@/l
 import { currentAccount, startSession } from '@/lib/session'
 import { taxFormsFor } from '@/lib/tax-forms'
 import { deleteUpload, saveUpload } from '@/lib/uploads'
-import { PLATFORM_LIMIT_KEY, cardBenefitsKey, loadRuleEdits, loadSettings, loadWalletData } from '@/lib/wallet-data'
+import { recurringReview, type RecurringReview } from '@/lib/recurring'
+import { PLATFORM_LIMIT_KEY, REVIEWED_PREFIX, cardBenefitsKey, loadRuleEdits, loadSettings, loadWalletData, type WalletData } from '@/lib/wallet-data'
 import { accountFreshness } from '@/lib/account-freshness'
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string }
@@ -41,7 +42,7 @@ async function signedIn() {
   return { db: getDb(), userName: account.name, account }
 }
 
-async function run(action: () => Promise<ActionResult>): Promise<ActionResult> {
+async function run<T extends ActionResult>(action: () => Promise<T>): Promise<T | { ok: false; error: string }> {
   try {
     return await action()
   } catch (error) {
@@ -78,7 +79,10 @@ function pickedChoices(json: string, knownCategoryIds: Set<number>) {
 
 // ---------- Statement import ----------
 
-export async function importStatement(form: FormData): Promise<ActionResult> {
+/** An import's result, with the recurring charges to review as the dialog's last step (see src/lib/recurring.ts). */
+export type ImportResult = { ok: true; message: string; review: RecurringReview } | { ok: false; error: string }
+
+export async function importStatement(form: FormData): Promise<ImportResult> {
   return run(async () => {
     const { db, userName, account: owner } = await signedIn()
     const file = form.get('file')
@@ -231,13 +235,13 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
     const parts = [`Imported ${imported} transaction${imported === 1 ? '' : 's'}`]
     if (learnedCount) parts.push(`${learnedCount} categorized from your past choices`)
     if (duplicates) parts.push(`skipped ${duplicates} already imported`)
-    return { ok: true, message: `${parts.join(', ')}.${await stillBehind(db)}` }
+    const wallet = await loadWalletData(db)
+    return { ok: true, message: `${parts.join(', ')}.${stillBehind(wallet)}`, review: recurringReview(wallet.transactions, wallet.reviewedCharges) }
   })
 }
 
 /** After an import: the other accounts whose data now lags, as a sentence to add to the message ('' if none). */
-async function stillBehind(db: Database): Promise<string> {
-  const data = await loadWalletData(db)
+function stillBehind(data: WalletData): string {
   const { byAccount } = accountFreshness(data.accounts, data.transactions)
   const behind = data.accounts.filter(account => !account.closed && byAccount.get(account.id)?.behind)
   if (!behind.length) return ''
@@ -472,6 +476,21 @@ export async function savePlatformLimit(amount: number): Promise<ActionResult> {
     const value = String(Math.round(amount * 100) / 100)
     await db.insert(settings).values({ key: PLATFORM_LIMIT_KEY, value }).onConflictDoUpdate({ target: settings.key, set: { value } })
     return { ok: true, message: 'Saved.' }
+  })
+}
+
+/**
+ * "Got it" on a recurring charge: remembers the amount you saw (in cents, 0 for a bill), so it
+ * stays hidden until its price goes up.
+ */
+export async function markChargeReviewed(key: string, amountCents: number): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    if (!key || key.length > 200) throw new Error('Unknown charge.')
+    if (!Number.isInteger(amountCents) || amountCents < 0) throw new Error('Unknown amount.')
+    const value = String(amountCents)
+    await db.insert(settings).values({ key: `${REVIEWED_PREFIX}${key}`, value }).onConflictDoUpdate({ target: settings.key, set: { value } })
+    return { ok: true }
   })
 }
 
