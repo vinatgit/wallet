@@ -28,7 +28,8 @@ import { currentAccount, startSession } from '@/lib/session'
 import { taxFormsFor } from '@/lib/tax-forms'
 import { deleteUpload, saveUpload } from '@/lib/uploads'
 import { recurringReview } from '@/lib/recurring'
-import { PLATFORM_LIMIT_KEY, REVIEWED_PREFIX, cardBenefitsKey, loadReviewedCharges, loadRuleEdits, loadSettings, toTransactionData } from '@/lib/wallet-data'
+import { PLATFORM_LIMIT_KEY, REVIEWED_PREFIX, cardBenefitsKey, loadRuleEdits, loadSettings, loadWalletData } from '@/lib/wallet-data'
+import { accountFreshness } from '@/lib/account-freshness'
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string }
 
@@ -231,11 +232,27 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
     const parts = [`Imported ${imported} transaction${imported === 1 ? '' : 's'}`]
     if (learnedCount) parts.push(`${learnedCount} categorized from your past choices`)
     if (duplicates) parts.push(`skipped ${duplicates} already imported`)
-    // New recurring charges and price increases are listed on Overview (see src/lib/recurring.ts).
-    const review = recurringReview((await db.select().from(transactions)).map(toTransactionData), await loadReviewedCharges(db))
-    const toReview = review.items.length ? ` ${review.items.length} recurring charge${review.items.length === 1 ? '' : 's'} to review on Overview.` : ''
-    return { ok: true, message: `${parts.join(', ')}.${toReview}` }
+    return { ok: true, message: `${parts.join(', ')}.${await chargesToReview(db)}${await stillBehind(db)}` }
   })
+}
+
+/** After an import: the other accounts whose data now lags, as a sentence to add to the message ('' if none). */
+/** After an import: how many new recurring charges and price increases are listed on Overview (see src/lib/recurring.ts). */
+async function chargesToReview(db: Database): Promise<string> {
+  const data = await loadWalletData(db)
+  const { items } = recurringReview(data.transactions, data.reviewedCharges)
+  return items.length ? ` ${items.length} recurring charge${items.length === 1 ? '' : 's'} to review on Overview.` : ''
+}
+
+async function stillBehind(db: Database): Promise<string> {
+  const data = await loadWalletData(db)
+  const { byAccount } = accountFreshness(data.accounts, data.transactions)
+  const behind = data.accounts.filter(account => !account.closed && byAccount.get(account.id)?.behind)
+  if (!behind.length) return ''
+  const day = (value: string) => new Date(`${value}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  const names = behind.slice(0, 3).map(account => `${account.nickname} (through ${day(byAccount.get(account.id)!.coveredThrough)})`)
+  const more = behind.length > 3 ? ` and ${behind.length - 3} more` : ''
+  return ` Still behind: ${names.join(', ')}${more}. Import them, or mark “No new activity”.`
 }
 
 // ---------- Your account (the sign-in) ----------
@@ -609,6 +626,30 @@ export async function setAccountClosed(accountId: number, closed: boolean): Prom
     const account = found((await db.select().from(financialAccounts).where(eq(financialAccounts.id, accountId)))[0])
     await syncClosed(db, { accountId }, closed)
     return { ok: true, message: `${closed ? 'Closed' : 'Reopened'} ${account.nickname}.` }
+  })
+}
+
+const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
+
+/** "No new activity": the account had nothing new up to `through` (your latest import), so it isn't behind. */
+export async function markNoNewActivity(accountId: number, through: string): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    if (!isDay(through)) throw new Error('That date isn’t valid.')
+    const account = found((await db.select().from(financialAccounts).where(eq(financialAccounts.id, accountId)))[0])
+    await db.update(financialAccounts).set({ noActivityThrough: through }).where(eq(financialAccounts.id, accountId))
+    return { ok: true, message: `Marked ${account.nickname} as having no new activity.` }
+  })
+}
+
+/** "Keep" on the suggestion to close an unused account: don't ask again before `until`. */
+export async function keepAccountOpen(accountId: number, until: string): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    if (!isDay(until)) throw new Error('That date isn’t valid.')
+    const account = found((await db.select().from(financialAccounts).where(eq(financialAccounts.id, accountId)))[0])
+    await db.update(financialAccounts).set({ keepOpenUntil: until }).where(eq(financialAccounts.id, accountId))
+    return { ok: true, message: `Keeping ${account.nickname} open. You won’t be asked again for a year.` }
   })
 }
 

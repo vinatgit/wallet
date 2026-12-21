@@ -122,7 +122,7 @@ describe('cardVerdict', () => {
 
 describe('cardValues', () => {
   it('covers open credit cards with transactions, most expensive first and cards with nothing found last', () => {
-    const account = (id: number, accountType: AccountData['accountType'], closed = false): AccountData => ({ id, nickname: `A${id}`, institution: '', accountType, lastFour: '', transactionCount: 0, closed })
+    const account = (id: number, accountType: AccountData['accountType'], closed = false): AccountData => ({ id, nickname: `A${id}`, institution: '', accountType, lastFour: '', transactionCount: 0, closed, statementThrough: '', noActivityThrough: '', keepOpenUntil: '' })
     const accounts = [account(1, 'credit-card'), account(2, 'credit-card'), account(3, 'checking'), account(4, 'credit-card', true), account(5, 'credit-card')]
     const rows = [
       t('2026-03-01', 'Annual fee', 95, 'debit', 'fee', FEES, { accountId: 1 }),

@@ -455,6 +455,24 @@ describe('net worth', () => {
   })
 })
 
+describe('accounts that are behind or unused', () => {
+  it('records "No new activity" and "Keep open"', async () => {
+    await actions.importStatement(csvForm('chase-card.csv', newCard))
+    const [card] = (await rowsOf(db.financialAccounts))
+    expect(await actions.markNoNewActivity(card.id, '2026-12-15')).toEqual({ ok: true, message: 'Marked Test card as having no new activity.' })
+    expect(await actions.keepAccountOpen(card.id, '2027-12-15')).toEqual({ ok: true, message: 'Keeping Test card open. You won’t be asked again for a year.' })
+    expect((await rowsOf(db.financialAccounts))[0]).toMatchObject({ noActivityThrough: '2026-12-15', keepOpenUntil: '2027-12-15' })
+    expect(await actions.markNoNewActivity(card.id, 'soon')).toEqual({ ok: false, error: 'That date isn’t valid.' })
+  })
+
+  it('says after an import which other accounts are now behind', async () => {
+    await actions.importStatement(csvForm('chase-card.csv', newCard))
+    const later = 'Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n05/20/2026,05/21/2026,CAFE,Food & Drink,Sale,-4.00,\n'
+    const result = await actions.importStatement(csvForm('may.csv', { ...newCard, accountNickname: 'Other card', accountLastFour: '9999' }, later))
+    expect(result).toEqual({ ok: true, message: 'Imported 1 transaction. Still behind: Test card (through Feb 9). Import them, or mark “No new activity”.' })
+  })
+})
+
 describe('tax returns', () => {
   const lastYear = new Date().getFullYear() - 1
   const input = { year: lastYear, wages: 100000.555, interestIncome: 12, capitalGains: -500, taxPaid: null, otherIncome: [{ label: ' Gift ', amount: 50 }, { label: '', amount: 0 }], notes: '  ' }

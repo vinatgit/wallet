@@ -23,6 +23,9 @@ sign up for and no bank login to share. Your data stays in a folder on your disk
   can be marked reimbursed, in full or in part.
 - **Spots new recurring charges** after an import: a subscription or bill that just started
   repeating, or a subscription whose price went up, with one tap to say you've seen it.
+- **Points out accounts that need a look**: one whose data stops well behind your other
+  accounts (a statement you forgot to import), and one you haven't used for a year, with what it
+  still costs in fees.
 - **Shows whether each credit card pays for itself**: the fees it charged against the credits
   and cash back you filed under fees, with room for benefits a statement never shows.
 - **Tracks net worth**: accounts, investments, assets and liabilities at the end of each year and
@@ -141,6 +144,21 @@ update the existing transactions it covers, showing them first.
 Bank accounts and credit cards, in separate sections, created as you import statements. Each
 account has **View transactions** and **Close account**. Closed accounts move to a **Closed
 accounts** section and drop out of filters and import choices; their transactions still count.
+Each card also shows **Data through**: the last day its statements or transactions cover.
+
+**Accounts to check**, on Overview and Accounts, appears only when something needs a look:
+
+- **Behind**: the account's data ends more than 45 days before your most up-to-date account's.
+  It's measured against your latest import, not today, so nothing is flagged between imports.
+  **Import statement** opens the import with that account chosen. If nothing happened on the
+  account, **No new activity** marks it up to date through your latest import (a quiet account
+  comes back each time the others move ahead, one tap per import). An import also names any
+  accounts still behind.
+- **Unused**: the account is up to date but has had none of your own activity for a year
+  (interest, fees and card payments don't count), so it asks whether to close it, and says what
+  it still charged in fees. **Keep** stops asking for a year.
+
+![Accounts to check: one account behind, one unused](docs/screenshots/account-check/1-overview.png)
 
 **Do your cards pay for themselves?** For each open credit card, over its latest 12 months:
 
@@ -228,10 +246,13 @@ Your data is in a folder of its own, outside the app:
 | Linux   | `~/.config/Wallet`                      |
 
 It holds `wallet.db` (the database), `uploads/` (your statement files), `payload-secret` (the
-key that signs your login), `backups/` (a copy of the database saved before each update that
-changes it) and `logs/`. Updating, reinstalling or uninstalling Wallet never touches it.
+key that signs your login), `backups/` (a copy of the database saved each time a new version of
+Wallet first starts, and before an update changes the database; the newest 5 are kept) and
+`logs/`. Updating, reinstalling or uninstalling Wallet never touches it.
 
 - **File → Open Data Folder** shows it.
+- **File → Show Backups** opens `backups/`. To go back to a backup, quit Wallet and copy it over
+  `wallet.db`.
 - **File → Choose Data Folder…** moves Wallet to another folder, such as one in iCloud Drive, and
   offers to copy your data there.
 - To back up, or to move to another computer, quit Wallet and copy the data folder.
@@ -255,6 +276,20 @@ When Wallet starts, and every 6 hours while it's open, it asks GitHub for the la
 there's a newer version it shows **Wallet x.y.z is available**. **Later** waits until the next
 launch to ask again about that version, **Skip This Version** stops the prompt for it altogether,
 and **Wallet → Check for Updates…** (**Help → Check for Updates…** on Windows) checks at any time.
+
+The version you're running, and the commit it was built from, is at the bottom of the account
+menu (your initial, top right) and in **Wallet → About Wallet** (**Help → About Wallet** on
+Windows).
+
+### Beta updates
+
+Every change merged into `main` is published as a beta, a GitHub pre-release such as
+`v1.3.3-beta.42`. Betas are off unless you turn on **Wallet → Receive Beta Updates** (**Help →
+Receive Beta Updates** on Windows); then Wallet offers each new beta the same way as a release,
+and moves on to the release itself once it's out. Turning it off keeps the beta you have until the
+next release. The download links above, and everyone else's updates, only ever see releases.
+
+### Installing
 
 On Windows, **Install** downloads the new installer and checks its SHA-256 against the release's
 `SHA256SUMS.txt`. When you choose **Restart Now** (or the next time you quit, if you choose
@@ -315,8 +350,13 @@ runners. Push a tag (`git tag v1.2.3 && git push origin v1.2.3`) to publish both
 `SHA256SUMS.txt`, on the Releases page. You can also run it by hand from the Actions tab and
 download the files from the run (that needs a GitHub login, and they expire after 7 days).
 
-Only an app built from a release tag knows its version; other builds report 1.0.0 and always see
-the latest release as newer. If you build from a fork, change `RELEASES_REPO` in
+Each push to `main` also publishes a beta pre-release, numbered after the next patch version
+(`v1.3.3-beta.<run number>`); the newest 5 are kept. Once you're happy with a beta, tag the commit
+named in its notes with the plain version (`git tag v1.3.3 <commit> && git push origin v1.3.3`).
+That builds the same code again with the clean version number, in about 3 minutes.
+
+Only an app built by the workflow (from a tag or `main`) knows its version; other builds report
+1.0.0 and always see the latest release as newer. If you build from a fork, change `RELEASES_REPO` in
 `desktop/main.cjs` to point at your own releases, or set `WALLET_UPDATE_URL=off` to stop
 checking.
 

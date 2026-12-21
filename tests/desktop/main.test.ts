@@ -380,7 +380,8 @@ describe('Choose Data Folder', () => {
     const { app, child } = await launched({ answers: { openDialog: [layout.userData] } })
     await app.menuItem('File', 'Choose Data Folder…').click!()
     await app.menuItem('File', 'Choose Data Folder…').click!()
-    expect(fs.existsSync(path.join(layout.userData, 'config.json'))).toBe(false)
+    // (config.json exists: the launch noted its version for backups.)
+    expect(readConfig().dataDir).toBeUndefined()
     expect(child.killed).toBe(false)
     expect(app.app.relaunch).not.toHaveBeenCalled()
   })
@@ -458,6 +459,8 @@ describe('Touch ID sign-in', () => {
 describe('updates', () => {
   let releases: http.Server
   let latest: { status: number; body: unknown }
+  // The recent releases, betas included (asked for only with beta updates on).
+  let list: unknown[]
   const dmg = `https://github.com/vinatgit/wallet/releases/download/v1.2.0/Wallet-${process.arch}.dmg`
 
   beforeEach(async () => {
@@ -469,10 +472,11 @@ describe('updates', () => {
         assets: [{ name: 'Wallet-other.dmg', browser_download_url: 'https://example.com/other.dmg' }, { name: `Wallet-${process.arch}.dmg`, browser_download_url: dmg }],
       },
     }
-    releases = http.createServer((_req, res) => {
+    list = []
+    releases = http.createServer((req, res) => {
       res.statusCode = latest.status
       res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify(latest.body))
+      res.end(JSON.stringify(req.url?.startsWith('/latest') ? latest.body : list))
     })
     await new Promise<void>(resolve => releases.listen(0, '127.0.0.1', resolve))
     vi.stubEnv('WALLET_UPDATE_URL', `http://127.0.0.1:${(releases.address() as { port: number }).port}/latest`)
@@ -588,5 +592,86 @@ describe('updates', () => {
     latest.status = 403
     await app.menuItem('Help', 'Check for Updates…').click!()
     expect(app.electron.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Couldn’t check for updates', detail: expect.stringContaining('403') }))
+  })
+
+  describe('beta updates', () => {
+    const release = (tag: string, prerelease = false) => ({ tag_name: tag, prerelease, html_url: `https://github.com/vinatgit/wallet/releases/tag/${tag}`, assets: [] })
+
+    it('are off by default: betas are never offered', async () => {
+      list = [release('v1.3.0-beta.4', true), release('v1.2.0')]
+      const { app } = await launched({ answers: { messageBox: [1] } })
+      await eventually(() => expect(updatePrompt(app)).toBeTruthy())
+      expect(app.electron.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({ message: 'Wallet 1.2.0 is available' }))
+    })
+
+    it('with Receive Beta Updates on, offers the newest release, betas included', async () => {
+      writeConfig({ betaUpdates: true })
+      list = [release('v1.2.0'), release('v1.3.0-beta.4', true), release('v1.3.0-beta.12', true), { ...release('v1.4.0'), draft: true }, release('nightly')]
+      const { app } = await launched({ answers: { messageBox: [1] } })
+      await eventually(() => expect(updatePrompt(app)).toBeTruthy())
+      expect(app.electron.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({ message: 'Wallet 1.3.0-beta.12 is available' }))
+    })
+
+    it('a beta moves on to the release of the same number, but not to an older beta', async () => {
+      writeConfig({ betaUpdates: true })
+      list = [release('v1.3.0-beta.3', true)]
+      const { app } = await launched({ version: '1.3.0-beta.4', answers: { messageBox: [1] } })
+      await app.menuItem('Help', 'Check for Updates…').click!()
+      expect(app.electron.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Wallet is up to date' }))
+      list = [release('v1.3.0-beta.3', true), release('v1.3.0')]
+      await app.menuItem('Help', 'Check for Updates…').click!()
+      expect(app.electron.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Wallet 1.3.0 is available' }))
+    })
+
+    it('the menu switch saves the choice and checks right away; turning it off on a beta explains', async () => {
+      latest.body = release('v1.0.1')
+      list = [release('v1.1.0-beta.2', true)]
+      const { app } = await launched({ answers: { messageBox: [1, 0] } })
+      await app.menuItem('Help', 'Receive Beta Updates').click!()
+      expect(readConfig().betaUpdates).toBe(true)
+      await eventually(() => expect(app.electron.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({ message: 'Wallet 1.1.0-beta.2 is available' })))
+      expect(app.menuItem('Help', 'Receive Beta Updates').checked).toBe(true)
+      await app.menuItem('Help', 'Receive Beta Updates').click!()
+      expect(readConfig().betaUpdates).toBe(false)
+    })
+  })
+})
+
+describe('version and backups', () => {
+  const backups = () => path.join(layout.userData, 'backups')
+
+  it('tells the server the version to show in the account menu', async () => {
+    const { env } = await launched({ version: '1.3.0-beta.4' })
+    expect(env.WALLET_VERSION).toMatch(/^1\.3\.0-beta\.4( \([0-9a-f]{7}\))?$/)
+  })
+
+  it('backs up the database when a new version first starts, keeping the newest 5', async () => {
+    fs.mkdirSync(backups(), { recursive: true })
+    for (let i = 1; i <= 5; i++) {
+      const file = path.join(backups(), `wallet-1.0.${i}-2026-01-0${i}.db`)
+      fs.writeFileSync(file, 'old')
+      fs.utimesSync(file, new Date(2026, 0, i), new Date(2026, 0, i))
+    }
+    fs.writeFileSync(path.join(layout.userData, 'wallet.db'), 'my data')
+    writeConfig({ lastVersion: '1.2.0' })
+    const first = await launched({ version: '1.3.0-beta.4' })
+    const names = fs.readdirSync(backups()).sort()
+    expect(names).toHaveLength(5)
+    expect(names).not.toContain('wallet-1.0.1-2026-01-01.db')
+    const made = names.find(name => name.startsWith('wallet-1.2.0-'))!
+    expect(fs.readFileSync(path.join(backups(), made), 'utf8')).toBe('my data')
+    expect(readConfig().lastVersion).toBe('1.3.0-beta.4')
+    await first.app.cleanup()
+
+    // The same version starting again doesn't back up again.
+    await launched({ version: '1.3.0-beta.4' })
+    expect(fs.readdirSync(backups()).sort()).toEqual(names)
+  })
+
+  it('makes no backup on a first launch without data, and Show Backups opens the folder', async () => {
+    const { app } = await launched()
+    expect(fs.existsSync(backups())).toBe(false)
+    await app.menuItem('File', 'Show Backups').click!()
+    expect(app.electron.shell.openPath).toHaveBeenCalledWith(backups())
   })
 })

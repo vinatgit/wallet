@@ -62,7 +62,85 @@ function dataPaths(dir) {
     // Named from when Wallet used Payload; kept so existing data folders keep their sessions.
     secret: path.join(dir, 'payload-secret'),
     logs: path.join(dir, 'logs'),
+    backups: path.join(dir, 'backups'),
   }
+}
+
+// ---------- Version and backups ----------
+
+// The commit this copy was built from, written into desktop/package.json by the Desktop release
+// workflow (missing when you build it yourself).
+const buildCommit = (() => {
+  try {
+    const commit = require('./package.json').commit
+    return typeof commit === 'string' && /^[0-9a-f]{7,40}$/.test(commit) ? commit : null
+  } catch {
+    return null
+  }
+})()
+
+/** "1.3.3-beta.7 (a1b2c3d)", or just the version when the commit isn't known. */
+function versionLabel() {
+  return buildCommit ? `${app.getVersion()} (${buildCommit.slice(0, 7)})` : app.getVersion()
+}
+
+function showAbout() {
+  dialog.showMessageBox({ type: 'info', message: 'Wallet', detail: `Version ${versionLabel()}`, buttons: ['OK'] })
+}
+
+const BACKUPS_KEPT = 5
+
+/**
+ * The first time a new version starts, before its server (and any database changes it brings)
+ * runs, copies wallet.db into backups/, named with the version it came from, and keeps only the
+ * newest few. To go back, quit Wallet and copy a backup over wallet.db.
+ */
+function backUpAfterUpdate(paths) {
+  const config = readConfig()
+  const current = app.getVersion()
+  const previous = typeof config.lastVersion === 'string' ? config.lastVersion : null
+  // Nothing to protect yet on a first launch.
+  if (previous === current || !fs.existsSync(paths.db)) return
+  try {
+    // Before this feature there was no lastVersion, so the first launch with it backs up too.
+    {
+      fs.mkdirSync(paths.backups, { recursive: true })
+      const date = new Date().toISOString().slice(0, 10)
+      const safe = (previous ?? `before-${current}`).replace(/[^0-9A-Za-z.-]/g, '')
+      let name = `wallet-${safe}-${date}.db`
+      for (let n = 2; fs.existsSync(path.join(paths.backups, name)); n++) name = `wallet-${safe}-${date}-${n}.db`
+      fs.copyFileSync(paths.db, path.join(paths.backups, name), fs.constants.COPYFILE_EXCL)
+      for (const suffix of ['-wal', '-shm']) {
+        if (fs.existsSync(paths.db + suffix)) fs.copyFileSync(paths.db + suffix, path.join(paths.backups, name + suffix))
+      }
+      pruneBackups(paths.backups)
+    }
+  } catch (error) {
+    // A failed backup shouldn't stop Wallet from opening; it's noted in the server log.
+    fs.mkdirSync(paths.logs, { recursive: true })
+    fs.appendFileSync(path.join(paths.logs, 'server.log'), `Backup before ${current} failed: ${error.message}\n`)
+  }
+  writeConfig({ ...readConfig(), lastVersion: current })
+}
+
+/**
+ * Deletes all but the newest BACKUPS_KEPT backups (and their -wal/-shm files). That includes the
+ * copies the server saves before changing the database (src/db/migrate.ts), also named wallet-….
+ */
+function pruneBackups(dir) {
+  const backups = fs.readdirSync(dir)
+    .filter(name => /^wallet-.*\.db$/.test(name))
+    .map(name => ({ name, time: fs.statSync(path.join(dir, name)).mtimeMs }))
+    .sort((a, b) => b.time - a.time || b.name.localeCompare(a.name))
+  for (const { name } of backups.slice(BACKUPS_KEPT)) {
+    for (const suffix of ['', '-wal', '-shm']) fs.rmSync(path.join(dir, name + suffix), { force: true })
+  }
+}
+
+function showBackups() {
+  const dir = dataPaths(dataFolder()).backups
+  fs.mkdirSync(dir, { recursive: true })
+  shell.openPath(dir)
 }
 
 /** The secret that signs logins, created on first launch and kept with the data. */
@@ -345,6 +423,8 @@ function startServer(paths, port) {
       DATABASE_URI: pathToFileURL(paths.db).href,
       WALLET_UPLOADS_DIR: paths.uploads,
       WALLET_SECRET: loadSecret(paths.secret),
+      // Shown at the bottom of the account menu.
+      WALLET_VERSION: versionLabel(),
     },
   })
   child.stdout?.pipe(log, { end: false })
@@ -559,28 +639,63 @@ function latestReleaseURL() {
   return process.env.WALLET_UPDATE_URL || `https://api.github.com/repos/${RELEASES_REPO}/releases/latest`
 }
 
-/** "v1.2.3" -> [1, 2, 3]; null when it isn't a plain version. */
+/** Where to list recent releases, betas included (the latest-release address without /latest). */
+function releasesListURL() {
+  return `${latestReleaseURL().replace(/\/latest\/?$/, '')}?per_page=30`
+}
+
+// Beta updates: every merge to main publishes a GitHub pre-release such as v1.3.3-beta.7, which
+// GitHub's "latest release" (and so everyone else's update check) leaves out. With Receive Beta
+// Updates on, Wallet looks at those too. A beta counts as older than the release of the same
+// number, so 1.3.3 replaces 1.3.3-beta.7 by itself.
+function betaUpdates() {
+  return readConfig().betaUpdates === true
+}
+
+/** "v1.2.3" -> [1, 2, 3, Infinity]; "1.2.3-beta.4" -> [1, 2, 3, 4]; null when it's neither. */
 function parseVersion(text) {
-  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(String(text ?? '').trim())
-  return match ? match.slice(1).map(Number) : null
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(String(text ?? '').trim())
+  if (!match) return null
+  return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] === undefined ? Infinity : Number(match[4])]
+}
+
+function isBeta(version) {
+  const parsed = parseVersion(version)
+  return Boolean(parsed && parsed[3] !== Infinity)
 }
 
 function isNewer(candidate, current) {
   const a = parseVersion(candidate)
   const b = parseVersion(current)
   if (!a || !b) return false
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]
+  for (let i = 0; i < 4; i++) if (a[i] !== b[i]) return a[i] > b[i]
   return false
 }
 
-/** The latest release: its version and where to download it (this computer's installer if listed). */
-async function latestRelease() {
-  const response = await fetch(latestReleaseURL(), {
+async function fetchJSON(url) {
+  const response = await fetch(url, {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Wallet-desktop' },
     signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS),
   })
   if (!response.ok) throw new Error(`GitHub answered ${response.status}`)
-  const release = await response.json()
+  return response.json()
+}
+
+/**
+ * The release to offer: the latest release, or with beta updates on the newest of the recent
+ * releases, betas included. Returns its version and where to download it (this computer's
+ * installer if listed).
+ */
+async function latestRelease() {
+  let release
+  if (betaUpdates()) {
+    const list = await fetchJSON(releasesListURL())
+    const candidates = (Array.isArray(list) ? list : []).filter(item => !item?.draft && parseVersion(item?.tag_name))
+    release = candidates.reduce((best, item) => (!best || isNewer(item.tag_name, best.tag_name) ? item : best), null)
+    if (!release) throw new Error('GitHub listed no releases with a version number')
+  } else {
+    release = await fetchJSON(latestReleaseURL())
+  }
   const version = String(release.tag_name ?? '').replace(/^v/, '')
   if (!parseVersion(version)) throw new Error('The latest release has no version number')
   const assetURL = name => {
@@ -595,6 +710,22 @@ async function latestRelease() {
   const installer = process.platform === 'win32' ? exe : dmg
   const page = typeof release.html_url === 'string' && release.html_url.startsWith('https://') ? release.html_url : null
   return { version, download: installer ?? page, page, dmg, dmgName, exe, exeName, sums: assetURL('SHA256SUMS.txt') }
+}
+
+/** Turns beta updates on or off from the menu. Turning them on checks right away. */
+async function toggleBetaUpdates() {
+  const on = !betaUpdates()
+  writeConfig({ ...readConfig(), betaUpdates: on })
+  buildMenu()
+  if (on) return checkForUpdate({ manual: true })
+  if (isBeta(app.getVersion())) {
+    await dialog.showMessageBox({
+      type: 'info',
+      message: 'Beta updates are off',
+      detail: `You keep this beta (${app.getVersion()}) until the next release is out, then Wallet offers that as usual.`,
+      buttons: ['OK'],
+    })
+  }
 }
 
 let checkingForUpdate = false
@@ -813,6 +944,7 @@ function buildMenu() {
           submenu: [
             { role: 'about' },
             { label: 'Check for Updates…', click: () => checkForUpdate({ manual: true }) },
+            { label: 'Receive Beta Updates', type: 'checkbox', checked: betaUpdates(), click: () => toggleBetaUpdates() },
             { type: 'separator' },
             { role: 'services' },
             { type: 'separator' },
@@ -829,6 +961,7 @@ function buildMenu() {
       submenu: [
         { label: 'Open Data Folder', click: () => shell.openPath(dataFolder()) },
         { label: 'Choose Data Folder…', click: () => chooseDataFolder() },
+        { label: 'Show Backups', click: () => showBackups() },
         { type: 'separator' },
         { label: 'Open in Browser', click: () => serverURL && shell.openExternal(serverURL) },
         { type: 'separator', visible: phoneAccessFeature() },
@@ -858,7 +991,17 @@ function buildMenu() {
       ],
     },
     { role: 'windowMenu' },
-    ...(isMac ? [] : [{ label: 'Help', submenu: [{ label: 'Check for Updates…', click: () => checkForUpdate({ manual: true }) }] }]),
+    ...(isMac
+      ? []
+      : [{
+          label: 'Help',
+          submenu: [
+            { label: 'Check for Updates…', click: () => checkForUpdate({ manual: true }) },
+            { label: 'Receive Beta Updates', type: 'checkbox', checked: betaUpdates(), click: () => toggleBetaUpdates() },
+            { type: 'separator' },
+            { label: 'About Wallet', click: () => showAbout() },
+          ],
+        }]),
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
@@ -871,12 +1014,15 @@ function quitApp() {
 }
 
 async function launch() {
+  // About Wallet (macOS) shows the version and the commit it was built from.
+  app.setAboutPanelOptions?.({ applicationVersion: app.getVersion(), version: buildCommit ? buildCommit.slice(0, 7) : '' })
   registerTouchId()
   buildMenu()
   mainWindow = createWindow()
   const paths = dataPaths(dataFolder())
   try {
     fs.mkdirSync(paths.dir, { recursive: true })
+    backUpAfterUpdate(paths)
     const port = await choosePort()
     const started = startServer(paths, port)
     server = started.child

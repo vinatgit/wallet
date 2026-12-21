@@ -15,5 +15,5 @@ export default async function HomePage() {
   if (!account) redirect((await accountCount(getDb())) ? '/login' : '/create-account')
 
   const data = await loadWalletData(getDb())
-  return <MoneyProvider currency={account.currency}><WalletApp data={data} userName={account.name} userEmail={account.email}/></MoneyProvider>
+  return <MoneyProvider currency={account.currency}><WalletApp data={data} userName={account.name} userEmail={account.email} version={process.env.WALLET_VERSION || null}/></MoneyProvider>
 }
