@@ -461,7 +461,7 @@ test('a rule can cover everything else on one account', async ({ page }) => {
   await rules.getByRole('button', { name: 'Done' }).click()
 })
 
-test('new recurring charges are listed to review, with their charges, until you say Got it', async ({ page }) => {
+test('after an import, new recurring charges are listed to review until you say Got it', async ({ page }) => {
   await signIn(page)
   // Two months of a new subscription on a new card, and a bill with three monthly charges.
   const csv = [
@@ -473,37 +473,48 @@ test('new recurring charges are listed to review, with their charges, until you 
     '12/08/2026,CLASSPASS,99.00',
     '12/10/2026,TRADER JOES #552,31.20',
   ].join('\n')
-  await page.getByRole('button', { name: 'Add data' }).click()
-  await page.getByRole('button', { name: /Bank statement/ }).click()
+  const importFile = async (name: string, source: string) => {
+    await page.getByRole('button', { name: 'Add data' }).click()
+    await page.getByRole('button', { name: /Bank statement/ }).click()
+    await page.locator('.import-modal').getByLabel('Upload CSV statement').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(`${source}\n`) })
+  }
+  await importFile('recurring.csv', csv)
   const dialog = page.locator('.import-modal')
-  await dialog.getByLabel('Upload CSV statement').setInputFiles({ name: 'recurring.csv', mimeType: 'text/csv', buffer: Buffer.from(`${csv}\n`) })
   await dialog.locator('select').first().selectOption({ label: '+ New account' })
   await dialog.getByPlaceholder('e.g. Everyday Visa').fill('Streaming card')
   await dialog.getByPlaceholder('e.g. Chase').fill('Chase')
   await dialog.getByRole('button', { name: 'Import 6 transactions' }).click()
-  await expect(page.getByText('Imported 6 transactions. 2 recurring charges to review on Overview.')).toBeVisible()
 
-  const panel = page.getByRole('region', { name: 'Recurring charges to review' })
-  await expect(panel).toContainText('2 recurring charges to look at')
-  const hulu = panel.locator('li', { hasText: 'Hlu Huluplus' })
+  // The dialog stays open on its last step.
+  const review = dialog.getByRole('region', { name: 'Recurring charges to review' })
+  await expect(review).toBeVisible()
+  await expect(page.getByText('Imported 6 transactions.')).toBeVisible()
+  const hulu = review.locator('li', { hasText: 'Hlu Huluplus' })
   await expect(hulu).toContainText('New · Monthly')
   await expect(hulu).toContainText('$13.25 a month since Oct 25, 2026, 2 charges so far. About $159 a year.')
   await expect(hulu).toContainText('Streaming card')
-  const classpass = panel.locator('li', { hasText: 'Classpass' })
+  const classpass = review.locator('li', { hasText: 'Classpass' })
   await expect(classpass).toContainText('New bill · Monthly')
   await expect(classpass).toContainText('$79 to $139 a month')
 
-  // See charges opens just those charges.
+  // See charges lists them in place.
   await hulu.getByRole('button', { name: 'See charges' }).click()
-  await expect(page.getByText('Showing the 2 recurring charges from Hlu Huluplus.')).toBeVisible()
-  await expect(page.locator('.transaction-panel tbody tr')).toHaveCount(2)
-  await page.getByRole('button', { name: 'Show all transactions' }).click()
-  await expect(page.getByText('Showing the 2 recurring charges')).toBeHidden()
+  await expect(hulu.getByRole('table', { name: 'Charges from Hlu Huluplus' }).locator('tr')).toHaveCount(2)
 
-  // Got it hides each one; the panel goes once nothing is left.
-  await page.getByRole('button', { name: 'Overview', exact: true }).click()
-  await panel.locator('li', { hasText: 'Hlu Huluplus' }).getByRole('button', { name: 'Got it' }).click()
-  await expect(panel).toContainText('1 recurring charge to look at')
-  await panel.locator('li', { hasText: 'Classpass' }).getByRole('button', { name: 'Got it' }).click()
-  await expect(panel).toBeHidden()
+  // Got it hides one. Done closes; the other comes back at the next import.
+  await hulu.getByRole('button', { name: 'Got it' }).click()
+  await expect(review.locator('li')).toHaveCount(1)
+  await review.getByRole('button', { name: 'Done' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('region', { name: 'Recurring charges to review' })).toHaveCount(0)
+
+  await importFile('december.csv', 'Date,Description,Amount\n12/12/2026,TRADER JOES #552,12.00')
+  await dialog.locator('select').first().selectOption({ label: 'Streaming card' })
+  await dialog.getByRole('button', { name: 'Import 1 transaction' }).click()
+  await expect(review.locator('li')).toHaveCount(1)
+  await expect(review.locator('li')).toContainText('Classpass')
+  await review.getByRole('button', { name: 'Got it' }).click()
+  await expect(review).toContainText('All reviewed.')
+  await review.getByRole('button', { name: 'Done' }).click()
+  await expect(dialog).toBeHidden()
 })

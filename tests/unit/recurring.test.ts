@@ -108,7 +108,7 @@ describe('recurringReview', () => {
     const prime = monthly('2026-06', 3, 14, 'Amazon Prime*1A2B3', 14.99)
     const review = recurringReview([...orders, ...prime])
     expect(review.items).toHaveLength(1)
-    expect(review.items[0]).toMatchObject({ key: 'amazon@1499', label: 'Amazon', amount: 14.99, cadence: 'monthly', transactionIds: prime.map(row => row.id) })
+    expect(review.items[0]).toMatchObject({ key: 'amazon@1499', label: 'Amazon', amount: 14.99, cadence: 'monthly', charges: prime.map(row => ({ id: row.id, date: row.date, amount: 14.99 })) })
   })
 
   it('counts a payment app only when the same amount repeats 3 times on a rhythm', () => {

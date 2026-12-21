@@ -6,7 +6,9 @@ import { holderNamesFromText, parseStatementCSV, type ParsedTransaction, type Sk
 import { NON_SPENDING_CATEGORIES, applyChoice, choiceOf, isSpendingKind } from '@/lib/categorize'
 import { editsByKey, learnFromHistory, resolveImportRow, type LearnedSource, type RuleEdit } from '@/lib/learning'
 import type { AccountData, CategoryData, TransactionData } from '@/lib/wallet-data'
+import type { RecurringReview } from '@/lib/recurring'
 import { importStatement } from './actions'
+import ChargeReview from './ChargeReview'
 import Dropdown, { type DropdownOption } from './Dropdown'
 import { Icon, KIND_LABELS, formatDay } from './ui'
 import { useMoney } from './money'
@@ -72,6 +74,8 @@ export default function ImportDialog({
     const start = accounts.find(item => item.id === initialAccountId) ?? accounts[0]
     return start ? String(start.id) : 'new'
   })
+  // After the import: recurring charges to look at, shown in place of the form.
+  const [review, setReview] = useState<RecurringReview | null>(null)
   const [newAccount, setNewAccount] = useState({ nickname: '', institution: '', accountType: 'credit-card', lastFour: '' })
 
   async function chooseFile(selected?: File) {
@@ -177,8 +181,9 @@ export default function ImportDialog({
       const result = await importStatement(form)
       if (result.ok) {
         router.refresh()
-        onFinished(result.message ?? 'Statement imported.')
-        onClose()
+        onFinished(result.message)
+        if (result.review.items.length) setReview(result.review)
+        else onClose()
       } else {
         setError(result.error)
       }
@@ -189,6 +194,7 @@ export default function ImportDialog({
     <div className="modal-backdrop" onMouseDown={() => !pending && onClose()}>
       <section className={`import-modal ${preview ? 'wallet-import-wide' : ''}`} onMouseDown={event => event.stopPropagation()}>
         <button className="modal-close" onClick={onClose} aria-label="Close" disabled={pending}><Icon name="x"/></button>
+        {review ? <ChargeReview review={review} accounts={accounts} onDone={onClose}/> : <>
         <div className="import-icon"><Icon name="upload" size={24}/></div>
         <p className="section-label">ADD NEW DATA</p>
         <h2>Import a statement</h2>
@@ -291,6 +297,7 @@ export default function ImportDialog({
         {preview && <button className="btn primary full review-button" disabled={pending || summary.newCount === 0 || missingAccountDetails} onClick={submit}>
           {pending ? 'Importing…' : summary.newCount === 0 ? 'Nothing new to import' : `Import ${summary.newCount} transaction${summary.newCount === 1 ? '' : 's'}`}
         </button>}
+        </>}
       </section>
     </div>
   )

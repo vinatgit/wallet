@@ -1,7 +1,8 @@
 import { merchantKey, merchantLabel, platformOf } from './similar'
 import type { Id, TransactionData } from './wallet-data'
 
-// Charges that repeat, found in what's already imported, and the ones worth a look after an import:
+// Charges that repeat, found in what's already imported, and the ones worth a look right after an
+// import (shown as the import dialog's last step):
 //
 // - Recurring: charges from one merchant that come on a steady rhythm (weekly, monthly, quarterly
 //   or yearly), about once per cycle. Groceries and takeout repeat too, but not on a schedule, so
@@ -66,7 +67,7 @@ export type ReviewItem = {
   /** What it costs a year, or for a price increase how much more a year. */
   yearly: number
   /** Every charge that makes up this item, oldest first. */
-  transactionIds: Id[]
+  charges: Array<{ id: Id; date: string; amount: number }>
 }
 
 export type RecurringReview = {
@@ -180,7 +181,7 @@ export function recurringReview(transactions: TransactionData[], reviewed: Revie
         if (seen !== undefined || list[2].date < since) continue
         const amounts = list.map(t => t.amount)
         const average = amounts.reduce((sum, value) => sum + value, 0) / amounts.length
-        items.push({ ...base, type: 'new', amount: round(average), low: Math.min(...amounts), high: Math.max(...amounts), previous: null, since: list[0].date, count: list.length, yearly: round(average * series.cadence.perYear), transactionIds: list.map(t => t.id) })
+        items.push({ ...base, type: 'new', amount: round(average), low: Math.min(...amounts), high: Math.max(...amounts), previous: null, since: list[0].date, count: list.length, yearly: round(average * series.cadence.perYear), charges: list.map(t => ({ id: t.id, date: t.date, amount: t.amount })) })
         continue
       }
 
@@ -197,9 +198,9 @@ export function recurringReview(transactions: TransactionData[], reviewed: Revie
       const established = list[needed - 1].date
 
       if (established >= since && seen === undefined) {
-        items.push({ ...base, type: 'new', amount, low: amount, high: amount, previous: null, since: list[0].date, count: list.length, yearly: round(amount * series.cadence.perYear), transactionIds: list.map(t => t.id) })
+        items.push({ ...base, type: 'new', amount, low: amount, high: amount, previous: null, since: list[0].date, count: list.length, yearly: round(amount * series.cadence.perYear), charges: list.map(t => ({ id: t.id, date: t.date, amount: t.amount })) })
       } else if (previous !== null && amount > previous && !sameAmount(amount, previous) && atPrice[1].date >= since && (seen === undefined || seen < cents(amount))) {
-        items.push({ ...base, type: 'price-up', amount, low: amount, high: amount, previous, since: atPrice[0].date, count: atPrice.length, yearly: round((amount - previous) * series.cadence.perYear), transactionIds: list.map(t => t.id) })
+        items.push({ ...base, type: 'price-up', amount, low: amount, high: amount, previous, since: atPrice[0].date, count: atPrice.length, yearly: round((amount - previous) * series.cadence.perYear), charges: list.map(t => ({ id: t.id, date: t.date, amount: t.amount })) })
       }
     }
   }
