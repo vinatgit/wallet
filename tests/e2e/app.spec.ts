@@ -71,6 +71,7 @@ test('signing in shows an empty dashboard that offers an import', async ({ page 
 })
 
 test('a statement can be previewed and imported into a new account', async ({ page }) => {
+  await page.clock.install()
   await signIn(page)
   await page.getByRole('button', { name: 'Import a statement' }).first().click()
   const dialog = page.locator('.import-modal')
@@ -85,7 +86,11 @@ test('a statement can be previewed and imported into a new account', async ({ pa
   await dialog.getByPlaceholder('e.g. Chase').fill('Chase')
   await dialog.getByRole('button', { name: 'Import 6 transactions' }).click()
   await expect(dialog).toBeHidden()
-  await expect(page.getByText('Imported 6 transactions.')).toBeVisible()
+  const notice = page.locator('.wallet-notice', { hasText: 'Imported 6 transactions.' })
+  await expect(notice).toBeVisible()
+  // A confirmation goes away by itself after a few seconds.
+  await page.clock.fastForward(7000)
+  await expect(notice).toBeHidden()
 
   await page.getByRole('button', { name: 'Transactions', exact: true }).click()
   for (const description of ['STARBUCKS STORE 00001', 'SHELL OIL 12345', 'LATE FEE']) await expect(page.getByText(description).first()).toBeVisible()
@@ -517,4 +522,10 @@ test('after an import, new recurring charges are listed to review until you say 
   await expect(review).toContainText('All reviewed.')
   await review.getByRole('button', { name: 'Done' }).click()
   await expect(dialog).toBeHidden()
+
+  // The import message is still there once the dialog closes, and goes away on moving to another page.
+  const notice = page.locator('.wallet-notice', { hasText: 'Imported 1 transaction' })
+  await expect(notice).toBeVisible()
+  await page.getByRole('button', { name: 'Net worth', exact: true }).click()
+  await expect(notice).toHaveCount(0)
 })
