@@ -281,6 +281,24 @@ test('an account can be renamed, and your details opened, from the dashboard', a
   await expect(details).toBeHidden()
 })
 
+test('the card view shows each card’s result, and takes a benefits estimate', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('button', { name: 'Accounts', exact: true }).click()
+  const panel = page.getByRole('region', { name: 'Do your cards pay for themselves?' })
+  await expect(panel).toContainText('Sapphire')
+  await expect(panel).toContainText('No fees or credits found')
+  await panel.getByRole('button', { name: 'Add benefits for Sapphire' }).click()
+  await panel.getByLabel('Yearly benefits for Sapphire').fill('150')
+  await panel.getByRole('button', { name: 'Save' }).click()
+  await expect(panel.locator('.card-verdict')).toHaveText(/^Ahead by \$150/)
+  await expect(page.locator('.account-card', { hasText: 'Sapphire' })).toContainText(/Ahead by \$150/)
+  // Clearing it puts the card back.
+  await panel.getByRole('button', { name: 'Change benefits for Sapphire' }).click()
+  await panel.getByLabel('Yearly benefits for Sapphire').fill('')
+  await panel.getByRole('button', { name: 'Save' }).click()
+  await expect(panel.locator('.card-verdict')).toHaveText('No fees or credits found')
+})
+
 test('past net worth balances stay locked until you unlock them', async ({ page }) => {
   const lastYear = new Date().getFullYear() - 1
   await signIn(page)

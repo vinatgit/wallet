@@ -3,6 +3,7 @@
 import ProfileMenu from './ProfileMenu'
 import { EditAccountDialog, ProfileDialog } from './SettingsDialogs'
 import CategoryRules from './CategoryRules'
+import CardValues from './CardValues'
 import { walletDesktop } from '@/lib/desktop-bridge'
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
@@ -27,6 +28,7 @@ import SimilarTransactionsDialog from './SimilarTransactionsDialog'
 import ReimburseDialog from './ReimburseDialog'
 import SpendingOverTime from './SpendingOverTime'
 import { buildGrids, fastestGrowing } from '@/lib/spending-chart'
+import { cardValues, cardVerdict } from '@/lib/card-value'
 import { findSimilar, merchantKey, merchantLabel, type SimilarMatch } from '@/lib/similar'
 import { NON_SPENDING_CATEGORIES, applyChoice, canReimburse, choiceOf, isSpendingKind, reimbursedPart, spendValue } from '@/lib/categorize'
 import { Icon, KIND_LABELS, formatDay } from './ui'
@@ -321,12 +323,20 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     URL.revokeObjectURL(url)
   }
 
+  // Does each card pay for itself? (src/lib/card-value.ts)
+  const cards = useMemo(() => cardValues(data.accounts, data.transactions, data.categories, data.cardBenefits), [data.accounts, data.transactions, data.categories, data.cardBenefits])
+  const cardsById = useMemo(() => new Map(cards.map(card => [card.accountId, card])), [cards])
+
   const renderAccountCard = (account: (typeof data.accounts)[number], index: number) => <article className={`account-card ${account.closed ? 'closed' : ''}`} key={account.id}>
     <div className="account-card-top"><span className="account-logo" style={{ backgroundColor: ACCOUNT_COLORS[index % ACCOUNT_COLORS.length] }}><Icon name={account.accountType === 'credit-card' ? 'card' : 'wallet'}/></span><button type="button" className="account-edit" onClick={() => setEditingAccount(account)} aria-label={`Edit ${account.nickname}`}>•••</button></div>
     <p>{account.institution}</p>
     <h3>{account.nickname}</h3>
     <span>{ACCOUNT_TYPE_LABELS[account.accountType]}{account.lastFour ? ` •• ${account.lastFour}` : ''}{account.closed ? ' · Closed' : ''}</span>
     <div className="account-stat"><span>Imported transactions</span><strong>{account.transactionCount.toLocaleString('en-US')}</strong></div>
+    {cardsById.has(account.id) && (() => {
+      const verdict = cardVerdict(cardsById.get(account.id)!, amount => money.whole.format(amount))
+      return <div className="account-stat card-stat"><span>Latest 12 months</span><strong className={`card-verdict-text ${verdict.tone}`}>{verdict.label}</strong></div>
+    })()}
     <div className="account-actions">
       <button type="button" className="text-button" disabled={!account.transactionCount} onClick={() => showAccountTransactions(account.id)}>View transactions</button>
       <button type="button" className="text-button" disabled={pending} onClick={() => act(() => setAccountClosed(account.id, !account.closed))}>{account.closed ? 'Reopen' : 'Close account'}</button>
@@ -800,6 +810,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
                 </div>
               </details>}
             </>}
+          {data.accounts.length > 0 && <CardValues values={cards} accounts={data.accounts} categories={data.categories} act={act} pending={pending}/>}
           <section className="panel import-history">
             <div className="panel-heading"><div><p className="section-label">DATA SOURCES</p><h3>Recent imports</h3></div></div>
             {data.statements.length === 0 && <p className="wallet-muted">No statements imported yet.</p>}

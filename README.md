@@ -21,6 +21,8 @@ sign up for and no bank login to share. Your data stays in a folder on your disk
 - **Handles the things that aren't spending**: card payments and moves between your own accounts
   are recognised as transfers, refunds reduce spending, and expenses someone paid you back for
   can be marked reimbursed, in full or in part.
+- **Shows whether each credit card pays for itself**: the fees it charged against the credits
+  and cash back you filed under fees, with room for benefits a statement never shows.
 - **Tracks net worth**: accounts, investments, assets and liabilities at the end of each year and
   today, plus income and tax for each tax year.
 - **Works in US dollars or Indian rupees**, chosen when you create your account. Tax returns
@@ -119,6 +121,23 @@ update the existing transactions it covers, showing them first.
 Bank accounts and credit cards, in separate sections, created as you import statements. Each
 account has **View transactions** and **Close account**. Closed accounts move to a **Closed
 accounts** section and drop out of filters and import choices; their transactions still count.
+
+**Do your cards pay for themselves?** For each open credit card, over its latest 12 months:
+
+- **Fees**: what the card charged you, found on its own. That's anything the bank marked as a fee
+  (annual fee, late fee, interest) that you left under your fees category or uncategorized, and a
+  purchase you filed under fees that reads like the card's own charge ("annual", "membership",
+  "renewal", "subscription"). A fee you moved to another category, such as award-flight taxes
+  under Flights, is that category's spending instead. A yearly fee counts once.
+- **Credits**: statement credits and cash back on the card that you filed under your fees
+  category. Credits you filed in their own category (a dining credit under Dining) lower that
+  spending instead; they're listed under the card but not counted. A fee and a credit of the
+  same amount within 60 days, like a refunded late fee, cancel out.
+- **Benefits you add** (optional): one yearly amount for what never shows on a statement, such as
+  points or lounge access. It changes only the card's result, never your spending.
+
+The result reads **Net cost $215 a year** or **Ahead by $305 a year** (or "in 3 months" for a
+newer card), and also shows on the card's tile. Open a card to see each fee and credit counted.
 
 **Recent imports** lists each statement file; an import can be moved to another account or
 undone.
