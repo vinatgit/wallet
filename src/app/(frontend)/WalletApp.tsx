@@ -72,6 +72,9 @@ function percentChange(current: number, previous: number) {
 
 // ---------- App ----------
 
+/** How long a confirmation (e.g. "Marked … as having no new activity.") stays before it goes away. */
+const NOTICE_DISMISS_MS = 6000
+
 export default function WalletApp({ data, userName, userEmail, version = null }: { data: WalletData; userName: string; userEmail: string; version?: string | null }) {
   const money = useMoney()
   const router = useRouter()
@@ -139,6 +142,19 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
 
   // Import flow
   const [importOpen, setImportOpen] = useState(false)
+  // Status messages don't linger: a confirmation fades after a few seconds (unless the pointer is on it),
+  // and any message, errors included, goes away when you move to another page. The countdown waits
+  // while the import dialog is open over the message (its last step can be a review of recurring charges).
+  const [noticeHovered, setNoticeHovered] = useState(false)
+  useEffect(() => {
+    if (notice?.type !== 'ok' || noticeHovered || importOpen) return
+    const timer = setTimeout(() => setNotice(null), NOTICE_DISMISS_MS)
+    return () => clearTimeout(timer)
+  }, [notice, noticeHovered, importOpen])
+  // A new message (or none) starts unhovered, even if the old one vanished under the pointer.
+  useEffect(() => setNoticeHovered(false), [notice])
+  useEffect(() => setNotice(null), [activeView])
+
   /** The account to import into, when the import starts from an account that's behind. */
   const [importAccount, setImportAccount] = useState<number | null>(null)
   const [importAction, setImportAction] = useState<{ statement: StatementData; mode: 'move' | 'undo' } | null>(null)
@@ -554,7 +570,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
           </div>
         </header>
 
-        {notice && <div className={`wallet-notice ${notice.type}`} role="status">
+        {notice && <div key={notice.text} className={`wallet-notice ${notice.type}`} role="status" onMouseEnter={() => setNoticeHovered(true)} onMouseLeave={() => setNoticeHovered(false)}>
           <span>{notice.text}</span>
           <button onClick={() => setNotice(null)} aria-label="Dismiss"><Icon name="x" size={16}/></button>
         </div>}
