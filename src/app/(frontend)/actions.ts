@@ -27,7 +27,8 @@ import { checkPassword, hashPassword, normalizeEmail, verifyPassword } from '@/l
 import { currentAccount, startSession } from '@/lib/session'
 import { taxFormsFor } from '@/lib/tax-forms'
 import { deleteUpload, saveUpload } from '@/lib/uploads'
-import { PLATFORM_LIMIT_KEY, cardBenefitsKey, loadRuleEdits, loadSettings } from '@/lib/wallet-data'
+import { recurringReview } from '@/lib/recurring'
+import { PLATFORM_LIMIT_KEY, REVIEWED_PREFIX, cardBenefitsKey, loadReviewedCharges, loadRuleEdits, loadSettings, toTransactionData } from '@/lib/wallet-data'
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string }
 
@@ -230,7 +231,10 @@ export async function importStatement(form: FormData): Promise<ActionResult> {
     const parts = [`Imported ${imported} transaction${imported === 1 ? '' : 's'}`]
     if (learnedCount) parts.push(`${learnedCount} categorized from your past choices`)
     if (duplicates) parts.push(`skipped ${duplicates} already imported`)
-    return { ok: true, message: `${parts.join(', ')}.` }
+    // New recurring charges and price increases are listed on Overview (see src/lib/recurring.ts).
+    const review = recurringReview((await db.select().from(transactions)).map(toTransactionData), await loadReviewedCharges(db))
+    const toReview = review.items.length ? ` ${review.items.length} recurring charge${review.items.length === 1 ? '' : 's'} to review on Overview.` : ''
+    return { ok: true, message: `${parts.join(', ')}.${toReview}` }
   })
 }
 
@@ -459,6 +463,21 @@ export async function savePlatformLimit(amount: number): Promise<ActionResult> {
     const value = String(Math.round(amount * 100) / 100)
     await db.insert(settings).values({ key: PLATFORM_LIMIT_KEY, value }).onConflictDoUpdate({ target: settings.key, set: { value } })
     return { ok: true, message: 'Saved.' }
+  })
+}
+
+/**
+ * "Got it" on a recurring charge: remembers the amount you saw (in cents, 0 for a bill), so it
+ * stays hidden until its price goes up.
+ */
+export async function markChargeReviewed(key: string, amountCents: number): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    if (!key || key.length > 200) throw new Error('Unknown charge.')
+    if (!Number.isInteger(amountCents) || amountCents < 0) throw new Error('Unknown amount.')
+    const value = String(amountCents)
+    await db.insert(settings).values({ key: `${REVIEWED_PREFIX}${key}`, value }).onConflictDoUpdate({ target: settings.key, set: { value } })
+    return { ok: true }
   })
 }
 

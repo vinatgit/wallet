@@ -121,6 +121,25 @@ describe('importStatement', () => {
     ])
   })
 
+  it('says how many recurring charges there are to review, and "Got it" hides one', async () => {
+    const { loadReviewedCharges } = await import('@/lib/wallet-data')
+    const months = 'Date,Description,Amount\n08/25/2026,HLU*HULUPLUS HULU.COM/BILL,13.25\n09/25/2026,HLU*HULUPLUS HULU.COM/BILL,13.25\n09/28/2026,TRADER JOES #552,31.20\n'
+    expect(await actions.importStatement(csvForm('sep.csv', newCard, months))).toEqual({
+      ok: true,
+      message: 'Imported 3 transactions. 1 recurring charge to review on Overview.',
+    })
+    expect(await actions.markChargeReviewed('hlu huluplu', 1325)).toEqual({ ok: true })
+    expect(await loadReviewedCharges(db.getDb())).toEqual({ 'hlu huluplu': 1325 })
+    expect(await actions.markChargeReviewed('hlu huluplu', 1399)).toEqual({ ok: true })
+    expect(await loadReviewedCharges(db.getDb())).toEqual({ 'hlu huluplu': 1399 })
+    expect(await actions.markChargeReviewed('', 1)).toEqual({ ok: false, error: 'Unknown charge.' })
+    expect(await actions.markChargeReviewed('x', -1)).toEqual({ ok: false, error: 'Unknown amount.' })
+
+    const [account] = (await rowsOf(db.financialAccounts))
+    const october = 'Date,Description,Amount\n10/25/2026,HLU*HULUPLUS HULU.COM/BILL,13.25\n'
+    expect(await actions.importStatement(csvForm('oct.csv', { accountId: String(account.id) }, october))).toEqual({ ok: true, message: 'Imported 1 transaction.' })
+  })
+
   it('skips rows already imported into the same account, but keeps identical rows within one file', async () => {
     const twoCoffees = 'Date,Description,Amount\n01/02/2026,COFFEE,4.50\n01/02/2026,COFFEE,4.50\n01/03/2026,PAYMENT RECEIVED,-9.00\n'
     expect(await actions.importStatement(csvForm('jan.csv', newCard, twoCoffees))).toEqual({ ok: true, message: 'Imported 3 transactions.' })
@@ -171,7 +190,8 @@ describe('importStatement', () => {
     const february = await transactions()
     await actions.categorizeTransactions(february.filter(t => t.date.startsWith('2026-02') && t.amount !== 45).map(t => t.id), String(utilities.id))
     const march = venmo([['03/05/2026', 72], ['03/20/2026', 300], ['03/21/2026', 45]])
-    expect(await actions.importStatement(csvForm('mar.csv', { accountId: String(account.id) }, march))).toEqual({ ok: true, message: 'Imported 3 transactions, 1 categorized from your past choices.' })
+    // Two of the March payments ($72 and $300 on the 5th and 20th of each month) are also recurring now.
+    expect(await actions.importStatement(csvForm('mar.csv', { accountId: String(account.id) }, march))).toEqual({ ok: true, message: 'Imported 3 transactions, 1 categorized from your past choices. 2 recurring charges to review on Overview.' })
     expect((await transactions()).filter(t => t.date.startsWith('2026-03')).map(t => [t.amount, t.categoryId])).toEqual([[72, utilities.id], [300, null], [45, null]])
 
     expect(await actions.savePlatformLimit(-1)).toEqual({ ok: false, error: 'Enter an amount of zero or more.' })

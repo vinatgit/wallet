@@ -41,7 +41,7 @@ describe('loadWalletData', () => {
     await d.insert(db.holdings).values({ id: 30, name: 'House', side: 'asset', holdingType: 'property' })
     await d.insert(db.holdingBalances).values({ holdingId: 30, year: 2025, value: 100, asOf: '2025-12-31T12:00:00.000Z' })
     await d.insert(db.taxReturns).values({ id: 40, year: 2025, wages: 10 })
-    await d.insert(db.settings).values([{ key: 'cardBenefits:2', value: '300' }, { key: 'cardBenefits:9', value: 'oops' }])
+    await d.insert(db.settings).values([{ key: 'cardBenefits:2', value: '300' }, { key: 'cardBenefits:9', value: 'oops' }, { key: 'recurringReviewed:spotify', value: '1199' }, { key: 'recurringReviewed:verizon', value: '0' }, { key: 'recurringReviewed:bad', value: 'x' }])
     await d.insert(db.taxReturnsOtherIncome).values([
       { id: 'b', parentId: 40, order: 2, label: 'Prize', amount: -1 },
       { id: 'a', parentId: 40, order: 1, label: 'Gift', amount: 5 },
@@ -70,6 +70,7 @@ describe('loadWalletData', () => {
       { id: 40, year: 2025, wages: 10, interestIncome: 0, capitalGains: 0, taxPaid: 0, otherIncome: [{ label: 'Gift', amount: 5 }, { label: 'Prize', amount: -1 }], notes: '' },
     ])
     expect(data.cardBenefits).toEqual({ 2: 300 })
+    expect(data.reviewedCharges).toEqual({ spotify: 1199, verizon: 0 })
   })
 })
 

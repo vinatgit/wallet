@@ -4,6 +4,7 @@ import ProfileMenu from './ProfileMenu'
 import { EditAccountDialog, ProfileDialog } from './SettingsDialogs'
 import CategoryRules from './CategoryRules'
 import CardValues from './CardValues'
+import RecurringCharges from './RecurringCharges'
 import { walletDesktop } from '@/lib/desktop-bridge'
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
@@ -29,6 +30,7 @@ import ReimburseDialog from './ReimburseDialog'
 import SpendingOverTime from './SpendingOverTime'
 import { buildGrids, fastestGrowing } from '@/lib/spending-chart'
 import { cardValues, cardVerdict } from '@/lib/card-value'
+import { recurringReview, type ReviewItem } from '@/lib/recurring'
 import { findSimilar, merchantKey, merchantLabel, type SimilarMatch } from '@/lib/similar'
 import { NON_SPENDING_CATEGORIES, applyChoice, canReimburse, choiceOf, isSpendingKind, reimbursedPart, spendValue } from '@/lib/categorize'
 import { Icon, KIND_LABELS, formatDay } from './ui'
@@ -125,6 +127,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const [reimbursedOnly, setReimbursedOnly] = useState(false)
   const [reimbursing, setReimbursing] = useState<TransactionData | null>(null)
   const [search, setSearch] = useState('')
+  // From To review's "See charges": only the charges that make up one recurring item.
+  const [chargeFilter, setChargeFilter] = useState<{ label: string; ids: Set<number> } | null>(null)
   const [transactionPage, setTransactionPage] = useState(1)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
   const [bulkUndo, setBulkUndo] = useState<{ count: number; label: string; before: { id: number; choice: string; manual: boolean; reimbursed: number }[] } | null>(null)
@@ -285,6 +289,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
   const query = search.trim().toLowerCase()
   const tableRows = transactions.filter(t => {
+    if (chargeFilter) return chargeFilter.ids.has(t.id)
     if (!inPeriod(t) || !matchesFilters(t)) return false
     if (!query) return true
     const account = t.accountId !== null ? accountsById.get(t.accountId)?.nickname ?? '' : ''
@@ -323,6 +328,18 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     URL.revokeObjectURL(url)
   }
 
+  // New recurring charges and price increases to look at (src/lib/recurring.ts)
+  const chargeReview = useMemo(() => recurringReview(data.transactions, data.reviewedCharges), [data.transactions, data.reviewedCharges])
+
+  /** From To review: open Transactions showing just the charges behind one item. */
+  function showRecurringCharges(item: ReviewItem) {
+    setChargeFilter({ label: item.label, ids: new Set(item.transactionIds) })
+    setSearch('')
+    setTransactionPage(1)
+    setActiveView('transactions')
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   // Does each card pay for itself? (src/lib/card-value.ts)
   const cards = useMemo(() => cardValues(data.accounts, data.transactions, data.categories, data.cardBenefits), [data.accounts, data.transactions, data.categories, data.cardBenefits])
   const cardsById = useMemo(() => new Map(cards.map(card => [card.accountId, card])), [cards])
@@ -351,6 +368,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
       setSelectedMonth(monthOf(latest))
     }
     setAccountFilter([String(accountId)])
+    setChargeFilter(null)
     setCategoryFilter([])
     setCategoryExcluded(false)
     setSearch('')
@@ -361,6 +379,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
   /** From the Overview breakdown: open Transactions filtered to one category, same period and accounts. */
   function showCategoryTransactions(filter: string) {
+    setChargeFilter(null)
     setCategoryFilter([filter])
     setCategoryExcluded(false)
     setSearch('')
@@ -517,8 +536,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
       <aside className="sidebar">
         <div className="brand"><img className="brand-mark" src="/icon.svg" alt="" width={34} height={34}/><span>Wallet</span></div>
         <nav>
-          <button className={`nav-item ${activeView === 'overview' ? 'active' : ''}`} onClick={() => { setActiveView('overview'); setSearch('') }}><Icon name="trend"/>Overview</button>
-          <button className={`nav-item ${activeView === 'transactions' ? 'active' : ''}`} onClick={() => { setActiveView('transactions'); setTransactionPage(1) }}><Icon name="receipt"/>Transactions</button>
+          <button className={`nav-item ${activeView === 'overview' ? 'active' : ''}`} onClick={() => { setActiveView('overview'); setSearch(''); setChargeFilter(null) }}><Icon name="trend"/>Overview</button>
+          <button className={`nav-item ${activeView === 'transactions' ? 'active' : ''}`} onClick={() => { setActiveView('transactions'); setTransactionPage(1); setChargeFilter(null) }}><Icon name="receipt"/>Transactions</button>
           <button className={`nav-item ${activeView === 'accounts' ? 'active' : ''}`} onClick={() => setActiveView('accounts')}><Icon name="wallet"/>Accounts</button>
           <button className={`nav-item ${activeView === 'networth' ? 'active' : ''}`} onClick={() => setActiveView('networth')}><Icon name="trend"/>Net worth</button>
         </nav>
@@ -546,6 +565,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <span>{notice.text}</span>
           <button onClick={() => setNotice(null)} aria-label="Dismiss"><Icon name="x" size={16}/></button>
         </div>}
+
+        {activeView === 'overview' && <RecurringCharges review={chargeReview} accounts={data.accounts} act={act} pending={pending} onShowCharges={showRecurringCharges}/>}
 
         {(activeView === 'overview' || activeView === 'transactions') && hasTransactions && <section className="filterbar">
           <div className="period-toggle" aria-label="Reporting period">
@@ -687,8 +708,12 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         {(activeView === 'overview' || activeView === 'transactions') && hasTransactions && <section className="panel transaction-panel" id="transactions">
           <div className="transaction-header">
             <div><p className="section-label">{activeView === 'overview' ? `RECENT ACTIVITY · ${periodLabel.toUpperCase()}` : periodLabel.toUpperCase()}</p><h3>{activeView === 'overview' ? 'Recent transactions' : 'Transactions'}</h3></div>
-            {activeView === 'transactions' && <label className="search"><Icon name="search"/><input value={search} onChange={e => { setSearch(e.target.value); setTransactionPage(1) }} placeholder="Search transactions"/></label>}
+            {activeView === 'transactions' && <label className="search"><Icon name="search"/><input value={search} onChange={e => { setSearch(e.target.value); setChargeFilter(null); setTransactionPage(1) }} placeholder="Search transactions"/></label>}
           </div>
+          {chargeFilter && activeView === 'transactions' && <div className="charge-filter" role="status">
+            <span>Showing the {chargeFilter.ids.size} recurring charges from {chargeFilter.label}.</span>
+            <button type="button" className="text-button" onClick={() => { setChargeFilter(null); setTransactionPage(1) }}>Show all transactions</button>
+          </div>}
           {selecting && (selectedRows.length > 0 || bulkUndo) && <div className="bulk-bar" role="region" aria-label="Selected transactions">
             {selectedRows.length > 0 ? <>
               <strong>{selectedRows.length} selected</strong>

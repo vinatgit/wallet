@@ -1808,3 +1808,33 @@ tr.selected td { background: #f4f7f5; }
 .projection-table thead th { border-top: 0; color: #8a9599; font-size: 10.5px; font-weight: 600; }
 .projection-table .amount { text-align: right; font-variant-numeric: tabular-nums; }
 .projection-table tbody th { color: #3b5057; font-weight: 600; }
+
+/* ---------- To review: new recurring charges and price increases ---------- */
+
+.charge-review { margin-bottom: 18px; border-color: #ecd9c4; background: #fffaf4; }
+.charge-review-heading h3 { margin: 2px 0 4px; }
+.charge-review-heading > span { color: #7d898e; font-size: 12px; }
+.charge-review ul { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+.charge-review li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; background: #fff; border: 1px solid #ebe5dc; border-radius: 10px; }
+.charge-review li > div:first-child { display: grid; gap: 3px; min-width: 0; }
+.charge-review li strong { color: #26393f; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.charge-review li > div:first-child > span { color: #6f7c80; font-size: 12px; }
+.charge-review li > div:first-child > .charge-meta { color: #8a9599; font-size: 11.5px; }
+.charge-review li b { color: #8a3f24; font-weight: 700; }
+.charge-review-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.charge-review-actions .btn { height: 34px; font-size: 12px; padding: 0 12px; }
+.charge-review-actions .charge-link { color: #5c7a83; font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; padding: 0 6px; }
+.charge-flag { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: .02em; }
+.charge-flag.new { background: #e6f0ec; color: #3f6f5f; }
+.charge-flag.bill { background: #eef0f1; color: #5b6a70; }
+.charge-flag.yearly { background: #ece9f6; color: #5a4f8a; }
+.charge-flag.up { background: #fbe6df; color: #a0432a; }
+.recurring-total { margin: 14px 0 0; color: #6f7c80; font-size: 12px; }
+.recurring-total b { color: #26393f; }
+.charge-filter { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 8px 12px; border-radius: 9px; background: #f4f7f5; color: #3b5057; font-size: 12px; }
+.charge-filter .text-button { font-size: 12px; }
+@media (max-width: 760px) {
+  .charge-review li { flex-direction: column; align-items: stretch; }
+  .charge-review-actions { justify-content: flex-end; }
+  .charge-review-actions .btn { flex: 1; }
+}

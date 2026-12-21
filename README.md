@@ -21,6 +21,8 @@ sign up for and no bank login to share. Your data stays in a folder on your disk
 - **Handles the things that aren't spending**: card payments and moves between your own accounts
   are recognised as transfers, refunds reduce spending, and expenses someone paid you back for
   can be marked reimbursed, in full or in part.
+- **Spots new recurring charges** after an import: a subscription or bill that just started
+  repeating, or a subscription whose price went up, with one tap to say you've seen it.
 - **Shows whether each credit card pays for itself**: the fees it charged against the credits
   and cash back you filed under fees, with room for benefits a statement never shows.
 - **Tracks net worth**: accounts, investments, assets and liabilities at the end of each year and
@@ -76,6 +78,24 @@ and by account.
   use **Manage** to add or delete categories.
 
 ![Spending over time, by category](docs/screenshots/spending-chart/4-year-by-category.png)
+
+**To review** appears at the top of Overview when there are recurring charges to look at, and
+the message after an import says how many. It works from what you've imported, with nothing to
+set up:
+
+- A charge is **recurring** when one merchant charges on a steady rhythm (weekly, monthly,
+  quarterly or yearly), about once per cycle. Groceries and takeout repeat too, but not on a
+  schedule, so they're left out. A fixed amount is a subscription; a monthly charge whose amount
+  changes is a **bill** (phone, utilities).
+- It's **new** once a monthly or yearly subscription has charged twice (a weekly one 4 times, a
+  quarterly one 3 times), or a bill 3 times. A yearly charge shows up at its second payment.
+- **Price up** means a subscription's amount went up and has charged twice at the new price.
+- Only what became clear in your latest 6 months of data is listed. Venmo, Zelle and other
+  payment apps count only when the same amount repeats 3 times on a rhythm.
+- **See charges** opens just those transactions. **Got it** hides the item until its price goes
+  up.
+
+![To review](docs/screenshots/recurring-charges/1-overview.png)
 
 ### Transactions
 

@@ -460,3 +460,50 @@ test('a rule can cover everything else on one account', async ({ page }) => {
   await expect(row).toHaveCount(0)
   await rules.getByRole('button', { name: 'Done' }).click()
 })
+
+test('new recurring charges are listed to review, with their charges, until you say Got it', async ({ page }) => {
+  await signIn(page)
+  // Two months of a new subscription on a new card, and a bill with three monthly charges.
+  const csv = [
+    'Date,Description,Amount',
+    '10/25/2026,HLU*HULUPLUS HULU.COM/BILL,13.25',
+    '11/25/2026,HLU*HULUPLUS HULU.COM/BILL,13.25',
+    '10/08/2026,CLASSPASS,79.00',
+    '11/08/2026,CLASSPASS,139.00',
+    '12/08/2026,CLASSPASS,99.00',
+    '12/10/2026,TRADER JOES #552,31.20',
+  ].join('\n')
+  await page.getByRole('button', { name: 'Add data' }).click()
+  await page.getByRole('button', { name: /Bank statement/ }).click()
+  const dialog = page.locator('.import-modal')
+  await dialog.getByLabel('Upload CSV statement').setInputFiles({ name: 'recurring.csv', mimeType: 'text/csv', buffer: Buffer.from(`${csv}\n`) })
+  await dialog.locator('select').first().selectOption({ label: '+ New account' })
+  await dialog.getByPlaceholder('e.g. Everyday Visa').fill('Streaming card')
+  await dialog.getByPlaceholder('e.g. Chase').fill('Chase')
+  await dialog.getByRole('button', { name: 'Import 6 transactions' }).click()
+  await expect(page.getByText('Imported 6 transactions. 2 recurring charges to review on Overview.')).toBeVisible()
+
+  const panel = page.getByRole('region', { name: 'Recurring charges to review' })
+  await expect(panel).toContainText('2 recurring charges to look at')
+  const hulu = panel.locator('li', { hasText: 'Hlu Huluplus' })
+  await expect(hulu).toContainText('New · Monthly')
+  await expect(hulu).toContainText('$13.25 a month since Oct 25, 2026, 2 charges so far. About $159 a year.')
+  await expect(hulu).toContainText('Streaming card')
+  const classpass = panel.locator('li', { hasText: 'Classpass' })
+  await expect(classpass).toContainText('New bill · Monthly')
+  await expect(classpass).toContainText('$79 to $139 a month')
+
+  // See charges opens just those charges.
+  await hulu.getByRole('button', { name: 'See charges' }).click()
+  await expect(page.getByText('Showing the 2 recurring charges from Hlu Huluplus.')).toBeVisible()
+  await expect(page.locator('.transaction-panel tbody tr')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Show all transactions' }).click()
+  await expect(page.getByText('Showing the 2 recurring charges')).toBeHidden()
+
+  // Got it hides each one; the panel goes once nothing is left.
+  await page.getByRole('button', { name: 'Overview', exact: true }).click()
+  await panel.locator('li', { hasText: 'Hlu Huluplus' }).getByRole('button', { name: 'Got it' }).click()
+  await expect(panel).toContainText('1 recurring charge to look at')
+  await panel.locator('li', { hasText: 'Classpass' }).getByRole('button', { name: 'Got it' }).click()
+  await expect(panel).toBeHidden()
+})
