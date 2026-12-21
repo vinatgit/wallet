@@ -117,6 +117,20 @@ export const categoryRules = sqliteTable('category_rules', {
   ...timestamps,
 })
 
+/**
+ * Merchant groups (see src/lib/merchant-groups.ts): several bank names shown as one merchant,
+ * one row per bank name. Rows with the same name form a group. An empty name keeps a merchant
+ * on its own, out of a built-in group. Groups only change how merchants are shown and added up;
+ * category rules never use them.
+ */
+export const merchantGroups = sqliteTable('merchant_groups', {
+  /** The merchant key (see merchantKey in src/lib/similar.ts), e.g. "costco gas". */
+  merchant: text('merchant').primaryKey(),
+  /** The group's name, e.g. "Costco"; '' to keep this merchant on its own. */
+  name: text('name').notNull(),
+  ...timestamps,
+})
+
 /** Your preferences, one row each (e.g. the amount above which Venmo-style payments are left for you to categorize). */
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),

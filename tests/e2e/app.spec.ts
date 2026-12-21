@@ -284,6 +284,34 @@ test('Top merchants opens one merchant, and the merchant filter can be searched'
   await expect(page.locator('.metric-card.featured h2')).toHaveText('$6')
 })
 
+test('a merchant group shows bank names as one merchant, and can be ungrouped', async ({ page }) => {
+  await signIn(page)
+  const openGroups = async () => {
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await page.getByRole('menuitem', { name: 'Merchant groups' }).click()
+    return page.getByRole('dialog', { name: 'Merchant groups' })
+  }
+  let dialog = await openGroups()
+  await expect(dialog).toContainText('No groups yet')
+  await dialog.getByRole('button', { name: 'New group' }).click()
+  await dialog.getByLabel('Group name').fill('Fuel')
+  await dialog.getByRole('button', { name: 'Add a bank name' }).click()
+  await page.getByRole('searchbox', { name: 'Search add a bank name' }).fill('shell')
+  await page.getByRole('option', { name: 'Shell Oil' }).click()
+  await dialog.getByRole('button', { name: 'Save group' }).click()
+  await expect(dialog.getByRole('row', { name: /Fuel/ })).toContainText('Shell Oil')
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  // The group stands in for the bank name on the Overview.
+  const merchants = page.getByRole('region', { name: 'Top merchants' })
+  await expect(merchants.getByRole('row', { name: /Fuel/ })).toContainText('$41')
+  await expect(merchants.getByRole('row', { name: /Shell Oil/ })).toHaveCount(0)
+  dialog = await openGroups()
+  await dialog.getByRole('button', { name: 'Ungroup Fuel' }).click()
+  await expect(dialog).toContainText('No groups yet')
+  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(merchants.getByRole('row', { name: /Shell Oil/ })).toHaveCount(1)
+})
+
 test('an account can be renamed, and your details opened, from the dashboard', async ({ page }) => {
   await signIn(page)
   await page.getByRole('button', { name: 'Accounts', exact: true }).click()

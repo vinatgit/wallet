@@ -5,6 +5,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm'
 import {
   ACCOUNT_TYPES,
   categoryRules,
+  merchantGroups,
   expenseCategories,
   financialAccounts,
   getDb,
@@ -30,6 +31,7 @@ import { deleteUpload, saveUpload } from '@/lib/uploads'
 import { recurringReview, type RecurringReview } from '@/lib/recurring'
 import { PLATFORM_LIMIT_KEY, REVIEWED_PREFIX, cardBenefitsKey, loadRuleEdits, loadSettings, loadWalletData, type WalletData } from '@/lib/wallet-data'
 import { accountFreshness } from '@/lib/account-freshness'
+import { KEPT_SEPARATE_PREFIX, builtInGroup } from '@/lib/merchant-groups'
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string }
 
@@ -464,6 +466,57 @@ export async function removeRuleEdit(input: Pick<RuleEditInput, 'merchant' | 'am
   return run(async () => {
     const { db } = await signedIn()
     await db.delete(categoryRules).where(sameRule(ruleTarget(input)))
+    return { ok: true }
+  })
+}
+
+const MERCHANT_NAME_LIMIT = 60
+
+/**
+ * Saves a merchant group: `members` are the bank names (merchant keys) in it, shown as `name`.
+ * `previous` are the names it had before, so ones you took out go back to standing on their own
+ * (and stay out of a built-in group). With no members, the group is gone. Groups never change
+ * categories.
+ */
+export async function saveMerchantGroup(input: { name: string; members: string[]; previous: string[] }): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    const name = input.name.trim().replace(/\s+/g, ' ')
+    const members = [...new Set(input.members.map(key => key.trim()).filter(Boolean))]
+    if (members.some(key => key.startsWith('group:'))) throw new Error('Choose bank names, not groups.')
+    if (members.length && !name) throw new Error('Give the group a name.')
+    if (name.length > MERCHANT_NAME_LIMIT) throw new Error(`Keep the name under ${MERCHANT_NAME_LIMIT} characters.`)
+    const removed = input.previous.map(key => key.trim()).filter(key => key && !members.includes(key))
+    await db.transaction(async tx => {
+      if (removed.length) await tx.delete(merchantGroups).where(inArray(merchantGroups.merchant, removed))
+      // Taken out of a built-in group (DoorDash, Uber…): remember to keep it on its own.
+      const keepApart = removed.filter(key => builtInGroup(key) !== null)
+      if (keepApart.length) await tx.insert(merchantGroups).values(keepApart.map(merchant => ({ merchant, name: '' })))
+      for (const merchant of members) {
+        await tx.insert(merchantGroups).values({ merchant, name }).onConflictDoUpdate({ target: merchantGroups.merchant, set: { name, updatedAt: new Date().toISOString() } })
+      }
+    })
+    return { ok: true, message: members.length ? `Saved ${name}.` : 'Ungrouped.' }
+  })
+}
+
+/** Puts a merchant you took out of a built-in group back into it. */
+export async function restoreMerchantGroup(merchant: string): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    await db.delete(merchantGroups).where(and(eq(merchantGroups.merchant, merchant), eq(merchantGroups.name, '')))
+    return { ok: true }
+  })
+}
+
+/** Remembers that the merchants in a suggestion are different merchants, or (keep false) forgets it so it's suggested again. */
+export async function keepMerchantsSeparate(key: string, keep = true): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    if (!key || key.length > 1000) throw new Error('That suggestion is no longer there.')
+    const settingKey = `${KEPT_SEPARATE_PREFIX}${key}`
+    if (keep) await db.insert(settings).values({ key: settingKey, value: '1' }).onConflictDoNothing()
+    else await db.delete(settings).where(eq(settings.key, settingKey))
     return { ok: true }
   })
 }

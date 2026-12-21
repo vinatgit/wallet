@@ -44,7 +44,7 @@ const rowsOf = <T extends SQLiteTable>(table: T) => db.getDb().select().from(tab
 
 /** Empties the finance tables so each test starts clean. */
 async function clearData() {
-  for (const table of [db.transactions, db.statements, db.holdingBalances, db.holdings, db.taxReturnsOtherIncome, db.taxReturns, db.expenseCategories, db.financialAccounts, db.media, db.settings, db.categoryRules]) {
+  for (const table of [db.transactions, db.statements, db.holdingBalances, db.holdings, db.taxReturnsOtherIncome, db.taxReturns, db.expenseCategories, db.financialAccounts, db.media, db.settings, db.categoryRules, db.merchantGroups]) {
     await db.getDb().delete(table)
   }
 }
@@ -572,5 +572,39 @@ describe('your details', () => {
     await expect(auth.signIn(db.getDb(), 'tester@example.com', 'correct horse battery')).rejects.toThrow('incorrect')
     // Put it back for the other tests.
     await actions.changePassword('a brand new password', 'correct horse battery')
+  })
+})
+
+describe('merchant groups', () => {
+  const groupRows = async () => (await db.getDb().select().from(db.merchantGroups)).map(row => [row.merchant, row.name]).sort()
+
+  it('saves a group, renames it, takes a name out and ungroups it', async () => {
+    expect(await actions.saveMerchantGroup({ name: ' Costco ', members: ['costco whse', 'costco gas'], previous: [] })).toMatchObject({ ok: true })
+    expect(await groupRows()).toEqual([['costco gas', 'Costco'], ['costco whse', 'Costco']])
+    expect(await actions.saveMerchantGroup({ name: 'Costco Wholesale', members: ['costco whse'], previous: ['costco whse', 'costco gas'] })).toMatchObject({ ok: true })
+    expect(await groupRows()).toEqual([['costco whse', 'Costco Wholesale']])
+    expect(await actions.saveMerchantGroup({ name: 'Costco Wholesale', members: [], previous: ['costco whse'] })).toMatchObject({ ok: true, message: 'Ungrouped.' })
+    expect(await groupRows()).toEqual([])
+  })
+
+  it('keeps a name taken out of a built-in group on its own, until you put it back', async () => {
+    await actions.saveMerchantGroup({ name: 'DoorDash', members: ['doordash thai'], previous: ['doordash thai', 'doordash dashpas'] })
+    expect(await groupRows()).toEqual([['doordash dashpas', ''], ['doordash thai', 'DoorDash']])
+    await actions.restoreMerchantGroup('doordash dashpas')
+    expect(await groupRows()).toEqual([['doordash thai', 'DoorDash']])
+  })
+
+  it('refuses a group with no name, or with a group in it', async () => {
+    expect(await actions.saveMerchantGroup({ name: ' ', members: ['costco gas'], previous: [] })).toMatchObject({ ok: false, error: 'Give the group a name.' })
+    expect(await actions.saveMerchantGroup({ name: 'X', members: ['group:costco'], previous: [] })).toMatchObject({ ok: false })
+    expect(await groupRows()).toEqual([])
+  })
+
+  it('remembers suggestions you kept separate, and forgets them when asked', async () => {
+    await actions.keepMerchantsSeparate('uber eat|uber trip')
+    const { loadMerchantGroups } = await import('@/lib/wallet-data')
+    expect((await loadMerchantGroups(db.getDb())).keptSeparate).toEqual(['uber eat|uber trip'])
+    await actions.keepMerchantsSeparate('uber eat|uber trip', false)
+    expect((await loadMerchantGroups(db.getDb())).keptSeparate).toEqual([])
   })
 })

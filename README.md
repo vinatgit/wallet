@@ -89,6 +89,12 @@ Pick **All**, **Year** or **Month** at the top, and narrow it by category and by
   chart shows its spending, and a panel in place of **By category** shows its usual category,
   first and last purchase, the cards you paid with, and either its price changes (for a charge
   that repeats at one amount, like a subscription) or its average bill by year.
+- **Merchant groups** (account menu) show several bank names as one merchant, with one total:
+  COSTCO WHSE and COSTCO GAS as Costco, say. Delivery and ride apps (DoorDash, Grubhub,
+  Instacart, Lyft, Uber, Uber Eats) are grouped for you. Names that start with the same word are
+  suggested, and you choose **Merge** or **Keep separate**. A group of one name renames a
+  merchant. Groups never change categories: category rules still use each bank name on its
+  own, so Costco gas can stay Transport while the warehouse stays Groceries.
 
 ![Spending over time, by category](docs/screenshots/spending-chart/4-year-by-category.png)
 

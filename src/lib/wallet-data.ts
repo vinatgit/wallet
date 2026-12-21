@@ -1,6 +1,7 @@
 import { asc, desc, eq, max } from 'drizzle-orm'
-import { admins, categoryRules, expenseCategories, financialAccounts, holdingBalances, holdings, settings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
+import { admins, categoryRules, merchantGroups, expenseCategories, financialAccounts, holdingBalances, holdings, settings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
 import { defaultPlatformLimit, type RuleEdit } from './learning'
+import { KEPT_SEPARATE_PREFIX, type MerchantGroupEdit } from './merchant-groups'
 
 // Plain, serializable shapes passed from the server page to the client dashboard.
 
@@ -104,6 +105,10 @@ export type WalletData = {
   cardBenefits: Record<Id, number>
   /** Recurring charges you said "Got it" to, with the amount you saw in cents (see src/lib/recurring.ts). */
   reviewedCharges: Record<string, number>
+  /** Your merchant groups, one row per bank name (see src/lib/merchant-groups.ts). */
+  merchantGroups: MerchantGroupEdit[]
+  /** Merchant group suggestions you chose to keep separate, by suggestionKey. */
+  keptSeparate: string[]
 }
 
 export type SettingsData = {
@@ -146,6 +151,15 @@ export async function loadRuleEdits(db: Database): Promise<RuleEdit[]> {
   return (await db.select().from(categoryRules)).map(row => ({ merchant: row.merchant, accountId: row.accountId, direction: row.direction, amountCents: row.amountCents, choice: row.choice }))
 }
 
+/** Your merchant groups, and the suggestions you chose to keep separate. */
+export async function loadMerchantGroups(db: Database): Promise<{ merchantGroups: MerchantGroupEdit[]; keptSeparate: string[] }> {
+  const [rows, settingRows] = await Promise.all([db.select().from(merchantGroups), db.select().from(settings)])
+  return {
+    merchantGroups: rows.map(row => ({ merchant: row.merchant, name: row.name })),
+    keptSeparate: settingRows.filter(row => row.key.startsWith(KEPT_SEPARATE_PREFIX)).map(row => row.key.slice(KEPT_SEPARATE_PREFIX.length)),
+  }
+}
+
 /** Your preferences, with defaults for anything you haven't set. */
 export async function loadSettings(db: Database): Promise<SettingsData> {
   const saved = new Map((await db.select().from(settings)).map(row => [row.key, row.value]))
@@ -179,7 +193,7 @@ export function toTransactionData(row: typeof transactions.$inferSelect): Transa
 }
 
 export async function loadWalletData(db: Database): Promise<WalletData> {
-  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData, ruleEdits, cardBenefits, reviewedCharges] = await Promise.all([
+  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData, ruleEdits, cardBenefits, reviewedCharges, groups] = await Promise.all([
     db.select().from(financialAccounts).orderBy(asc(financialAccounts.nickname)),
     db.select().from(expenseCategories).orderBy(asc(expenseCategories.name)),
     db.select().from(transactions).orderBy(desc(transactions.date), desc(transactions.id)),
@@ -192,6 +206,7 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     loadRuleEdits(db),
     loadCardBenefits(db),
     loadReviewedCharges(db),
+    loadMerchantGroups(db),
   ])
   // Every imported statement counts here, not just the 50 latest listed above.
   const statementEnds = await db
@@ -259,5 +274,6 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     ruleEdits,
     cardBenefits,
     reviewedCharges,
+    ...groups,
   }
 }

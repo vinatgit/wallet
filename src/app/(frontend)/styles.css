@@ -1905,3 +1905,47 @@ tr.selected td { background: #f4f7f5; }
 
 .nav-icon { position: relative; display: inline-flex; }
 .nav-badge { position: absolute; top: -7px; right: -9px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #d68753; color: #1e3037; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px #1f3640; }
+.wallet-merchant-name-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wallet-merchant-name-cell i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.wallet-merchant-name-cell small { color: #899499; }
+
+/* ---- Merchant groups panel ---- */
+.wallet-groups-suggest { margin: 16px 0 6px; padding: 12px 16px; border: 1px solid #f0dcc6; border-radius: 14px; background: #fdf7f0; }
+.wallet-groups-heading { margin: 0 0 6px; color: #9a6a3c; font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; }
+.wallet-groups-heading.quiet { color: #78868b; }
+.wallet-groups-heading span { margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: #f3e2cf; }
+.wallet-groups-suggestion { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid #f3e6d6; }
+.wallet-groups-suggestion strong { display: block; color: #34454b; font-size: 13px; }
+.wallet-groups-suggestion small { color: #78868b; font-size: 12px; }
+.wallet-groups-suggestion-actions { display: flex; flex: none; align-items: center; gap: 8px; }
+.wallet-groups-suggestion-actions input { width: 130px; padding: 7px 9px; border: 1px solid #deddd7; border-radius: 8px; font: inherit; font-size: 12px; }
+.wallet-groups-suggestion-actions .btn { padding: 7px 12px; font-size: 12px; }
+.wallet-groups-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wallet-groups-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; background: #eef2f2; color: #34454b; font-size: 12px; }
+.wallet-groups-chip small { color: #899499; }
+.wallet-groups-chip button { display: inline-flex; padding: 0; border: 0; background: none; color: #78868b; cursor: pointer; }
+.wallet-groups-editor { display: grid; gap: 10px; margin: 10px 0; padding: 12px; border: 1px solid #e3e7e7; border-radius: 12px; background: #fbfcfc; }
+.wallet-groups-name { display: grid; gap: 4px; max-width: 260px; color: #78868b; font-size: 11px; font-weight: 600; }
+.wallet-groups-name input { padding: 7px 9px; border: 1px solid #c6d0d2; border-radius: 8px; color: #34454b; font: inherit; font-size: 14px; font-weight: 600; }
+.wallet-groups-editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.wallet-groups-editing td { background: #fbfcfc; }
+.wallet-groups-quiet { color: #78868b !important; }
+.wallet-groups-kept { margin-top: 16px; }
+.wallet-groups-kept-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; color: #596a70; font-size: 13px; }
+.wallet-groups-kept-row small { color: #899499; }
+@media (max-width: 760px) {
+  .wallet-groups-suggestion { flex-direction: column; align-items: stretch; }
+  .wallet-groups-suggestion-actions { flex-wrap: wrap; }
+  .wallet-groups-suggestion-actions input { flex: 1 1 100%; width: auto; }
+  .wallet-groups-suggestion-actions .btn { flex: 1; }
+  .wallet-groups-table { max-height: none; overflow: visible; }
+  .wallet-groups-table table, .wallet-groups-table tbody { display: block; width: 100%; min-width: 0; }
+  .wallet-groups-table thead { display: none; }
+  .wallet-groups-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; padding: 12px; border-bottom: 1px solid #eef1f1; }
+  .wallet-groups-table td { display: block; padding: 0; border: 0; }
+  .wallet-groups-table td:nth-child(1) { grid-column: 1; grid-row: 1; }
+  .wallet-groups-table td.amount { grid-column: 2; grid-row: 1; }
+  .wallet-groups-table td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .wallet-groups-table td.rules-actions { grid-column: 1 / -1; grid-row: 3; text-align: left; }
+  .wallet-groups-table tr.wallet-groups-editing td { grid-column: 1 / -1; }
+}
