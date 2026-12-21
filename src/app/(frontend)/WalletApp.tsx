@@ -7,6 +7,8 @@ import AccountCheck from './AccountCheck'
 import { accountFreshness } from '@/lib/account-freshness'
 import CardValues from './CardValues'
 import { MerchantPanel, TopMerchants } from './Merchants'
+import MerchantGroups from './MerchantGroups'
+import { merchantGrouping } from '@/lib/merchant-groups'
 import { walletDesktop } from '@/lib/desktop-bridge'
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
@@ -198,7 +200,11 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   const hasReimbursed = transactions.some(t => reimbursedPart(t) > 0)
   // Removing the last reimbursement turns its filter off, rather than leaving an empty list.
   if (reimbursedOnly && !hasReimbursed) setReimbursedOnly(false)
-  const merchantOf = (t: TransactionData) => merchantKey(t.merchant || t.description)
+  // Merchants are filtered and added up by group (see src/lib/merchant-groups.ts): a group's id, or the merchant's own key.
+  const grouping = useMemo(() => merchantGrouping(data.merchantGroups), [data.merchantGroups])
+  const bankMerchantOf = (t: TransactionData) => merchantKey(t.merchant || t.description)
+  const merchantOf = (t: TransactionData) => grouping.keyOf(bankMerchantOf(t))
+  const merchantNameOf = (t: TransactionData) => grouping.nameOf(bankMerchantOf(t)) ?? merchantLabel(t.merchant || t.description)
   const matchesFilters = (t: TransactionData) =>
     (merchantFilter.length === 0 || merchantFilter.includes(merchantOf(t)) !== merchantExcluded) &&
     (!reimbursedOnly || reimbursedPart(t) > 0) &&
@@ -299,7 +305,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
       if (t.kind !== 'expense' || t.direction !== 'debit') continue
       const key = merchantOf(t)
       if (!key) continue
-      const entry = merchants.get(key) ?? { label: merchantLabel(t.merchant || t.description), visits: 0, total: 0 }
+      const entry = merchants.get(key) ?? { label: merchantNameOf(t), visits: 0, total: 0 }
       entry.visits += 1
       entry.total += valueOf(t)
       merchants.set(key, entry)
@@ -313,20 +319,20 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
 
   // ---------- Merchants ----------
 
-  const merchantFns: MerchantFns<TransactionData> = { keyOf: merchantOf, nameOf: t => merchantLabel(t.merchant || t.description), valueOf }
+  const merchantFns: MerchantFns<TransactionData> = { keyOf: merchantOf, nameOf: merchantNameOf, valueOf }
   // Every merchant you've spent with, biggest first, for the Merchant filter.
   const merchantOptions = useMemo(() => {
     const totals = new Map<string, { label: string; total: number }>()
     for (const t of transactions) {
       const value = spendValue(t)
-      const key = merchantKey(t.merchant || t.description)
+      const key = merchantOf(t)
       if (value <= 0 || !key) continue
-      const entry = totals.get(key) ?? { label: merchantLabel(t.merchant || t.description), total: 0 }
+      const entry = totals.get(key) ?? { label: merchantNameOf(t), total: 0 }
       entry.total += value
       totals.set(key, entry)
     }
     return [...totals.entries()].sort((a, b) => b[1].total - a[1].total).map(([value, entry]) => ({ value, label: entry.label }))
-  }, [transactions])
+  }, [transactions, grouping])
   // A merchant filtered out of existence (e.g. after undoing an import) drops out of the filter.
   const knownMerchants = new Set(merchantOptions.map(option => option.value))
   if (merchantFilter.some(key => !knownMerchants.has(key))) setMerchantFilter(merchantFilter.filter(key => knownMerchants.has(key)))
@@ -355,7 +361,19 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
     for (const t of inPeriodRows) if (t.accountId !== null) cards.set(t.accountId, (cards.get(t.accountId) ?? 0) + valueOf(t))
     const usual = summarizeMerchants(rows, [], merchantFns)[0]
     return {
-      label: merchantLabel(rows[0].merchant || rows[0].description),
+      label: merchantNameOf(rows[0]),
+      // The bank names in a group, each with its own category: "Costco Whse · Groceries", "Costco Gas · Transport".
+      names: (() => {
+        const names = new Map<string, { key: string; label: string; value: number; category: { name: string; color: string } }>()
+        for (const t of rows.filter(inPeriod)) {
+          const key = bankMerchantOf(t)
+          const entry = names.get(key) ?? { key, label: merchantLabel(t.merchant || t.description), value: 0, category: categoryOf(t.categoryId) }
+          entry.value += valueOf(t)
+          names.set(key, entry)
+        }
+        return [...names.values()].sort((a, b) => b.value - a.value)
+      })(),
+      bankKeys: [...new Set(rows.map(bankMerchantOf))],
       category: categoryOf(usual?.categoryId ?? null),
       first: rows[0].date,
       last: rows[rows.length - 1].date,
@@ -373,6 +391,9 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
       }),
     }
   })() : null
+
+  // Merchant groups panel: closed (undefined), open (null), or open on one merchant's bank names.
+  const [merchantGroupsFor, setMerchantGroupsFor] = useState<{ keys: string[]; name: string } | null | undefined>(undefined)
 
   /** From Top merchants: show one merchant, keeping the period and the other filters. */
   function showMerchant(key: string) {
@@ -630,7 +651,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
           <button className={`nav-item ${activeView === 'networth' ? 'active' : ''}`} onClick={() => setActiveView('networth')}><Icon name="trend"/>Net worth</button>
         </nav>
         <div className="sidebar-bottom">
-          <ProfileMenu name={userName} email={userEmail} onProfile={() => setShowProfile(true)} onCategoryRules={() => setShowCategoryRules(true)} version={version}/>
+          <ProfileMenu name={userName} email={userEmail} onProfile={() => setShowProfile(true)} onCategoryRules={() => setShowCategoryRules(true)} onMerchantGroups={() => setMerchantGroupsFor(null)} version={version}/>
           <div className="sidebar-who"><strong title={userEmail}>{userName || userEmail || 'Signed in'}</strong>{userName && userEmail && <span>{userEmail}</span>}</div>
         </div>
       </aside>
@@ -798,7 +819,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
             onShowCategory={id => showCategoryTransactions(id === -1 ? 'none' : String(id))}
           />
 
-          {oneMerchant ? <MerchantPanel merchant={oneMerchant} periodLabel={periodLabel}/> : <article className="panel category-panel">
+          {oneMerchant ? <MerchantPanel merchant={oneMerchant} periodLabel={periodLabel} onEditGroup={() => setMerchantGroupsFor({ keys: oneMerchant.bankKeys, name: oneMerchant.label })}/> : <article className="panel category-panel">
             <div className="panel-heading"><div><p className="section-label">BREAKDOWN · {periodLabel.toUpperCase()}</p><h3>By category</h3></div><button className="text-button" onClick={() => setCategoryManagerOpen(true)}>Manage</button></div>
             <div className="category-list">
               {periodCategoryTotals.length === 0 && <p className="wallet-muted">{reimbursedOnly ? 'No reimbursements in this period.' : 'No spending in this period.'}</p>}
@@ -1106,6 +1127,16 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
       </div>}
 
       {showProfile && <ProfileDialog name={userName} email={userEmail} notice={notice} onClose={() => { setShowProfile(false); setNotice(null) }} act={act} pending={pending}/>}
+      {merchantGroupsFor !== undefined && <MerchantGroups
+        transactions={transactions}
+        edits={data.merchantGroups}
+        keptSeparate={data.keptSeparate}
+        focus={merchantGroupsFor}
+        notice={notice}
+        act={act}
+        pending={pending}
+        onClose={() => { setMerchantGroupsFor(undefined); setNotice(null) }}
+      />}
       {showCategoryRules && <CategoryRules platformLimit={data.settings.platformLimit} ruleEdits={data.ruleEdits} transactions={data.transactions} categories={data.categories} accounts={data.accounts} notice={notice} act={act} pending={pending} onClose={() => { setShowCategoryRules(false); setNotice(null) }}/>}
       {editingAccount && <EditAccountDialog account={editingAccount} onClose={() => setEditingAccount(null)} act={act} pending={pending}/>}
     </div>

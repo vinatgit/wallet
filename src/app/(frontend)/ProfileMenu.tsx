@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { signOutAction } from './auth-actions'
 
 /** The account icon: clicking it opens a small menu with Profile and Sign out, and the app's version. */
-export default function ProfileMenu({ name, email, onProfile, onCategoryRules, version = null }: { name: string; email: string; onProfile: () => void; onCategoryRules: () => void; version?: string | null }) {
+export default function ProfileMenu({ name, email, onProfile, onCategoryRules, onMerchantGroups, version = null }: { name: string; email: string; onProfile: () => void; onCategoryRules: () => void; onMerchantGroups: () => void; version?: string | null }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -60,6 +60,7 @@ export default function ProfileMenu({ name, email, onProfile, onCategoryRules, v
           </div>
           <button type="button" role="menuitem" className="profile-menu-item" onClick={() => { setOpen(false); onProfile() }}>Profile</button>
           <button type="button" role="menuitem" className="profile-menu-item" onClick={() => { setOpen(false); onCategoryRules() }}>Category rules</button>
+          <button type="button" role="menuitem" className="profile-menu-item" onClick={() => { setOpen(false); onMerchantGroups() }}>Merchant groups</button>
           <form action={signOutAction}>
             <button type="submit" role="menuitem" className="profile-menu-item">Sign out</button>
           </form>

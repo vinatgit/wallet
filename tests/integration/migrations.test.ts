@@ -41,9 +41,9 @@ async function shape(db: Opened) {
 
 const payloadEraSchema = fs.readFileSync(path.join(fixturesDir, 'payload-era-schema.sql'), 'utf8')
 
-const ALL_MIGRATIONS = ['0001_baseline', '0002_reimbursed', '0003_home_currency', '0004_category_rules', '0005_category_rule_edits', '0006_account_rules', '0007_account_freshness']
+const ALL_MIGRATIONS = ['0001_baseline', '0002_reimbursed', '0003_home_currency', '0004_category_rules', '0005_category_rule_edits', '0006_account_rules', '0007_account_freshness', '0008_merchant_groups']
 
-const WALLET_TABLES = ['admins', 'category_rules', 'expense_categories', 'financial_accounts', 'holding_balances', 'holdings', 'media', 'settings', 'statements', 'tax_returns', 'tax_returns_other_income', 'transactions', 'wallet_migrations']
+const WALLET_TABLES = ['admins', 'category_rules', 'expense_categories', 'financial_accounts', 'holding_balances', 'holdings', 'media', 'merchant_groups', 'settings', 'statements', 'tax_returns', 'tax_returns_other_income', 'transactions', 'wallet_migrations']
 
 describe('a new, empty database', () => {
   it('gets every table, once', async () => {
@@ -89,7 +89,7 @@ async function payloadEraDatabase() {
 describe('a database from the Payload versions of Wallet', () => {
   it('keeps every row of your data', async () => {
     const db = await payloadEraDatabase()
-    const before = Object.fromEntries(await Promise.all(WALLET_TABLES.filter(t => t !== 'admins' && t !== 'wallet_migrations' && t !== 'settings' && t !== 'category_rules').map(async t => [t, await db.rows(`SELECT * FROM \`${t}\` ORDER BY 1`)])))
+    const before = Object.fromEntries(await Promise.all(WALLET_TABLES.filter(t => t !== 'admins' && t !== 'wallet_migrations' && t !== 'settings' && t !== 'category_rules' && t !== 'merchant_groups').map(async t => [t, await db.rows(`SELECT * FROM \`${t}\` ORDER BY 1`)])))
     expect(await db.migrate()).toEqual(ALL_MIGRATIONS)
     for (const [table, rows] of Object.entries(before)) {
       const after = await db.rows(`SELECT * FROM \`${table}\` ORDER BY 1`)

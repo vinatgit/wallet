@@ -99,19 +99,30 @@ export type MerchantDetails = {
   years: { year: number; visits: number; average: number }[]
   priceChanges: PriceChange[]
   cards: { label: string; value: number }[]
+  /** The bank names behind it, each with its own category; more than one for a group. */
+  names: { key: string; label: string; value: number; category: { name: string; color: string } }[]
 }
 
 /** With one merchant filtered, this takes the place of the category breakdown. */
-export function MerchantPanel({ merchant, periodLabel }: { merchant: MerchantDetails; periodLabel: string }) {
+export function MerchantPanel({ merchant, periodLabel, onEditGroup }: { merchant: MerchantDetails; periodLabel: string; onEditGroup: () => void }) {
   const money = useMoney()
   const percent = (from: number, to: number) => `${to > from ? '↑' : '↓'} ${Math.abs(((to - from) / from) * 100).toFixed(0)}%`
   return <article className="panel category-panel wallet-merchant-panel" aria-label={`${merchant.label} details`}>
-    <div className="panel-heading"><div><p className="section-label">MERCHANT · {periodLabel.toUpperCase()}</p><h3>{merchant.label}</h3></div></div>
+    <div className="panel-heading"><div><p className="section-label">MERCHANT · {periodLabel.toUpperCase()}</p><h3>{merchant.label}</h3></div>
+      <button type="button" className="text-button" onClick={onEditGroup}>{merchant.names.length > 1 ? 'Edit group' : 'Rename or group'}</button>
+    </div>
     <dl className="wallet-merchant-facts">
       <div><dt>Usual category</dt><dd><i style={{ backgroundColor: merchant.category.color }}/>{merchant.category.name}</dd></div>
       <div><dt>First seen</dt><dd>{formatDay(merchant.first)}</dd></div>
       <div><dt>Last seen</dt><dd>{formatDay(merchant.last)}</dd></div>
     </dl>
+    {merchant.names.length > 1 && <>
+      <p className="wallet-merchant-sub">In this group</p>
+      <ul className="wallet-merchant-list">{merchant.names.map(name => <li key={name.key}>
+        <span className="wallet-merchant-name-cell"><i style={{ backgroundColor: name.category.color }}/>{name.label}<small>{name.category.name}</small></span>
+        <strong>{money.whole.format(name.value)}</strong>
+      </li>)}</ul>
+    </>}
     {merchant.cards.length > 0 && <>
       <p className="wallet-merchant-sub">Paid with</p>
       <ul className="wallet-merchant-list">{merchant.cards.map(card => <li key={card.label}><span>{card.label}</span><strong>{money.whole.format(card.value)}</strong></li>)}</ul>
