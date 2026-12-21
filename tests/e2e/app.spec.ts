@@ -265,6 +265,25 @@ test('the category filter can leave categories out', async ({ page }) => {
   await expect(spending).toHaveText('$87')
 })
 
+test('Top merchants opens one merchant, and the merchant filter can be searched', async ({ page }) => {
+  await signIn(page)
+  const merchants = page.getByRole('region', { name: 'Top merchants' })
+  await expect(merchants.getByRole('row', { name: /Shell Oil/ })).toContainText('$41')
+  await merchants.getByRole('row', { name: /Shell Oil/ }).click()
+  await expect(page.getByRole('button', { name: 'Filter by merchant' })).toHaveText('Shell Oil')
+  await expect(page.locator('.metric-card.featured h2')).toHaveText('$41')
+  await expect(page.getByRole('article', { name: 'Shell Oil details' })).toContainText('Usual category')
+  await expect(merchants).toHaveCount(0)
+  // Back to every merchant, then find one by typing.
+  await page.getByRole('button', { name: 'Filter by merchant' }).click()
+  await page.getByRole('button', { name: 'All merchants' }).click()
+  await page.getByRole('searchbox', { name: 'Search filter by merchant' }).fill('star')
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.getByRole('option', { name: 'Starbucks' }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.metric-card.featured h2')).toHaveText('$6')
+})
+
 test('an account can be renamed, and your details opened, from the dashboard', async ({ page }) => {
   await signIn(page)
   await page.getByRole('button', { name: 'Accounts', exact: true }).click()

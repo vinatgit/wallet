@@ -15,6 +15,8 @@ type CommonProps = {
   color?: string
   /** Shown on the trigger while the value matches no option, e.g. "Set category…". */
   placeholder?: string
+  /** Adds a search box above the options, for long lists. */
+  searchable?: boolean
 }
 type SingleProps = CommonProps & { multiple?: false; value: string; onChange: (value: string) => void }
 type MultiProps = CommonProps & {
@@ -38,6 +40,7 @@ const MENU_MAX_HEIGHT = 320
 export default function Dropdown(props: SingleProps | MultiProps) {
   const { options, ariaLabel, icon, variant = 'filter', color } = props
   const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
   const [position, setPosition] = useState<{ left: number; top?: number; bottom?: number; minWidth: number }>({ left: 0, top: 0, minWidth: 0 })
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -64,6 +67,7 @@ export default function Dropdown(props: SingleProps | MultiProps) {
     setPosition(below < estimated + 8 && rect.top > below
       ? { left: rect.left, bottom: window.innerHeight - rect.top + 4, minWidth: rect.width }
       : { left: rect.left, top: rect.bottom + 4, minWidth: rect.width })
+    setQuery('')
     setOpen(true)
   }
 
@@ -126,6 +130,9 @@ export default function Dropdown(props: SingleProps | MultiProps) {
     }
   }
 
+  const needle = query.trim().toLowerCase()
+  const shown = needle ? options.filter(option => option.label.toLowerCase().includes(needle)) : options
+
   const pillStyle = variant === 'pill' && color ? { backgroundColor: `${color}18`, borderColor: `${color}45`, color } : undefined
 
   return (
@@ -154,13 +161,23 @@ export default function Dropdown(props: SingleProps | MultiProps) {
         style={{ left: position.left, top: position.top, bottom: position.bottom, minWidth: Math.max(position.minWidth, 180), maxHeight: MENU_MAX_HEIGHT }}
         onMouseDown={event => event.stopPropagation()}
       >
-        {props.multiple && <button type="button" className={`wallet-dropdown-option ${props.value.length === 0 ? 'selected' : ''}`} onClick={clearAll}>
+        {props.searchable && <input
+          className="wallet-dropdown-search"
+          type="search"
+          autoFocus
+          placeholder="Search"
+          aria-label={`Search ${ariaLabel.toLowerCase()}`}
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+        />}
+        {props.multiple && !needle && <button type="button" className={`wallet-dropdown-option ${props.value.length === 0 ? 'selected' : ''}`} onClick={clearAll}>
           <span className="wallet-dropdown-check">{props.value.length === 0 && '✓'}</span>
           <span>{props.allLabel}</span>
         </button>}
-        {options.map((option, index) => {
+        {needle && shown.length === 0 && <p className="wallet-dropdown-empty">No matches</p>}
+        {shown.map((option, index) => {
           const isSelected = selected.includes(option.value)
-          const showGroup = option.group && option.group !== options[index - 1]?.group
+          const showGroup = option.group && option.group !== shown[index - 1]?.group
           const isExcluded = excluding && isSelected
           const canExclude = props.multiple && !!props.onExcludedChange
           return <div key={option.value} className={canExclude ? 'wallet-dropdown-row' : undefined}>

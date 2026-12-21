@@ -6,6 +6,7 @@ import CategoryRules from './CategoryRules'
 import AccountCheck from './AccountCheck'
 import { accountFreshness } from '@/lib/account-freshness'
 import CardValues from './CardValues'
+import { MerchantPanel, TopMerchants } from './Merchants'
 import { walletDesktop } from '@/lib/desktop-bridge'
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
@@ -30,6 +31,7 @@ import SimilarTransactionsDialog from './SimilarTransactionsDialog'
 import ReimburseDialog from './ReimburseDialog'
 import SpendingOverTime from './SpendingOverTime'
 import { buildGrids, fastestGrowing } from '@/lib/spending-chart'
+import { billsByYear, priceChanges, summarizeMerchants, topDriver, type MerchantFns } from '@/lib/merchants'
 import { cardValues, cardVerdict } from '@/lib/card-value'
 import { findSimilar, merchantKey, merchantLabel, type SimilarMatch } from '@/lib/similar'
 import { NON_SPENDING_CATEGORIES, applyChoice, canReimburse, choiceOf, isSpendingKind, reimbursedPart, spendValue } from '@/lib/categorize'
@@ -131,6 +133,9 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   // True when categoryFilter lists categories to leave out ("All except …") rather than the ones to show.
   const [categoryExcluded, setCategoryExcluded] = useState(false)
   const [accountFilter, setAccountFilter] = useState<string[]>([])
+  // Merchant keys (see merchantKey). Empty means "all".
+  const [merchantFilter, setMerchantFilter] = useState<string[]>([])
+  const [merchantExcluded, setMerchantExcluded] = useState(false)
   const [reimbursedOnly, setReimbursedOnly] = useState(false)
   const [reimbursing, setReimbursing] = useState<TransactionData | null>(null)
   const [search, setSearch] = useState('')
@@ -193,7 +198,9 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   const hasReimbursed = transactions.some(t => reimbursedPart(t) > 0)
   // Removing the last reimbursement turns its filter off, rather than leaving an empty list.
   if (reimbursedOnly && !hasReimbursed) setReimbursedOnly(false)
+  const merchantOf = (t: TransactionData) => merchantKey(t.merchant || t.description)
   const matchesFilters = (t: TransactionData) =>
+    (merchantFilter.length === 0 || merchantFilter.includes(merchantOf(t)) !== merchantExcluded) &&
     (!reimbursedOnly || reimbursedPart(t) > 0) &&
     (accountFilter.length === 0 || accountFilter.includes(String(t.accountId))) &&
     (categoryFilter.length === 0 || categoryFilter.some(filter => (filter === 'none' ? isSpendingKind(t.kind) && t.categoryId === null : choiceOf(t) === filter)) !== categoryExcluded)
@@ -270,13 +277,13 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
     if (!priorSpending.length) return null
     const now = categoryTotalsFor(changeSpending)
     const before = categoryTotalsFor(priorSpending)
-    let best: { name: string; change: number; now: number; before: number } | null = null
+    let best: { id: number; name: string; change: number; now: number; before: number } | null = null
     for (const id of new Set([...now.keys(), ...before.keys()])) {
       const current = now.get(id) ?? 0
       const previous = before.get(id) ?? 0
       const change = current - previous
       if (Math.abs(change) >= 1 && (!best || Math.abs(change) > Math.abs(best.change))) {
-        best = { name: categoryOf(id === -1 ? null : id).name, change, now: current, before: previous }
+        best = { id, name: categoryOf(id === -1 ? null : id).name, change, now: current, before: previous }
       }
     }
     return best
@@ -290,10 +297,9 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
     const merchants = new Map<string, { label: string; visits: number; total: number }>()
     for (const t of periodSpending) {
       if (t.kind !== 'expense' || t.direction !== 'debit') continue
-      const text = t.merchant || t.description
-      const key = merchantKey(text)
+      const key = merchantOf(t)
       if (!key) continue
-      const entry = merchants.get(key) ?? { label: merchantLabel(text), visits: 0, total: 0 }
+      const entry = merchants.get(key) ?? { label: merchantLabel(t.merchant || t.description), visits: 0, total: 0 }
       entry.visits += 1
       entry.total += valueOf(t)
       merchants.set(key, entry)
@@ -304,6 +310,77 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
     }
     return best
   })()
+
+  // ---------- Merchants ----------
+
+  const merchantFns: MerchantFns<TransactionData> = { keyOf: merchantOf, nameOf: t => merchantLabel(t.merchant || t.description), valueOf }
+  // Every merchant you've spent with, biggest first, for the Merchant filter.
+  const merchantOptions = useMemo(() => {
+    const totals = new Map<string, { label: string; total: number }>()
+    for (const t of transactions) {
+      const value = spendValue(t)
+      const key = merchantKey(t.merchant || t.description)
+      if (value <= 0 || !key) continue
+      const entry = totals.get(key) ?? { label: merchantLabel(t.merchant || t.description), total: 0 }
+      entry.total += value
+      totals.set(key, entry)
+    }
+    return [...totals.entries()].sort((a, b) => b[1].total - a[1].total).map(([value, entry]) => ({ value, label: entry.label }))
+  }, [transactions])
+  // A merchant filtered out of existence (e.g. after undoing an import) drops out of the filter.
+  const knownMerchants = new Set(merchantOptions.map(option => option.value))
+  if (merchantFilter.some(key => !knownMerchants.has(key))) setMerchantFilter(merchantFilter.filter(key => knownMerchants.has(key)))
+  // Spent, visits and average bill in the period; the change column compares the same periods as "Biggest change".
+  const merchantSummaries = (() => {
+    const current = summarizeMerchants(periodSpending, [], merchantFns)
+    const change = new Map(summarizeMerchants(changeSpending, priorSpending, merchantFns).map(row => [row.key, row]))
+    const rows = current.map(row => ({ ...row, now: change.get(row.key)?.total ?? 0, prior: change.get(row.key)?.prior ?? 0 }))
+    // Merchants that disappeared still explain a drop.
+    for (const row of change.values()) if (!current.some(item => item.key === row.key)) rows.push({ ...row, total: 0, visits: 0, now: row.total })
+    return rows
+  })()
+  // One real category picked (not a kind like Transfers): Top merchants explains its change.
+  const singleCategory = categoryFilter.length === 1 && !categoryExcluded && /^(\d+|none)$/.test(categoryFilter[0]) ? categoryFilter[0] : null
+  // The merchant behind the biggest category change, e.g. "Mostly DoorDash +$900".
+  const biggestDriver = biggestChange ? topDriver(changeSpending, priorSpending, biggestChange.id === -1 ? null : biggestChange.id, merchantFns) : null
+  // One merchant picked: its own panel instead of the category breakdown.
+  const oneMerchant = merchantFilter.length === 1 && !merchantExcluded ? (() => {
+    const rows = filteredSpending.filter(t => valueOf(t) > 0).sort((a, b) => a.date.localeCompare(b.date))
+    if (!rows.length) return null
+    const charges = rows.map(t => ({ date: t.date, amount: valueOf(t) }))
+    const inPeriodRows = rows.filter(inPeriod)
+    const priorRows = rows.filter(inPriorPeriod)
+    const average = (list: TransactionData[]) => (list.length ? sum(list.map(valueOf)) / list.length : 0)
+    const cards = new Map<number, number>()
+    for (const t of inPeriodRows) if (t.accountId !== null) cards.set(t.accountId, (cards.get(t.accountId) ?? 0) + valueOf(t))
+    const usual = summarizeMerchants(rows, [], merchantFns)[0]
+    return {
+      label: merchantLabel(rows[0].merchant || rows[0].description),
+      category: categoryOf(usual?.categoryId ?? null),
+      first: rows[0].date,
+      last: rows[rows.length - 1].date,
+      visits: inPeriodRows.length,
+      average: average(inPeriodRows),
+      // Same months as the change comparison.
+      changeVisits: (period === 'all' ? rows.filter(t => yearOf(t.date) === changeYear) : inPeriodRows).length,
+      priorVisits: priorRows.length,
+      priorAverage: average(priorRows),
+      years: billsByYear(charges),
+      priceChanges: priceChanges(charges),
+      cards: [...cards.entries()].sort((a, b) => b[1] - a[1]).map(([id, value]) => {
+        const account = accountsById.get(id)
+        return { label: account ? accountLabel(account) : 'Unknown account', value }
+      }),
+    }
+  })() : null
+
+  /** From Top merchants: show one merchant, keeping the period and the other filters. */
+  function showMerchant(key: string) {
+    setMerchantFilter([key])
+    setMerchantExcluded(false)
+    setTransactionPage(1)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 
   // ---------- Transaction table ----------
 
@@ -380,6 +457,8 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
     setAccountFilter([String(accountId)])
     setCategoryFilter([])
     setCategoryExcluded(false)
+    setMerchantFilter([])
+    setMerchantExcluded(false)
     setSearch('')
     setTransactionPage(1)
     setActiveView('transactions')
@@ -617,6 +696,18 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
             value={accountFilter}
             onChange={value => { setAccountFilter(value); setTransactionPage(1) }}
           />
+          <Dropdown
+            multiple
+            searchable
+            ariaLabel="Filter by merchant"
+            allLabel="All merchants"
+            noun="merchants"
+            options={merchantOptions}
+            value={merchantFilter}
+            onChange={value => { setMerchantFilter(value); setTransactionPage(1) }}
+            excluded={merchantExcluded}
+            onExcludedChange={setMerchantExcluded}
+          />
           {hasReimbursed && <button
             type="button"
             className={`wallet-dropdown-trigger filter reimbursed-filter ${reimbursedOnly ? 'has-value' : ''}`}
@@ -652,7 +743,13 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
               : <>{allMonthsWithSpending} <span>month{allMonthsWithSpending === 1 ? '' : 's'} with {reimbursedOnly ? 'reimbursements' : 'spending'}</span></>)
               : period === 'year' ? <>{monthsWithSpending} <span>month{monthsWithSpending === 1 ? '' : 's'} with {reimbursedOnly ? 'reimbursements' : 'spending'}</span></> : <>{daysInMonth(year, selectedMonth)} <span>days</span></>}</div>
           </article>
-          {period === 'all' ? <article className="metric-card">
+          {oneMerchant ? <article className="metric-card">
+            <div className="metric-icon"><Icon name="calendar"/></div>
+            <p>Visits</p><h2>{oneMerchant.visits}</h2>
+            <div className="delta neutral">{period === 'all'
+              ? <>{oneMerchant.changeVisits} <span>in {changeYear} vs {oneMerchant.priorVisits} in {priorLabel}</span></>
+              : <>{oneMerchant.priorVisits} <span>in {priorLabel}</span></>}</div>
+          </article> : period === 'all' ? <article className="metric-card">
             <div className="metric-icon"><Icon name="trend"/></div>
             <p>Fastest-growing category</p>
             <h2 className="wallet-metric-name" title={growth ? categoryOf(growth.id === -1 ? null : growth.id).name : undefined}>{growth ? categoryOf(growth.id === -1 ? null : growth.id).name : '—'}</h2>
@@ -666,14 +763,23 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
             <div className={`delta ${biggestChange && biggestChange.change < 0 ? 'wallet-delta-down' : biggestChange ? '' : 'neutral'}`}>{biggestChange
               ? <>{biggestChange.change > 0 ? '↑' : '↓'} {money.whole.format(Math.abs(biggestChange.change))} <span>{money.whole.format(biggestChange.before)} → {money.whole.format(biggestChange.now)}</span></>
               : <>No {period === 'month' ? 'prior month' : 'prior year'} data</>}</div>
+            {biggestChange && biggestDriver && Math.sign(biggestDriver.total - biggestDriver.prior) === Math.sign(biggestChange.change) && <div className="wallet-metric-driver">
+              Mostly <strong>{biggestDriver.label}</strong> {biggestDriver.total > biggestDriver.prior ? '+' : '−'}{money.whole.format(Math.abs(biggestDriver.total - biggestDriver.prior))}
+            </div>}
           </article>}
-          <article className="metric-card">
+          {oneMerchant ? <article className="metric-card">
+            <div className="metric-icon"><Icon name="receipt"/></div>
+            <p>Average bill</p><h2>{money.exact.format(oneMerchant.average)}</h2>
+            <div className={`delta ${period === 'all' || !oneMerchant.priorAverage ? 'neutral' : oneMerchant.average > oneMerchant.priorAverage ? '' : 'wallet-delta-down'}`}>{period === 'all' || !oneMerchant.priorAverage
+              ? <>{oneMerchant.years.slice(-3).map(year => money.whole.format(year.average)).join(' → ')} <span>{oneMerchant.years.length > 1 ? 'by year' : `${oneMerchant.visits} visit${oneMerchant.visits === 1 ? '' : 's'}`}</span></>
+              : <>{oneMerchant.average > oneMerchant.priorAverage ? '↑' : '↓'} {Math.abs(percentChange(oneMerchant.average, oneMerchant.priorAverage) ?? 0).toFixed(0)}% <span>vs {money.exact.format(oneMerchant.priorAverage)} in {priorLabel}</span></>}</div>
+          </article> : <article className="metric-card">
             <div className="metric-icon"><Icon name="receipt"/></div>
             <p>Most frequent merchant</p><h2 className="wallet-metric-name" title={topMerchant?.label}>{topMerchant?.label ?? '—'}</h2>
             <div className="delta neutral">{topMerchant
               ? <>{topMerchant.visits} visit{topMerchant.visits === 1 ? '' : 's'} <span>{money.whole.format(topMerchant.total)}</span></>
               : 'No purchases'}</div>
-          </article>
+          </article>}
         </section>
 
         <section className="dashboard-grid">
@@ -692,7 +798,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
             onShowCategory={id => showCategoryTransactions(id === -1 ? 'none' : String(id))}
           />
 
-          <article className="panel category-panel">
+          {oneMerchant ? <MerchantPanel merchant={oneMerchant} periodLabel={periodLabel}/> : <article className="panel category-panel">
             <div className="panel-heading"><div><p className="section-label">BREAKDOWN · {periodLabel.toUpperCase()}</p><h3>By category</h3></div><button className="text-button" onClick={() => setCategoryManagerOpen(true)}>Manage</button></div>
             <div className="category-list">
               {periodCategoryTotals.length === 0 && <p className="wallet-muted">{reimbursedOnly ? 'No reimbursements in this period.' : 'No spending in this period.'}</p>}
@@ -708,8 +814,20 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
                 <small>{periodTotal > 0 ? Math.round((c.value / periodTotal) * 100) : 0}%</small>
               </button>)}
             </div>
-          </article>
+          </article>}
         </section>
+
+        {!oneMerchant && <TopMerchants
+          key={singleCategory ?? 'all'}
+          rows={merchantSummaries}
+          title={periodLabel}
+          compareLabel={period === 'all' ? `${changeYear} vs ${priorLabel}` : `vs ${priorLabel}`}
+          canCompare={priorSpending.length > 0}
+          category={singleCategory === null ? null : categoryOf(singleCategory === 'none' ? null : Number(singleCategory))}
+          reimbursed={reimbursedOnly}
+          categoryOf={categoryOf}
+          onShow={showMerchant}
+        />}
         </>}
 
         {(activeView === 'overview' || activeView === 'transactions') && hasTransactions && <section className="panel transaction-panel" id="transactions">

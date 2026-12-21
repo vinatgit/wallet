@@ -15,6 +15,8 @@ sign up for and no bank login to share. Your data stays in a folder on your disk
 - **Shows your spending** for all time, a year or a month: totals, averages, the biggest change,
   the fastest-growing category, and one chart you can view in total or per category against the
   previous period.
+- **Breaks spending down by merchant**: what you spent where, how often and the average bill,
+  which merchants moved a category, and price changes on subscriptions and fixed bills.
 - **Learns your categories** from the choices you make, and leaves a transaction uncategorized
   when it isn't sure, instead of guessing. Every rule is listed, and you can pin one, turn it
   off or add your own.
@@ -67,20 +69,30 @@ account icon opens a menu with **Profile** (name, email, password), **Category r
 
 ### Overview
 
-Pick **All**, **Year** or **Month** at the top, and narrow it by category (include or exclude)
-and by account.
+Pick **All**, **Year** or **Month** at the top, and narrow it by category and by merchant
+(include or exclude either) and by account. The merchant filter has a search box.
 
 - **Cards** show the total for the period, the average (per month, or per full year in All), the
-  biggest change against the previous period, the most frequent merchant and, in All, the
-  fastest-growing category.
+  biggest change against the previous period (and the merchant that moved it most), the most
+  frequent merchant and, in All, the fastest-growing category.
 - **Spending over time** shows one level below what you picked: years in All, months in a year,
   days in a month. Click a bar to go into it. Switch from **Total** to **By category** for a
   small chart per category, each compared with the previous year, or in Month with the previous
   month or the same month last year.
 - **By category** lists each category's amount and share. Click one to see its transactions, and
   use **Manage** to add or delete categories.
+- **Top merchants** lists each merchant's visits, average bill and spend, and its change against
+  the previous period. Sort it **By spend** or **By change**. Filter to one category and it opens
+  sorted by change, so it shows which merchants drove that category up or down, including new
+  ones and ones you stopped using. Click a merchant to see it on its own.
+- **One merchant**: pick a single merchant and the cards show its visits and average bill, the
+  chart shows its spending, and a panel in place of **By category** shows its usual category,
+  first and last purchase, the cards you paid with, and either its price changes (for a charge
+  that repeats at one amount, like a subscription) or its average bill by year.
 
 ![Spending over time, by category](docs/screenshots/spending-chart/4-year-by-category.png)
+
+![One merchant: price changes on a subscription](docs/screenshots/merchants/5-netflix-price-changes.png)
 
 ### Transactions
 
