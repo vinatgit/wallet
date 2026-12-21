@@ -41,7 +41,7 @@ async function shape(db: Opened) {
 
 const payloadEraSchema = fs.readFileSync(path.join(fixturesDir, 'payload-era-schema.sql'), 'utf8')
 
-const ALL_MIGRATIONS = ['0001_baseline', '0002_reimbursed', '0003_home_currency', '0004_category_rules', '0005_category_rule_edits', '0006_account_rules']
+const ALL_MIGRATIONS = ['0001_baseline', '0002_reimbursed', '0003_home_currency', '0004_category_rules', '0005_category_rule_edits', '0006_account_rules', '0007_account_freshness']
 
 const WALLET_TABLES = ['admins', 'category_rules', 'expense_categories', 'financial_accounts', 'holding_balances', 'holdings', 'media', 'settings', 'statements', 'tax_returns', 'tax_returns_other_income', 'transactions', 'wallet_migrations']
 
@@ -94,7 +94,7 @@ describe('a database from the Payload versions of Wallet', () => {
     for (const [table, rows] of Object.entries(before)) {
       const after = await db.rows(`SELECT * FROM \`${table}\` ORDER BY 1`)
       // Columns added since the Payload versions start out empty.
-      const added = table === 'transactions' ? ['reimbursed', 'hand_set'] : []
+      const added = table === 'transactions' ? ['reimbursed', 'hand_set'] : table === 'financial_accounts' ? ['no_activity_through', 'keep_open_until'] : []
       for (const row of after) for (const column of added) expect(row[column], `${table}.${column}`).toBeNull()
       expect(after.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => !added.includes(key)))), table).toEqual(rows)
     }

@@ -3,6 +3,8 @@
 import ProfileMenu from './ProfileMenu'
 import { EditAccountDialog, ProfileDialog } from './SettingsDialogs'
 import CategoryRules from './CategoryRules'
+import AccountCheck from './AccountCheck'
+import { accountFreshness } from '@/lib/account-freshness'
 import { walletDesktop } from '@/lib/desktop-bridge'
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
@@ -85,6 +87,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
   const accountsById = useMemo(() => new Map(data.accounts.map(account => [account.id, account])), [data.accounts])
   const openAccounts = useMemo(() => data.accounts.filter(account => !account.closed), [data.accounts])
   const closedAccounts = useMemo(() => data.accounts.filter(account => account.closed), [data.accounts])
+  /** Which accounts are behind the others, or look unused (see src/lib/account-freshness.ts). */
+  const freshness = useMemo(() => accountFreshness(data.accounts, data.transactions), [data.accounts, data.transactions])
   const accountLabel = (account: { nickname: string; lastFour: string }) => (account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname)
   const categoryOf = (id: number | null) => (id === null ? UNCATEGORIZED : categoriesById.get(id) ?? UNCATEGORIZED)
   const categoryOptions: DropdownOption[] = [
@@ -131,6 +135,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
   // Import flow
   const [importOpen, setImportOpen] = useState(false)
+  /** The account to import into, when the import starts from an account that's behind. */
+  const [importAccount, setImportAccount] = useState<number | null>(null)
   const [importAction, setImportAction] = useState<{ statement: StatementData; mode: 'move' | 'undo' } | null>(null)
   const [moveTarget, setMoveTarget] = useState('')
 
@@ -326,7 +332,10 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     <p>{account.institution}</p>
     <h3>{account.nickname}</h3>
     <span>{ACCOUNT_TYPE_LABELS[account.accountType]}{account.lastFour ? ` •• ${account.lastFour}` : ''}{account.closed ? ' · Closed' : ''}</span>
+    {!account.closed && freshness.byAccount.get(account.id)?.behind && <span className="account-flag behind">Behind</span>}
+    {!account.closed && freshness.byAccount.get(account.id)?.unused && <span className="account-flag unused">Unused</span>}
     <div className="account-stat"><span>Imported transactions</span><strong>{account.transactionCount.toLocaleString('en-US')}</strong></div>
+    {freshness.byAccount.get(account.id)?.coveredThrough && <div className="account-stat"><span>Data through</span><strong>{formatDay(freshness.byAccount.get(account.id)!.coveredThrough)}</strong></div>}
     <div className="account-actions">
       <button type="button" className="text-button" disabled={!account.transactionCount} onClick={() => showAccountTransactions(account.id)}>View transactions</button>
       <button type="button" className="text-button" disabled={pending} onClick={() => act(() => setAccountClosed(account.id, !account.closed))}>{account.closed ? 'Reopen' : 'Close account'}</button>
@@ -466,7 +475,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
     }
   }
 
-  function openImport() {
+  function openImport(accountId?: number) {
+    setImportAccount(accountId ?? null)
     setImportOpen(true)
   }
 
@@ -593,10 +603,11 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <div className="import-icon"><Icon name="upload" size={24}/></div>
           <h3>No transactions yet</h3>
           <p>Import a CSV export from your bank or credit card to see where your money goes. Chase, American Express and simple Date/Description/Amount files are supported.</p>
-          <button className="btn primary" onClick={openImport}><Icon name="upload"/>Import a statement</button>
+          <button className="btn primary" onClick={() => openImport()}><Icon name="upload"/>Import a statement</button>
         </section>}
 
         {activeView === 'overview' && hasTransactions && <>
+        <AccountCheck accounts={data.accounts} report={freshness} act={act} pending={pending} onImport={openImport}/>
         <section className="metric-grid">
           <article className="metric-card featured">
             <div className="metric-icon"><Icon name="wallet"/></div>
@@ -777,8 +788,9 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
         {activeView === 'accounts' && <section className="accounts-view">
           <div className="accounts-summary">
             <article className="account-total"><p className="section-label">ACCOUNTS</p><h2>{openAccounts.length} open account{openAccounts.length === 1 ? '' : 's'}</h2><span>{data.statements[0] ? `Last import ${formatDay(data.statements[0].createdAt.slice(0, 10))}` : 'Accounts are created when you import a statement'}{closedAccounts.length ? ` · ${closedAccounts.length} closed` : ''}</span></article>
-            <button className="btn primary" onClick={openImport}><Icon name="upload"/>Import a statement</button>
+            <button className="btn primary" onClick={() => openImport()}><Icon name="upload"/>Import a statement</button>
           </div>
+          <AccountCheck accounts={data.accounts} report={freshness} act={act} pending={pending} onImport={openImport}/>
           {data.accounts.length === 0
             ? <p className="wallet-muted">No accounts yet. Import a statement and you can create the account as part of the import.</p>
             : <>
@@ -899,6 +911,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
 
       {importOpen && <ImportDialog
         accounts={openAccounts}
+        initialAccountId={importAccount}
         categories={data.categories}
         transactions={data.transactions}
         platformLimit={data.settings.platformLimit}

@@ -1,4 +1,4 @@
-import { asc, desc } from 'drizzle-orm'
+import { asc, desc, eq, max } from 'drizzle-orm'
 import { admins, categoryRules, expenseCategories, financialAccounts, holdingBalances, holdings, settings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
 import { defaultPlatformLimit, type RuleEdit } from './learning'
 
@@ -15,6 +15,12 @@ export type AccountData = {
   transactionCount: number
   /** Closed accounts are hidden from pickers and grouped separately; their history still counts. */
   closed: boolean
+  /** YYYY-MM-DD: the end of the latest imported statement ('' if none). */
+  statementThrough: string
+  /** YYYY-MM-DD: you said there was no new activity up to this day ('' if never). */
+  noActivityThrough: string
+  /** YYYY-MM-DD: don't suggest closing this account before this day ('' if never asked). */
+  keepOpenUntil: string
 }
 
 export type CategoryData = { id: Id; name: string; color: string }
@@ -133,6 +139,13 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     loadSettings(db),
     loadRuleEdits(db),
   ])
+  // Every imported statement counts here, not just the 50 latest listed above.
+  const statementEnds = await db
+    .select({ accountId: statements.accountId, periodEnd: max(statements.periodEnd) })
+    .from(statements)
+    .where(eq(statements.status, 'imported'))
+    .groupBy(statements.accountId)
+  const statementThrough = new Map(statementEnds.map(row => [row.accountId, day(row.periodEnd)]))
 
   const countByAccount = new Map<Id, number>()
   const transactionData: TransactionData[] = transactionRows.map(row => {
@@ -164,6 +177,9 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
       lastFour: row.lastFour ?? '',
       transactionCount: countByAccount.get(row.id) ?? 0,
       closed: row.active === false,
+      statementThrough: statementThrough.get(row.id) ?? '',
+      noActivityThrough: day(row.noActivityThrough),
+      keepOpenUntil: day(row.keepOpenUntil),
     })),
     categories: categoryRows.map(row => ({ id: row.id, name: row.name, color: row.color })),
     transactions: transactionData,

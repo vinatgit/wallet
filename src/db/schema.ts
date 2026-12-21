@@ -29,6 +29,10 @@ export const financialAccounts = sqliteTable('financial_accounts', {
   currency: text('currency').notNull().default('USD'),
   /** false once the account is closed; its history still counts. */
   active: integer('active', { mode: 'boolean' }).default(true),
+  /** YYYY-MM-DD: you said there was no new activity up to this day, so the account isn't behind. */
+  noActivityThrough: text('no_activity_through'),
+  /** YYYY-MM-DD: you chose to keep this unused account open; don't suggest closing it before this day. */
+  keepOpenUntil: text('keep_open_until'),
   ...timestamps,
 })
 
