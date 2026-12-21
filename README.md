@@ -208,10 +208,13 @@ Your data is in a folder of its own, outside the app:
 | Linux   | `~/.config/Wallet`                      |
 
 It holds `wallet.db` (the database), `uploads/` (your statement files), `payload-secret` (the
-key that signs your login), `backups/` (a copy of the database saved before each update that
-changes it) and `logs/`. Updating, reinstalling or uninstalling Wallet never touches it.
+key that signs your login), `backups/` (a copy of the database saved each time a new version of
+Wallet first starts, and before an update changes the database; the newest 5 are kept) and
+`logs/`. Updating, reinstalling or uninstalling Wallet never touches it.
 
 - **File → Open Data Folder** shows it.
+- **File → Show Backups** opens `backups/`. To go back to a backup, quit Wallet and copy it over
+  `wallet.db`.
 - **File → Choose Data Folder…** moves Wallet to another folder, such as one in iCloud Drive, and
   offers to copy your data there.
 - To back up, or to move to another computer, quit Wallet and copy the data folder.
@@ -235,6 +238,20 @@ When Wallet starts, and every 6 hours while it's open, it asks GitHub for the la
 there's a newer version it shows **Wallet x.y.z is available**. **Later** waits until the next
 launch to ask again about that version, **Skip This Version** stops the prompt for it altogether,
 and **Wallet → Check for Updates…** (**Help → Check for Updates…** on Windows) checks at any time.
+
+The version you're running, and the commit it was built from, is at the bottom of the account
+menu (your initial, top right) and in **Wallet → About Wallet** (**Help → About Wallet** on
+Windows).
+
+### Beta updates
+
+Every change merged into `main` is published as a beta, a GitHub pre-release such as
+`v1.3.3-beta.42`. Betas are off unless you turn on **Wallet → Receive Beta Updates** (**Help →
+Receive Beta Updates** on Windows); then Wallet offers each new beta the same way as a release,
+and moves on to the release itself once it's out. Turning it off keeps the beta you have until the
+next release. The download links above, and everyone else's updates, only ever see releases.
+
+### Installing
 
 On Windows, **Install** downloads the new installer and checks its SHA-256 against the release's
 `SHA256SUMS.txt`. When you choose **Restart Now** (or the next time you quit, if you choose
@@ -295,8 +312,13 @@ runners. Push a tag (`git tag v1.2.3 && git push origin v1.2.3`) to publish both
 `SHA256SUMS.txt`, on the Releases page. You can also run it by hand from the Actions tab and
 download the files from the run (that needs a GitHub login, and they expire after 7 days).
 
-Only an app built from a release tag knows its version; other builds report 1.0.0 and always see
-the latest release as newer. If you build from a fork, change `RELEASES_REPO` in
+Each push to `main` also publishes a beta pre-release, numbered after the next patch version
+(`v1.3.3-beta.<run number>`); the newest 5 are kept. Once you're happy with a beta, tag the commit
+named in its notes with the plain version (`git tag v1.3.3 <commit> && git push origin v1.3.3`).
+That builds the same code again with the clean version number, in about 3 minutes.
+
+Only an app built by the workflow (from a tag or `main`) knows its version; other builds report
+1.0.0 and always see the latest release as newer. If you build from a fork, change `RELEASES_REPO` in
 `desktop/main.cjs` to point at your own releases, or set `WALLET_UPDATE_URL=off` to stop
 checking.
 
