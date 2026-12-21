@@ -72,7 +72,7 @@ function percentChange(current: number, previous: number) {
 
 // ---------- App ----------
 
-export default function WalletApp({ data, userName, userEmail }: { data: WalletData; userName: string; userEmail: string }) {
+export default function WalletApp({ data, userName, userEmail, version = null }: { data: WalletData; userName: string; userEmail: string; version?: string | null }) {
   const money = useMoney()
   const router = useRouter()
   const [pending, startTransition] = useTransition()
@@ -533,7 +533,7 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
           <button className={`nav-item ${activeView === 'networth' ? 'active' : ''}`} onClick={() => setActiveView('networth')}><Icon name="trend"/>Net worth</button>
         </nav>
         <div className="sidebar-bottom">
-          <ProfileMenu name={userName} email={userEmail} onProfile={() => setShowProfile(true)} onCategoryRules={() => setShowCategoryRules(true)}/>
+          <ProfileMenu name={userName} email={userEmail} onProfile={() => setShowProfile(true)} onCategoryRules={() => setShowCategoryRules(true)} version={version}/>
           <div className="sidebar-who"><strong title={userEmail}>{userName || userEmail || 'Signed in'}</strong>{userName && userEmail && <span>{userEmail}</span>}</div>
         </div>
       </aside>

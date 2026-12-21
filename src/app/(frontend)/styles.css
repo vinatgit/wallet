@@ -455,6 +455,7 @@ td.amount.wallet-credit strong {
   background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
 .profile-menu-item:hover, .profile-menu-item:focus-visible { background: #f3f1eb; outline: none; }
+.profile-menu-version { margin-top: 4px; padding: 8px 9px 4px; border-top: 1px solid #eceae4; color: #8a979b; font-size: 11px; user-select: text; }
 
 /* Your details and the account editor. */
 .account-edit { border: 0; background: none; color: inherit; font: inherit; padding: 0; }
