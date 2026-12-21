@@ -1,9 +1,10 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { AccountData, HoldingData, HoldingSide, HoldingType } from '@/lib/wallet-data'
+import type { AccountData, HoldingData, HoldingSide, HoldingType, TaxReturnData, TransactionData } from '@/lib/wallet-data'
 import { createHolding, deleteHolding, saveHoldingValue, setAccountClosed, updateHolding, type ActionResult, type HoldingRef } from './actions'
 import Dropdown from './Dropdown'
+import SavingsProjection from './SavingsProjection'
 import { Icon } from './ui'
 import { stripMoney } from '@/lib/money'
 import { useMoney } from './money'
@@ -130,6 +131,8 @@ export default function NetWorth({
   balanceRequest = 0,
   onBalanceRequestHandled,
   sideChart = null,
+  taxReturns = [],
+  transactions = [],
 }: {
   holdings: HoldingData[]
   accounts: AccountData[]
@@ -143,6 +146,9 @@ export default function NetWorth({
   onBalanceRequestHandled?: () => void
   /** Shown beside the net worth chart (the income & tax chart). */
   sideChart?: ReactNode
+  /** With your transactions, what the savings rate and projection are worked out from. */
+  taxReturns?: TaxReturnData[]
+  transactions?: TransactionData[]
 }) {
   const money = useMoney()
   const currentYear = new Date().getFullYear()
@@ -228,14 +234,19 @@ export default function NetWorth({
   const totals = years.map(year => {
     let assets = 0
     let liabilities = 0
+    let known = false
     for (const row of rows) {
       const { value } = valueFor(row, year)
       if (value === null) continue
+      known = true
       if (row.side === 'asset') assets += value
       else liabilities += value
     }
-    return { year, assets, liabilities, net: assets - liabilities }
+    return { year, assets, liabilities, net: assets - liabilities, known }
   })
+  // Years before your first balance aren't a net worth of zero: the projection leaves them out.
+  const knownKey = totals.filter(total => total.known).map(total => `${total.year}:${total.net}`).join(',')
+  const knownWorth = useMemo(() => knownKey.split(',').filter(Boolean).map(item => ({ year: Number(item.split(':')[0]), net: Number(item.split(':')[1]) })), [knownKey])
   const hasAnyValue = [...effective.values()].some(values => values.size > 0)
   // Oldest → newest, opened scrolled to the newest year; older years are a scroll to the left.
   const tableYears = years
@@ -437,6 +448,8 @@ export default function NetWorth({
     </article>}
     {sideChart}
     </div>}
+
+    {hasAnyValue && <SavingsProjection netWorth={knownWorth} taxReturns={taxReturns} transactions={transactions}/>}
 
     <section className="panel nw-panel">
       <div className="panel-heading">

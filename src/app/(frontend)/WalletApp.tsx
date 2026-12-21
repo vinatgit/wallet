@@ -841,6 +841,8 @@ export default function WalletApp({ data, userName, userEmail }: { data: WalletD
             balanceRequest={balanceRequest}
             onBalanceRequestHandled={() => setBalanceRequest(0)}
             sideChart={data.taxReturns.length ? <TaxChart taxReturns={data.taxReturns}/> : null}
+            taxReturns={data.taxReturns}
+            transactions={data.transactions}
           />
           <TaxReturns taxReturns={data.taxReturns} pending={pending} act={act} request={taxReturnRequest} onRequestHandled={() => setTaxReturnRequest(0)}/>
         </section>}

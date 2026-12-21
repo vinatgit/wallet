@@ -159,6 +159,16 @@ undone.
 - Charts of assets, liabilities and net worth, and of income and tax by year. Hover a year for
   its figures.
 
+### Savings rate and projection
+
+**Net worth** shows where you're heading, with nothing to fill in. Your savings rate for a year
+is your after-tax income from that year's tax return minus what you spent. The projection grows
+income and spending at your own yearly rates, and your net worth at the return your balances
+have shown beyond what you saved. While your history is short, each rate is blended with a
+typical figure (3% growth, 5% returns) that fades as years are added, and the likely range
+around the line narrows with it. It also shows when you'd reach the next round amounts, such as
+$500K or $1M. It needs a balance, a tax return and one full year of transactions.
+
 ### Home currency
 
 You choose US dollars or Indian rupees when you create your account, and it can't be changed
