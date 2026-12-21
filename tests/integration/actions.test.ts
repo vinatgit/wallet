@@ -80,7 +80,7 @@ describe('signing in', () => {
 describe('importStatement', () => {
   it('imports a CSV into a new account, keeps the original file and records the statement', async () => {
     const result = await actions.importStatement(csvForm('chase-card.csv', newCard))
-    expect(result).toEqual({ ok: true, message: 'Imported 6 transactions.' })
+    expect(result).toMatchObject({ ok: true, message: 'Imported 6 transactions.' })
 
     const accounts = (await rowsOf(db.financialAccounts))
     expect(accounts).toMatchObject([{ nickname: 'Test card', institution: 'Chase', accountType: 'credit-card', lastFour: '1234', active: true }])
@@ -121,12 +121,30 @@ describe('importStatement', () => {
     ])
   })
 
+  it('returns the recurring charges to review, and "Got it" hides one', async () => {
+    const { loadReviewedCharges } = await import('@/lib/wallet-data')
+    const months = 'Date,Description,Amount\n08/25/2026,HLU*HULUPLUS HULU.COM/BILL,13.25\n09/25/2026,HLU*HULUPLUS HULU.COM/BILL,13.25\n09/28/2026,TRADER JOES #552,31.20\n'
+    const result = await actions.importStatement(csvForm('sep.csv', newCard, months))
+    expect(result).toMatchObject({ ok: true, message: 'Imported 3 transactions.' })
+    expect(result.ok && result.review.items.map(item => [item.key, item.type, item.amount])).toEqual([['hlu huluplu', 'new', 13.25]])
+    expect(await actions.markChargeReviewed('hlu huluplu', 1325)).toEqual({ ok: true })
+    expect(await loadReviewedCharges(db.getDb())).toEqual({ 'hlu huluplu': 1325 })
+    expect(await actions.markChargeReviewed('hlu huluplu', 1399)).toEqual({ ok: true })
+    expect(await loadReviewedCharges(db.getDb())).toEqual({ 'hlu huluplu': 1399 })
+    expect(await actions.markChargeReviewed('', 1)).toEqual({ ok: false, error: 'Unknown charge.' })
+    expect(await actions.markChargeReviewed('x', -1)).toEqual({ ok: false, error: 'Unknown amount.' })
+
+    const [account] = (await rowsOf(db.financialAccounts))
+    const october = 'Date,Description,Amount\n10/25/2026,HLU*HULUPLUS HULU.COM/BILL,13.25\n'
+    expect(await actions.importStatement(csvForm('oct.csv', { accountId: String(account.id) }, october))).toMatchObject({ ok: true, message: 'Imported 1 transaction.', review: { items: [] } })
+  })
+
   it('skips rows already imported into the same account, but keeps identical rows within one file', async () => {
     const twoCoffees = 'Date,Description,Amount\n01/02/2026,COFFEE,4.50\n01/02/2026,COFFEE,4.50\n01/03/2026,PAYMENT RECEIVED,-9.00\n'
-    expect(await actions.importStatement(csvForm('jan.csv', newCard, twoCoffees))).toEqual({ ok: true, message: 'Imported 3 transactions.' })
+    expect(await actions.importStatement(csvForm('jan.csv', newCard, twoCoffees))).toMatchObject({ ok: true, message: 'Imported 3 transactions.' })
     const [account] = (await rowsOf(db.financialAccounts))
     const overlapping = `${twoCoffees}01/04/2026,BAGEL,3.00\n`
-    expect(await actions.importStatement(csvForm('jan-again.csv', { accountId: String(account.id) }, overlapping))).toEqual({
+    expect(await actions.importStatement(csvForm('jan-again.csv', { accountId: String(account.id) }, overlapping))).toMatchObject({
       ok: true,
       message: 'Imported 1 transaction, skipped 3 already imported.',
     })
@@ -143,7 +161,7 @@ describe('importStatement', () => {
     expect(await actions.categorizeTransactions([starbucks.id], String(coffee.id))).toEqual({ ok: true })
     const next = 'Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n03/01/2026,03/01/2026,STARBUCKS STORE 00999,Food & Drink,Sale,-5.00,\n'
     const [account] = (await rowsOf(db.financialAccounts))
-    expect(await actions.importStatement(csvForm('march.csv', { accountId: String(account.id) }, next))).toEqual({
+    expect(await actions.importStatement(csvForm('march.csv', { accountId: String(account.id) }, next))).toMatchObject({
       ok: true,
       message: 'Imported 1 transaction, 1 categorized from your past choices.',
     })
@@ -171,7 +189,8 @@ describe('importStatement', () => {
     const february = await transactions()
     await actions.categorizeTransactions(february.filter(t => t.date.startsWith('2026-02') && t.amount !== 45).map(t => t.id), String(utilities.id))
     const march = venmo([['03/05/2026', 72], ['03/20/2026', 300], ['03/21/2026', 45]])
-    expect(await actions.importStatement(csvForm('mar.csv', { accountId: String(account.id) }, march))).toEqual({ ok: true, message: 'Imported 3 transactions, 1 categorized from your past choices.' })
+    // Two of the March payments ($72 and $300 on the 5th and 20th of each month) are recurring now.
+    expect(await actions.importStatement(csvForm('mar.csv', { accountId: String(account.id) }, march))).toMatchObject({ ok: true, message: 'Imported 3 transactions, 1 categorized from your past choices.', review: { items: [{ key: 'venmo@30000' }, { key: 'venmo@7200' }] } })
     expect((await transactions()).filter(t => t.date.startsWith('2026-03')).map(t => [t.amount, t.categoryId])).toEqual([[72, utilities.id], [300, null], [45, null]])
 
     expect(await actions.savePlatformLimit(-1)).toEqual({ ok: false, error: 'Enter an amount of zero or more.' })
@@ -197,7 +216,7 @@ describe('importStatement', () => {
     ])
 
     const source = 'Date,Description,Amount\n05/01/2026,ZELLE PAYMENT TO LANDLORD,1900.00\n05/02/2026,CORNER SHOP,8.00\n05/03/2026,SAFEWAY #3,41.00\n'
-    expect(await actions.importStatement(csvForm('may.csv', newCard, source))).toEqual({ ok: true, message: 'Imported 3 transactions, 2 categorized from your past choices.' })
+    expect(await actions.importStatement(csvForm('may.csv', newCard, source))).toMatchObject({ ok: true, message: 'Imported 3 transactions, 2 categorized from your past choices.' })
     expect((await transactions()).map(t => [t.description, t.categoryId, t.handSet])).toEqual([
       ['ZELLE PAYMENT TO LANDLORD', rent.id, false],
       ['CORNER SHOP', null, false],
@@ -260,7 +279,7 @@ describe('importStatement', () => {
     const source = 'Date,Description,Amount\n01/02/2026,COFFEE,4.50\n01/03/2026,BAGEL,3.00\n01/04/2026,TEA,2.00\n01/05/2026,CAKE,6.00\n'
     // Row positions in the file; an unknown category and a made-up value are ignored.
     const choices = JSON.stringify({ 0: String(coffee.id), 1: 'kind:transfer', 2: '9999', 3: 'nonsense' })
-    expect(await actions.importStatement(csvForm('jan.csv', { ...newCard, choices }, source))).toEqual({ ok: true, message: 'Imported 4 transactions.' })
+    expect(await actions.importStatement(csvForm('jan.csv', { ...newCard, choices }, source))).toMatchObject({ ok: true, message: 'Imported 4 transactions.' })
     expect((await transactions()).map(t => [t.description, t.kind, t.categoryId, t.handSet])).toEqual([
       ['COFFEE', 'expense', coffee.id, true],
       ['BAGEL', 'transfer', null, true],
@@ -276,13 +295,13 @@ describe('importStatement', () => {
   })
 
   it('explains what is wrong with a bad upload, and imports nothing', async () => {
-    expect(await actions.importStatement(new FormData())).toEqual({ ok: false, error: 'Choose a CSV file to import.' })
+    expect(await actions.importStatement(new FormData())).toMatchObject({ ok: false, error: 'Choose a CSV file to import.' })
     expect(await actions.importStatement(csvForm('x.csv', newCard, 'Foo,Bar\n1,2\n'))).toMatchObject({ ok: false, error: expect.stringContaining('not recognized yet') })
-    expect(await actions.importStatement(csvForm('chase-card.csv', { accountNickname: 'Card' }))).toEqual({ ok: false, error: 'Give the new account a nickname and institution.' })
-    expect(await actions.importStatement(csvForm('chase-card.csv', { ...newCard, accountType: 'boat' }))).toEqual({ ok: false, error: 'Choose an account type.' })
+    expect(await actions.importStatement(csvForm('chase-card.csv', { accountNickname: 'Card' }))).toMatchObject({ ok: false, error: 'Give the new account a nickname and institution.' })
+    expect(await actions.importStatement(csvForm('chase-card.csv', { ...newCard, accountType: 'boat' }))).toMatchObject({ ok: false, error: 'Choose an account type.' })
     const big = new FormData()
     big.set('file', new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'big.csv'))
-    expect(await actions.importStatement(big)).toEqual({ ok: false, error: 'The CSV must be smaller than 10 MB.' })
+    expect(await actions.importStatement(big)).toMatchObject({ ok: false, error: 'The CSV must be smaller than 10 MB.' })
     expect(await transactions()).toEqual([])
   })
 })
@@ -449,7 +468,7 @@ describe('accounts that are behind or unused', () => {
     await actions.importStatement(csvForm('chase-card.csv', newCard))
     const later = 'Transaction Date,Post Date,Description,Category,Type,Amount,Memo\n05/20/2026,05/21/2026,CAFE,Food & Drink,Sale,-4.00,\n'
     const result = await actions.importStatement(csvForm('may.csv', { ...newCard, accountNickname: 'Other card', accountLastFour: '9999' }, later))
-    expect(result).toEqual({ ok: true, message: 'Imported 1 transaction. Still behind: Test card (through Feb 9). Import them, or mark “No new activity”.' })
+    expect(result).toMatchObject({ ok: true, message: 'Imported 1 transaction. Still behind: Test card (through Feb 9). Import them, or mark “No new activity”.' })
   })
 })
 

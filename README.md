@@ -23,6 +23,8 @@ sign up for and no bank login to share. Your data stays in a folder on your disk
 - **Handles the things that aren't spending**: card payments and moves between your own accounts
   are recognised as transfers, refunds reduce spending, and expenses someone paid you back for
   can be marked reimbursed, in full or in part.
+- **Spots new recurring charges** when you import: a subscription or bill that just started
+  repeating, or a subscription whose price went up, with one tap to say you've seen it.
 - **Points out accounts that need a look**: one whose data stops well behind your other
   accounts (a statement you forgot to import), and one you haven't used for a year, with what it
   still costs in fees.
@@ -138,7 +140,9 @@ account has **View transactions** and **Close account**. Closed accounts move to
 accounts** section and drop out of filters and import choices; their transactions still count.
 Each card also shows **Data through**: the last day its statements or transactions cover.
 
-**Accounts to check**, on Overview and Accounts, appears only when something needs a look:
+**Accounts to check**, at the top of Accounts, appears only when something needs a look. The
+Accounts tab then shows a count badge, in the sidebar and on the phone's tab bar, so you see it
+from any tab:
 
 - **Behind**: the account's data ends more than 45 days before your most up-to-date account's.
   It's measured against your latest import, not today, so nothing is flagged between imports.
@@ -150,7 +154,8 @@ Each card also shows **Data through**: the last day its statements or transactio
   (interest, fees and card payments don't count), so it asks whether to close it, and says what
   it still charged in fees. **Keep** stops asking for a year.
 
-![Accounts to check: one account behind, one unused](docs/screenshots/account-check/1-overview.png)
+![Accounts to check: one account behind, one unused](docs/screenshots/account-check/1-accounts-to-check.png)
+![The Accounts tab's badge](docs/screenshots/account-check/3-badge.png)
 
 **Do your cards pay for themselves?** For each open credit card, over its latest 12 months:
 
@@ -226,6 +231,23 @@ which you can change there,
 plus any rows that will be skipped and why (pending, incomplete, balance lines). Imports
 never create categories. The original file is kept in `uploads/` in your data folder, and rows already imported
 for the same account are skipped, so overlapping statements are safe to import.
+
+**Recurring charges to review** is the import's last step, shown only when there is something to
+look at. It works from what you've imported, with nothing to set up:
+
+- A charge is **recurring** when one merchant charges on a steady rhythm (weekly, monthly,
+  quarterly or yearly), about once per cycle. Groceries and takeout repeat too, but not on a
+  schedule, so they're left out. A fixed amount is a subscription; a monthly charge whose amount
+  changes is a **bill** (phone, utilities).
+- It's **new** once a monthly or yearly subscription has charged twice (a weekly one 4 times, a
+  quarterly one 3 times), or a bill 3 times. A yearly charge shows up at its second payment.
+- **Price up** means a subscription's amount went up and has charged twice at the new price.
+- Only what became clear in your latest 6 months of data is listed. Venmo, Zelle and other
+  payment apps count only when the same amount repeats 3 times on a rhythm.
+- **See charges** lists them in place. **Got it** hides the item until its price goes up;
+  anything you leave comes back at your next import.
+
+![Recurring charges to review](docs/screenshots/recurring-charges/1-after-import.png)
 
 ## Your data
 

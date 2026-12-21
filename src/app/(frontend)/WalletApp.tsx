@@ -93,6 +93,8 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   const closedAccounts = useMemo(() => data.accounts.filter(account => account.closed), [data.accounts])
   /** Which accounts are behind the others, or look unused (see src/lib/account-freshness.ts). */
   const freshness = useMemo(() => accountFreshness(data.accounts, data.transactions), [data.accounts, data.transactions])
+  /** Shown as a badge on the Accounts tab, so accounts that need a look aren't missed. */
+  const accountsToCheck = data.accounts.filter(account => !account.closed && (freshness.byAccount.get(account.id)?.behind || freshness.byAccount.get(account.id)?.unused)).length
   const accountLabel = (account: { nickname: string; lastFour: string }) => (account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname)
   const categoryOf = (id: number | null) => (id === null ? UNCATEGORIZED : categoriesById.get(id) ?? UNCATEGORIZED)
   const categoryOptions: DropdownOption[] = [
@@ -608,7 +610,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
         <nav>
           <button className={`nav-item ${activeView === 'overview' ? 'active' : ''}`} onClick={() => { setActiveView('overview'); setSearch('') }}><Icon name="trend"/>Overview</button>
           <button className={`nav-item ${activeView === 'transactions' ? 'active' : ''}`} onClick={() => { setActiveView('transactions'); setTransactionPage(1) }}><Icon name="receipt"/>Transactions</button>
-          <button className={`nav-item ${activeView === 'accounts' ? 'active' : ''}`} onClick={() => setActiveView('accounts')}><Icon name="wallet"/>Accounts</button>
+          <button className={`nav-item ${activeView === 'accounts' ? 'active' : ''}`} onClick={() => setActiveView('accounts')} title={accountsToCheck ? `${accountsToCheck} account${accountsToCheck === 1 ? '' : 's'} to check` : undefined}><span className="nav-icon"><Icon name="wallet"/>{accountsToCheck > 0 && <span className="nav-badge" aria-hidden="true">{accountsToCheck}</span>}</span>Accounts</button>
           <button className={`nav-item ${activeView === 'networth' ? 'active' : ''}`} onClick={() => setActiveView('networth')}><Icon name="trend"/>Net worth</button>
         </nav>
         <div className="sidebar-bottom">
@@ -708,7 +710,6 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
         </section>}
 
         {activeView === 'overview' && hasTransactions && <>
-        <AccountCheck accounts={data.accounts} report={freshness} act={act} pending={pending} onImport={openImport}/>
         <section className="metric-grid">
           <article className="metric-card featured">
             <div className="metric-icon"><Icon name="wallet"/></div>

@@ -102,6 +102,8 @@ export type WalletData = {
   ruleEdits: RuleEdit[]
   /** Your yearly estimate of each card's benefits that never show on a statement, by account id (see src/lib/card-value.ts). */
   cardBenefits: Record<Id, number>
+  /** Recurring charges you said "Got it" to, with the amount you saw in cents (see src/lib/recurring.ts). */
+  reviewedCharges: Record<string, number>
 }
 
 export type SettingsData = {
@@ -125,6 +127,20 @@ export async function loadCardBenefits(db: Database): Promise<Record<Id, number>
   return benefits
 }
 
+/** The recurring charges you said "Got it" to: item key → amount seen in cents (0 for a bill). */
+export async function loadReviewedCharges(db: Database): Promise<Record<string, number>> {
+  const reviewed: Record<string, number> = {}
+  for (const row of await db.select().from(settings)) {
+    if (!row.key.startsWith(REVIEWED_PREFIX)) continue
+    const value = Number(row.value)
+    if (Number.isInteger(value) && value >= 0) reviewed[row.key.slice(REVIEWED_PREFIX.length)] = value
+  }
+  return reviewed
+}
+
+/** The settings key prefix that remembers "Got it" on a recurring charge. */
+export const REVIEWED_PREFIX = 'recurringReviewed:'
+
 /** The category rules you set yourself (pins and rules turned off). */
 export async function loadRuleEdits(db: Database): Promise<RuleEdit[]> {
   return (await db.select().from(categoryRules)).map(row => ({ merchant: row.merchant, accountId: row.accountId, direction: row.direction, amountCents: row.amountCents, choice: row.choice }))
@@ -142,8 +158,28 @@ export async function loadSettings(db: Database): Promise<SettingsData> {
 
 const day = (value: unknown) => (typeof value === 'string' ? value.slice(0, 10) : '')
 
+/** A transactions row in the shape the dashboard (and src/lib) work with. */
+export function toTransactionData(row: typeof transactions.$inferSelect): TransactionData {
+  return {
+    id: row.id,
+    date: day(row.date),
+    description: row.description,
+    merchant: row.merchant ?? '',
+    amount: row.amount,
+    direction: row.direction,
+    kind: row.kind,
+    categoryId: row.categoryId,
+    accountId: row.accountId,
+    statementId: row.statementId,
+    notes: row.notes ?? '',
+    manual: Boolean(row.handSet),
+    bankCategory: row.bankCategory ?? '',
+    reimbursed: row.reimbursed ?? 0,
+  }
+}
+
 export async function loadWalletData(db: Database): Promise<WalletData> {
-  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData, ruleEdits, cardBenefits] = await Promise.all([
+  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData, ruleEdits, cardBenefits, reviewedCharges] = await Promise.all([
     db.select().from(financialAccounts).orderBy(asc(financialAccounts.nickname)),
     db.select().from(expenseCategories).orderBy(asc(expenseCategories.name)),
     db.select().from(transactions).orderBy(desc(transactions.date), desc(transactions.id)),
@@ -155,6 +191,7 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     loadSettings(db),
     loadRuleEdits(db),
     loadCardBenefits(db),
+    loadReviewedCharges(db),
   ])
   // Every imported statement counts here, not just the 50 latest listed above.
   const statementEnds = await db
@@ -167,22 +204,7 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
   const countByAccount = new Map<Id, number>()
   const transactionData: TransactionData[] = transactionRows.map(row => {
     countByAccount.set(row.accountId, (countByAccount.get(row.accountId) ?? 0) + 1)
-    return {
-      id: row.id,
-      date: day(row.date),
-      description: row.description,
-      merchant: row.merchant ?? '',
-      amount: row.amount,
-      direction: row.direction,
-      kind: row.kind,
-      categoryId: row.categoryId,
-      accountId: row.accountId,
-      statementId: row.statementId,
-      notes: row.notes ?? '',
-      manual: Boolean(row.handSet),
-      bankCategory: row.bankCategory ?? '',
-      reimbursed: row.reimbursed ?? 0,
-    }
+    return toTransactionData(row)
   })
 
   return {
@@ -236,5 +258,6 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     settings: settingsData,
     ruleEdits,
     cardBenefits,
+    reviewedCharges,
   }
 }
