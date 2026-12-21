@@ -126,7 +126,9 @@ account has **View transactions** and **Close account**. Closed accounts move to
 accounts** section and drop out of filters and import choices; their transactions still count.
 Each card also shows **Data through**: the last day its statements or transactions cover.
 
-**Accounts to check**, on Overview and Accounts, appears only when something needs a look:
+**Accounts to check**, at the top of Accounts, appears only when something needs a look. The
+Accounts tab then shows a count badge, in the sidebar and on the phone's tab bar, so you see it
+from any tab:
 
 - **Behind**: the account's data ends more than 45 days before your most up-to-date account's.
   It's measured against your latest import, not today, so nothing is flagged between imports.
@@ -138,7 +140,8 @@ Each card also shows **Data through**: the last day its statements or transactio
   (interest, fees and card payments don't count), so it asks whether to close it, and says what
   it still charged in fees. **Keep** stops asking for a year.
 
-![Accounts to check: one account behind, one unused](docs/screenshots/account-check/1-overview.png)
+![Accounts to check: one account behind, one unused](docs/screenshots/account-check/1-accounts-to-check.png)
+![The Accounts tab's badge](docs/screenshots/account-check/3-badge.png)
 
 **Do your cards pay for themselves?** For each open credit card, over its latest 12 months:
 
