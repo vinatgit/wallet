@@ -298,6 +298,9 @@ test('past net worth balances stay locked until you unlock them', async ({ page 
   await dialog.getByRole('button', { name: 'Save balance' }).click()
   await expect(dialog).toBeHidden()
 
+  // With a balance but no tax return yet, the projection says what it's waiting for instead of guessing.
+  await expect(page.locator('.projection-panel')).toContainText('Wallet works this out on its own once it has a tax return')
+
   const row = page.getByRole('row', { name: /Index fund/ })
   const pastCell = row.locator(`[title*="Dec 31, ${lastYear}"]`)
   await expect(pastCell).toHaveText('$1,000')
