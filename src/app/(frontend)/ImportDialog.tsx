@@ -34,6 +34,7 @@ const rowKey = (row: { date: string; direction: string; amount: number; descript
 
 export default function ImportDialog({
   accounts,
+  initialAccountId = null,
   categories,
   transactions,
   platformLimit,
@@ -43,6 +44,8 @@ export default function ImportDialog({
   onFinished,
 }: {
   accounts: AccountData[]
+  /** The account to start with (otherwise the first one). */
+  initialAccountId?: number | null
   categories: CategoryData[]
   transactions: TransactionData[]
   /** Venmo-style payments above this amount are left uncategorized. */
@@ -65,7 +68,10 @@ export default function ImportDialog({
   const [filter, setFilter] = useState<RowFilter>('all')
   // Categories you pick here, by the row's position in the file. They are saved as your own choices.
   const [picked, setPicked] = useState<Record<number, string>>({})
-  const [account, setAccount] = useState(accounts[0] ? String(accounts[0].id) : 'new')
+  const [account, setAccount] = useState(() => {
+    const start = accounts.find(item => item.id === initialAccountId) ?? accounts[0]
+    return start ? String(start.id) : 'new'
+  })
   const [newAccount, setNewAccount] = useState({ nickname: '', institution: '', accountType: 'credit-card', lastFour: '' })
 
   async function chooseFile(selected?: File) {

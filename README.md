@@ -21,6 +21,9 @@ sign up for and no bank login to share. Your data stays in a folder on your disk
 - **Handles the things that aren't spending**: card payments and moves between your own accounts
   are recognised as transfers, refunds reduce spending, and expenses someone paid you back for
   can be marked reimbursed, in full or in part.
+- **Points out accounts that need a look**: one whose data stops well behind your other
+  accounts (a statement you forgot to import), and one you haven't used for a year, with what it
+  still costs in fees.
 - **Shows whether each credit card pays for itself**: the fees it charged against the credits
   and cash back you filed under fees, with room for benefits a statement never shows.
 - **Tracks net worth**: accounts, investments, assets and liabilities at the end of each year and
@@ -121,6 +124,21 @@ update the existing transactions it covers, showing them first.
 Bank accounts and credit cards, in separate sections, created as you import statements. Each
 account has **View transactions** and **Close account**. Closed accounts move to a **Closed
 accounts** section and drop out of filters and import choices; their transactions still count.
+Each card also shows **Data through**: the last day its statements or transactions cover.
+
+**Accounts to check**, on Overview and Accounts, appears only when something needs a look:
+
+- **Behind**: the account's data ends more than 45 days before your most up-to-date account's.
+  It's measured against your latest import, not today, so nothing is flagged between imports.
+  **Import statement** opens the import with that account chosen. If nothing happened on the
+  account, **No new activity** marks it up to date through your latest import (a quiet account
+  comes back each time the others move ahead, one tap per import). An import also names any
+  accounts still behind.
+- **Unused**: the account is up to date but has had none of your own activity for a year
+  (interest, fees and card payments don't count), so it asks whether to close it, and says what
+  it still charged in fees. **Keep** stops asking for a year.
+
+![Accounts to check: one account behind, one unused](docs/screenshots/account-check/1-overview.png)
 
 **Do your cards pay for themselves?** For each open credit card, over its latest 12 months:
 
