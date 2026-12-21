@@ -92,7 +92,7 @@ Pick **All**, **Year** or **Month** at the top, and narrow it by category and by
 - **Merchant groups** (account menu) show several bank names as one merchant, with one total:
   COSTCO WHSE and COSTCO GAS as Costco, say. Delivery and ride apps (DoorDash, Grubhub,
   Instacart, Lyft, Uber, Uber Eats) are grouped for you. Names that start with the same word are
-  suggested, and you choose **Merge** or **Keep separate**. A group of one name renames a
+  suggested: untick any name that doesn't belong, then **Merge** the rest or **Keep separate**. A group of one name renames a
   merchant. Groups never change categories: category rules still use each bank name on its
   own, so Costco gas can stay Transport while the warehouse stays Groceries.
 

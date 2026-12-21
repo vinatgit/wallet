@@ -1949,3 +1949,8 @@ tr.selected td { background: #f4f7f5; }
   .wallet-groups-table td.rules-actions { grid-column: 1 / -1; grid-row: 3; text-align: left; }
   .wallet-groups-table tr.wallet-groups-editing td { grid-column: 1 / -1; }
 }
+.wallet-groups-picks { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.wallet-groups-pick { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 7px; border: 1px solid #ecd8c2; border-radius: 999px; background: #fff; color: #34454b; font-size: 13px; font-weight: 600; cursor: pointer; }
+.wallet-groups-pick small { color: #899499; font-weight: 400; }
+.wallet-groups-pick input { margin: 0; accent-color: #d68753; }
+.wallet-groups-pick.off { background: transparent; color: #8b9699; font-weight: 400; text-decoration: line-through; }
