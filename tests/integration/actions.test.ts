@@ -497,6 +497,21 @@ describe('bank and card accounts', () => {
     expect(await actions.updateFinancialAccount(card.id, { ...input, lastFour: '12a' })).toEqual({ ok: false, error: 'The last four should be up to four digits.' })
     expect(await actions.updateFinancialAccount(card.id + 100, input)).toEqual({ ok: false, error: 'Not Found' })
   })
+
+  it('saves and clears a card’s yearly benefits estimate', async () => {
+    const { loadCardBenefits } = await import('@/lib/wallet-data')
+    await actions.importStatement(csvForm('chase-card.csv', newCard))
+    const [card] = await rowsOf(db.financialAccounts)
+    expect(await actions.saveCardBenefits(card.id, 350.555)).toEqual({ ok: true, message: 'Benefits estimate saved.' })
+    expect(await loadCardBenefits(db.getDb())).toEqual({ [card.id]: 350.56 })
+    expect(await actions.saveCardBenefits(card.id, -5)).toEqual({ ok: false, error: 'Enter an amount of zero or more.' })
+    expect(await actions.saveCardBenefits(card.id + 100, 10)).toEqual({ ok: false, error: 'Not Found' })
+    expect(await actions.saveCardBenefits(card.id, null)).toEqual({ ok: true, message: 'Benefits estimate cleared.' })
+    expect(await loadCardBenefits(db.getDb())).toEqual({})
+
+    await actions.updateFinancialAccount(card.id, { nickname: 'Checking', institution: 'Chase', accountType: 'checking', lastFour: '' })
+    expect(await actions.saveCardBenefits(card.id, 10)).toEqual({ ok: false, error: 'Only a credit card can have card benefits.' })
+  })
 })
 
 describe('your details', () => {

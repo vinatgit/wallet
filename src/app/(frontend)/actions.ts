@@ -27,7 +27,7 @@ import { checkPassword, hashPassword, normalizeEmail, verifyPassword } from '@/l
 import { currentAccount, startSession } from '@/lib/session'
 import { taxFormsFor } from '@/lib/tax-forms'
 import { deleteUpload, saveUpload } from '@/lib/uploads'
-import { PLATFORM_LIMIT_KEY, loadRuleEdits, loadSettings } from '@/lib/wallet-data'
+import { PLATFORM_LIMIT_KEY, cardBenefitsKey, loadRuleEdits, loadSettings } from '@/lib/wallet-data'
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string }
 
@@ -459,6 +459,24 @@ export async function savePlatformLimit(amount: number): Promise<ActionResult> {
     const value = String(Math.round(amount * 100) / 100)
     await db.insert(settings).values({ key: PLATFORM_LIMIT_KEY, value }).onConflictDoUpdate({ target: settings.key, set: { value } })
     return { ok: true, message: 'Saved.' }
+  })
+}
+
+/** Saves your yearly estimate of a card's benefits that never show on a statement; null or 0 clears it. */
+export async function saveCardBenefits(accountId: number, amount: number | null): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    const [account] = await db.select({ type: financialAccounts.accountType }).from(financialAccounts).where(eq(financialAccounts.id, accountId))
+    if (found(account).type !== 'credit-card') throw new Error('Only a credit card can have card benefits.')
+    if (amount !== null && (!Number.isFinite(amount) || amount < 0)) throw new Error('Enter an amount of zero or more.')
+    const key = cardBenefitsKey(accountId)
+    if (!amount) {
+      await db.delete(settings).where(eq(settings.key, key))
+      return { ok: true, message: 'Benefits estimate cleared.' }
+    }
+    const value = String(Math.round(amount * 100) / 100)
+    await db.insert(settings).values({ key, value }).onConflictDoUpdate({ target: settings.key, set: { value } })
+    return { ok: true, message: 'Benefits estimate saved.' }
   })
 }
 
