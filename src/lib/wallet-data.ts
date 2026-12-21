@@ -100,6 +100,8 @@ export type WalletData = {
   settings: SettingsData
   /** The category rules you set yourself. */
   ruleEdits: RuleEdit[]
+  /** Your yearly estimate of each card's benefits that never show on a statement, by account id (see src/lib/card-value.ts). */
+  cardBenefits: Record<Id, number>
 }
 
 export type SettingsData = {
@@ -108,6 +110,20 @@ export type SettingsData = {
 }
 
 export const PLATFORM_LIMIT_KEY = 'platformLimit'
+
+/** The settings key for a card's yearly benefits estimate. */
+export const cardBenefitsKey = (accountId: Id) => `cardBenefits:${accountId}`
+
+/** Your yearly benefits estimate for each card you gave one. */
+export async function loadCardBenefits(db: Database): Promise<Record<Id, number>> {
+  const benefits: Record<Id, number> = {}
+  for (const row of await db.select().from(settings)) {
+    const match = /^cardBenefits:(\d+)$/.exec(row.key)
+    const value = Number(row.value)
+    if (match && Number.isFinite(value) && value > 0) benefits[Number(match[1])] = value
+  }
+  return benefits
+}
 
 /** The category rules you set yourself (pins and rules turned off). */
 export async function loadRuleEdits(db: Database): Promise<RuleEdit[]> {
@@ -127,7 +143,7 @@ export async function loadSettings(db: Database): Promise<SettingsData> {
 const day = (value: unknown) => (typeof value === 'string' ? value.slice(0, 10) : '')
 
 export async function loadWalletData(db: Database): Promise<WalletData> {
-  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData, ruleEdits] = await Promise.all([
+  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData, ruleEdits, cardBenefits] = await Promise.all([
     db.select().from(financialAccounts).orderBy(asc(financialAccounts.nickname)),
     db.select().from(expenseCategories).orderBy(asc(expenseCategories.name)),
     db.select().from(transactions).orderBy(desc(transactions.date), desc(transactions.id)),
@@ -138,6 +154,7 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     db.select().from(taxReturnsOtherIncome).orderBy(asc(taxReturnsOtherIncome.order)),
     loadSettings(db),
     loadRuleEdits(db),
+    loadCardBenefits(db),
   ])
   // Every imported statement counts here, not just the 50 latest listed above.
   const statementEnds = await db
@@ -218,5 +235,6 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     })),
     settings: settingsData,
     ruleEdits,
+    cardBenefits,
   }
 }
