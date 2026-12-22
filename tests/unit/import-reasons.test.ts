@@ -18,7 +18,7 @@ describe('explainSkipped', () => {
 
 describe('statusEvidence', () => {
   it('finds the refund that cancels a charge, before a repeat of it', () => {
-    const odd = row({ unknownStatus: 'Reversed' })
+    const odd = row({ unknownStatus: 'Adjusted' })
     expect(statusEvidence(odd, [odd, row({ date: '2026-10-10' }), row({ date: '2026-10-12', direction: 'credit' })])).toEqual({ type: 'opposite', date: '2026-10-12' })
     expect(statusEvidence(odd, [odd, row({ date: '2026-10-10' })])).toEqual({ type: 'repeat', date: '2026-10-10' })
   })

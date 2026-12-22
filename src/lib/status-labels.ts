@@ -1,6 +1,6 @@
 import type { ParsedTransaction, SkippedRow, StatementPreview } from './statement-import'
 
-// What you said a bank's status means, for statuses Wallet doesn't know ("Other", "Reversed").
+// What you said a bank's status means, for statuses Wallet doesn't know, such as "Other".
 // Remembered per bank, because the same word can mean different things at different banks.
 // Until you label one, its rows are imported and pointed out in the preview.
 

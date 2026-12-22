@@ -1,5 +1,6 @@
 import { choiceOf, isSpendingKind } from './categorize'
 import { resolveImportRow, type LearnedRules, type LearnedSource, type ResolveOptions } from './learning'
+import { REVERSED_REASON, pairReversed } from './reversed'
 import { rowKey, type ParsedTransaction, type SkippedRow } from './statement-import'
 import type { TransactionData } from './wallet-data'
 
@@ -22,6 +23,8 @@ export type SavedStatement = {
   parsed: { transactions: ParsedTransaction[]; skipped: SkippedRow[] } | null
   /** Rows (by rowKey) you left out when you imported it. */
   leftOut?: string[]
+  /** Reversed rows (by rowKey) you imported anyway. */
+  kept?: string[]
 }
 
 export type RecheckItem = {
@@ -82,11 +85,33 @@ function expectedRows(files: SavedStatement[]) {
       counts.set(key, index + 1)
       const list = expected.get(key) ?? []
       if (!expected.has(key)) expected.set(key, list)
-      if (list[index]) list[index].statementIds.push(file.id)
+      if (list[index]) {
+        list[index].statementIds.push(file.id)
+        // Reversed since an earlier file listed it.
+        if (row.reversed) list[index].row = row
+      }
       else list.push({ row, statementIds: [file.id] })
     }
   }
   return expected
+}
+
+/**
+ * Takes out reversed rows with nothing to cancel them out, and returns their keys. The refund may
+ * be in another of the account's files, so this looks at all of them.
+ */
+function dropLoneReversals(expected: Map<string, Expected[]>, files: SavedStatement[]) {
+  const dropped = new Set<string>()
+  const pairs = pairReversed([...expected.values()].flat().map(item => item.row))
+  const kept = new Set(files.flatMap(file => file.kept ?? []))
+  for (const [key, list] of expected) {
+    const rest = list.filter(({ row }) => kept.has(key) || !row.reversed || pairs.get(row))
+    if (rest.length === list.length) continue
+    dropped.add(key)
+    if (rest.length) expected.set(key, rest)
+    else expected.delete(key)
+  }
+  return dropped
 }
 
 /** The same transaction with one detail read differently, e.g. a corrected description. */
@@ -114,6 +139,7 @@ export function planRecheck(
     const expected = expectedRows(accountFiles)
     const skipReasons = new Map<string, string>()
     for (const file of accountFiles) for (const { row, reason } of file.parsed?.skipped ?? []) if (row) skipReasons.set(rowKey(row), reason)
+    for (const key of dropLoneReversals(expected, accountFiles)) skipReasons.set(key, REVERSED_REASON)
 
     const existing = new Map<string, TransactionData[]>()
     for (const t of transactions) {
@@ -186,7 +212,7 @@ export function planRecheck(
       items.push({
         id: `add:${accountId}|${rowKey(row)}|${expected.get(rowKey(row))!.indexOf(item)}`, type: 'add', accountId, statementId: statementId ?? statementIds[0], transactionId: null,
         before: null, after: rowOf(row, resolved), bankCategory: row.category, reason: 'Missing from Wallet', source: resolved.source, bankLabel: resolved.bankLabel ?? '', unknownStatus: row.unknownStatus ?? '',
-        handSet: false, reimbursed: 0, hasNotes: false, uncategorized: choiceOf(resolved) === '', heldBecause: leftOut ? 'you left it out on import' : '',
+        handSet: false, reimbursed: 0, hasNotes: false, uncategorized: choiceOf(resolved) === '', heldBecause: leftOut ? 'you chose not to import it' : '',
       })
     }
   }

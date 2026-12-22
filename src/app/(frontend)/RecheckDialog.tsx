@@ -234,7 +234,7 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
               </tbody>
             </table>
           </div>
-          <p className="wallet-import-footnote">Transactions you marked reimbursed or wrote a note on aren&apos;t removed unless you say so, and a category you have isn&apos;t replaced or dropped unless you say so. Rows you left out on import stay out too. A backup is saved before anything is applied.</p>
+          <p className="wallet-import-footnote">Transactions you marked reimbursed or wrote a note on aren&apos;t removed unless you say so, and a category you have isn&apos;t replaced or dropped unless you say so. Rows you chose not to import stay out too. A backup is saved before anything is applied.</p>
         </div>}
 
         {review && (rows.length > 0

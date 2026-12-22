@@ -1,4 +1,5 @@
 import { stripMoney } from './money'
+import { isReversedStatus, pairReversed } from './reversed'
 
 export type TransactionKind = 'expense' | 'transfer' | 'income' | 'refund' | 'fee'
 
@@ -12,8 +13,10 @@ export type ParsedTransaction = {
   kind: TransactionKind
   /** Category name from the bank's export, if it has one. */
   category: string
-  /** The bank's status for the row, when it's one Wallet doesn't know (e.g. "Other", "Reversed"), so you can check it. */
+  /** The bank's status for the row, when it's one Wallet doesn't know (e.g. "Other"), so you can check it. */
   unknownStatus?: string
+  /** The bank says it was reversed: the date of the row in the file that cancels it out, or null if there's none (see reversed.ts). */
+  reversed?: { cancelledOn: string | null }
 }
 
 export type SkippedRow = {
@@ -23,6 +26,8 @@ export type SkippedRow = {
   reason: string
   /** The transaction on this row, when it could be read (e.g. a declined charge). */
   row?: Pick<ParsedTransaction, 'date' | 'description' | 'amount' | 'direction'>
+  /** How many transactions come before it in the file, to show it in its place. */
+  position?: number
 }
 
 /** Identifies a transaction within an account, to find ones already imported. Identical rows share a key. */
@@ -129,8 +134,7 @@ const STATUS_COLUMNS = ['status', 'transaction status']
 const NEVER_CHARGED = /\b(declined?|denied|rejected|failed|cancell?ed)\b/i
 /**
  * Statuses of ordinary, finished transactions. Any other one is imported but pointed out, never
- * skipped: Robinhood marks its real annual fee "Other", and a "Reversed" charge may have its
- * refund on a row of its own.
+ * skipped: Robinhood marks its real annual fee "Other". "Reversed" has rules of its own.
  */
 const SETTLED = /^(posted|cleared|settled|completed?|processed|approved)$/i
 
@@ -315,7 +319,7 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
     const direction: ParsedTransaction['direction'] = Math.sign(amount) === outflowSign ? 'debit' : 'credit'
     if (reason || !date) {
       const readable = date && description && amount
-      skipped.push({ line, values: row.map(value => value.trim()), reason: reason || 'Invalid row', ...(readable ? { row: { date: isoDay(date), description, amount: Math.abs(amount), direction } } : {}) })
+      skipped.push({ line, values: row.map(value => value.trim()), reason: reason || 'Invalid row', position: transactions.length, ...(readable ? { row: { date: isoDay(date), description, amount: Math.abs(amount), direction } } : {}) })
       return
     }
 
@@ -348,8 +352,9 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
       else kind = 'expense'
     }
 
-    transactions.push({ date: isoDay(date), description, amount: Math.abs(amount), direction, kind, category: rowCategory, ...(status && !SETTLED.test(status) ? { unknownStatus: status } : {}) })
+    transactions.push({ date: isoDay(date), description, amount: Math.abs(amount), direction, kind, category: rowCategory, ...(isReversedStatus(status) ? { reversed: { cancelledOn: null } } : status && !SETTLED.test(status) ? { unknownStatus: status } : {}) })
   })
+  for (const [row, cancelledOn] of pairReversed(transactions)) row.reversed = { cancelledOn }
 
   if (!transactions.length) throw new Error('No valid transactions were found in the CSV.')
 

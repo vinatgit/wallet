@@ -158,11 +158,15 @@ export async function loadStatusLabels(db: Database): Promise<StatusLabelData[]>
 export const LEFT_OUT_PREFIX = 'importLeftOut:'
 export const leftOutKey = (statementId: Id) => `${LEFT_OUT_PREFIX}${statementId}`
 
-/** The rows you left out of each import, by statement id. */
-export async function loadLeftOut(db: Database): Promise<Map<Id, string[]>> {
+/** The settings key holding the reversed rows (rowKey) you imported anyway, so a re-check keeps them. */
+export const KEPT_PREFIX = 'importKept:'
+export const keptKey = (statementId: Id) => `${KEPT_PREFIX}${statementId}`
+
+/** The rows you left out of each import (or, with KEPT_PREFIX, imported anyway), by statement id. */
+export async function loadLeftOut(db: Database, prefix = LEFT_OUT_PREFIX): Promise<Map<Id, string[]>> {
   const leftOut = new Map<Id, string[]>()
   for (const row of await db.select().from(settings)) {
-    if (row.key.startsWith(LEFT_OUT_PREFIX)) leftOut.set(Number(row.key.slice(LEFT_OUT_PREFIX.length)), JSON.parse(row.value) as string[])
+    if (row.key.startsWith(prefix)) leftOut.set(Number(row.key.slice(prefix.length)), JSON.parse(row.value) as string[])
   }
   return leftOut
 }

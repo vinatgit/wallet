@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { learnFromHistory, type ResolveOptions } from '@/lib/learning'
 import { planRecheck, type SavedStatement } from '@/lib/recheck'
-import type { ParsedTransaction, SkippedRow } from '@/lib/statement-import'
+import { rowKey, type ParsedTransaction, type SkippedRow } from '@/lib/statement-import'
 import type { TransactionData } from '@/lib/wallet-data'
 
 const options: ResolveOptions = { categoryIds: new Map([['dining', 1], ['travel', 2]]), platformLimit: 100 }
@@ -52,6 +52,19 @@ describe('planRecheck', () => {
     const coffee = parsed('COFFEE')
     expect(plan([saved(coffee)], [file(1, [coffee]), file(2, [coffee])]).items).toEqual([])
     expect(plan([saved(coffee)], [file(1, []), file(2, [coffee])]).items).toEqual([])
+  })
+
+  it('removes a reversed charge unless a refund in any of the files cancels it, or you imported it anyway', () => {
+    const fair = parsed('BOOK FAIR', { reversed: { cancelledOn: null } })
+    const refund = parsed('BOOK FAIR', { date: '2026-05-20', direction: 'credit', kind: 'refund' })
+    expect(plan([saved(fair)], [file(1, [fair])]).items.map(item => [item.type, item.reason])).toEqual([['remove', 'Reversed, the money came back']])
+    expect(plan([], [file(1, [fair])]).items).toEqual([])
+    expect(plan([saved(fair)], [{ ...file(1, [fair]), kept: [rowKey(fair)] }]).items).toEqual([])
+    // The refund came in the next statement: the charge it cancels is needed after all.
+    expect(plan([saved(fair), saved(refund, { statementId: 2 })], [file(1, [fair]), file(2, [refund])]).items).toEqual([])
+    expect(plan([saved(refund, { statementId: 2 })], [file(1, [fair]), file(2, [refund])]).items.map(item => item.type)).toEqual(['add'])
+    // An earlier file listed it before it was reversed.
+    expect(plan([saved(fair)], [file(1, [parsed('BOOK FAIR')]), file(2, [fair])]).items.map(item => item.type)).toEqual(['remove'])
   })
 
   it('leaves transactions alone when their file cannot be read', () => {

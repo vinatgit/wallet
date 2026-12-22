@@ -410,7 +410,7 @@ describe('checkImports and applyRecheck', () => {
 
   it('leaves out the rows you chose, and remembers them until the import is undone', async () => {
     const source = [header, line(1, 25, 'Posted', 'Diner'), line(2, 50, 'Posted', 'Coffee'), line(2, 50, 'Posted', 'Coffee')].join('\n')
-    expect(await actions.importStatement(csvForm('first.csv', { ...newCard, leftOut: '[0, 1]' }, source))).toMatchObject({ ok: true, message: expect.stringContaining('left out 2') })
+    expect(await actions.importStatement(csvForm('first.csv', { ...newCard, leftOut: '[0, 1]' }, source))).toMatchObject({ ok: true, message: expect.stringContaining('skipped 2 you chose not to import') })
     const rows = await transactions()
     expect(rows.map(t => t.description)).toEqual(['Coffee'])
     // The one that was kept is numbered first, so the next import recognises it.
@@ -418,10 +418,24 @@ describe('checkImports and applyRecheck', () => {
     const { loadWalletData } = await import('@/lib/wallet-data')
     expect((await loadWalletData(db.getDb())).leftOutRows).toEqual([`${rows[0].accountId}|2026-09-01|debit|2500|diner`, `${rows[0].accountId}|2026-09-02|debit|5000|coffee`])
     expect((await check()).items.map(item => [item.type, item.after?.description, item.heldBecause])).toEqual([
-      ['add', 'Coffee', 'you left it out on import'],
-      ['add', 'Diner', 'you left it out on import'],
+      ['add', 'Coffee', 'you chose not to import it'],
+      ['add', 'Diner', 'you chose not to import it'],
     ])
     await actions.undoStatement(rows[0].statementId!)
+    expect(await db.getDb().select().from(db.settings)).toEqual([])
+  })
+
+  it('keeps a reversed charge out without remembering it as your choice, and keeps one you included', async () => {
+    const source = [header, line(1, 25, 'Posted', 'Diner'), line(2, 76, 'Reversed', 'Book Fair')].join('\n')
+    expect(await actions.importStatement(csvForm('first.csv', { ...newCard, leftOut: '[1]' }, source))).toMatchObject({ ok: true, message: expect.stringContaining('skipped 1 reversed') })
+    expect((await transactions()).map(t => t.description)).toEqual(['Diner'])
+    expect(await db.getDb().select().from(db.settings)).toEqual([])
+    expect((await check()).items).toEqual([])
+
+    await actions.importStatement(csvForm('second.csv', { ...newCard, accountNickname: 'Second', leftOut: '[]' }, source))
+    const kept = (await transactions()).find(t => t.description === 'Book Fair')!
+    expect((await check()).items).toEqual([])
+    await actions.undoStatement(kept.statementId!)
     expect(await db.getDb().select().from(db.settings)).toEqual([])
   })
 
