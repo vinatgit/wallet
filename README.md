@@ -26,8 +26,8 @@ sign up for and no bank login to share. Your data stays in a folder on your disk
 - **Spots new recurring charges** when you import: a subscription or bill that just started
   repeating, or a subscription whose price went up, with one tap to say you've seen it.
 - **Points out accounts that need a look**: one whose data stops well before today
-  (a statement you forgot to import), and one you haven't used for a year, with what it still
-  costs in fees.
+  (a statement you forgot to import), with a note if you haven't used it for a year and what it
+  still costs in fees.
 - **Shows whether each credit card pays for itself**: the fees it charged against the credits
   and cash back you filed under fees, with room for benefits a statement never shows.
 - **Tracks net worth**: accounts, investments, assets and liabilities at the end of each year and
@@ -146,20 +146,19 @@ account has **View transactions** and **Close account**. Closed accounts move to
 accounts** section and drop out of filters and import choices; their transactions still count.
 Each card also shows **Data through**: the last day its statements or transactions cover.
 
-**Accounts to check**, at the top of Accounts, appears only when something needs a look. The
-Accounts tab then shows a count badge, in the sidebar and on the phone's tab bar, so you see it
-from any tab:
+**Accounts to check**, at the top of Accounts, lists accounts that are **Behind**: their data ends
+more than 45 days before today. The Accounts tab then shows a count badge, in the sidebar and on
+the phone's tab bar, so you see it from any tab. Each account is measured on its own, so importing
+one never flags another. **Import statement** opens the import with that account chosen. If nothing
+happened on the account, **No new activity** marks it up to date through today, and it stays quiet
+for 45 days. An import also names any other accounts still behind.
 
-- **Behind**: the account's data ends more than 45 days before today. Each account is measured on
-  its own, so importing one never flags another. **Import statement** opens the import with that
-  account chosen. If nothing happened on the account, **No new activity** marks it up to date
-  through today, and it stays quiet for 45 days. An import also names any other accounts still
-  behind.
-- **Unused**: the account is up to date but has had none of your own activity for a year
-  (interest, fees and card payments don't count), so it asks whether to close it, and says what
-  it still charged in fees. **Keep** stops asking for a year.
+An account whose data shows a year without any activity of your own (interest, fees and card
+payments don't count) is tagged **Unused** on its card. That alone never puts it in the list, but
+when it's behind, its row also says when you last used it and what it still charged in fees. Close
+it from its card if you no longer want it.
 
-![Accounts to check: one account behind, one unused](docs/screenshots/account-check/1-accounts-to-check.png)
+![Accounts to check: two accounts behind, one of them unused](docs/screenshots/account-check/1-accounts-to-check.png)
 ![The Accounts tab's badge](docs/screenshots/account-check/3-badge.png)
 
 **Do your cards pay for themselves?** For each open credit card, over its latest 12 months:

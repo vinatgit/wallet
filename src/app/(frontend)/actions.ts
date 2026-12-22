@@ -691,17 +691,6 @@ export async function markNoNewActivity(accountId: number, through: string): Pro
   })
 }
 
-/** "Keep" on the suggestion to close an unused account: don't ask again before `until`. */
-export async function keepAccountOpen(accountId: number, until: string): Promise<ActionResult> {
-  return run(async () => {
-    const { db } = await signedIn()
-    if (!isDay(until)) throw new Error('That date isn’t valid.')
-    const account = found((await db.select().from(financialAccounts).where(eq(financialAccounts.id, accountId)))[0])
-    await db.update(financialAccounts).set({ keepOpenUntil: until }).where(eq(financialAccounts.id, accountId))
-    return { ok: true, message: `Keeping ${account.nickname} open. You won’t be asked again for a year.` }
-  })
-}
-
 const yearEndOrToday = (year: number) => {
   const today = new Date().toISOString().slice(0, 10)
   return `${year < Number(today.slice(0, 4)) ? `${year}-12-31` : today}T12:00:00.000Z`

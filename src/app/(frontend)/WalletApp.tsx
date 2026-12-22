@@ -98,7 +98,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   const today = localToday()
   const freshness = useMemo(() => accountFreshness(data.accounts, data.transactions, today), [data.accounts, data.transactions, today])
   /** Shown as a badge on the Accounts tab, so accounts that need a look aren't missed. */
-  const accountsToCheck = data.accounts.filter(account => !account.closed && (freshness.byAccount.get(account.id)?.behind || freshness.byAccount.get(account.id)?.unused)).length
+  const accountsToCheck = data.accounts.filter(account => !account.closed && freshness.byAccount.get(account.id)?.behind).length
   const accountLabel = (account: { nickname: string; lastFour: string }) => (account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname)
   const categoryOf = (id: number | null) => (id === null ? UNCATEGORIZED : categoriesById.get(id) ?? UNCATEGORIZED)
   const categoryOptions: DropdownOption[] = [

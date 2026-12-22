@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { accountFreshness, addDays, isOwnActivity, localToday, type FreshnessAccount, type FreshnessTransaction } from '@/lib/account-freshness'
 
 const account = (id: number, extra: Partial<FreshnessAccount> = {}): FreshnessAccount => ({
-  id, accountType: 'credit-card', closed: false, statementThrough: '', noActivityThrough: '', keepOpenUntil: '', ...extra,
+  id, accountType: 'credit-card', closed: false, statementThrough: '', noActivityThrough: '', ...extra,
 })
 const tx = (accountId: number, date: string, extra: Partial<FreshnessTransaction> = {}): FreshnessTransaction => ({
   accountId, date, kind: 'expense', direction: 'debit', amount: 10, description: 'SHOP', ...extra,
@@ -55,7 +55,7 @@ describe('accountFreshness', () => {
     expect(byAccount.get(2)!.behind).toBe(false)
   })
 
-  it('suggests closing an up-to-date account with no purchases for a year, and says what it still costs', () => {
+  it('labels an account with no purchases for a year as unused, with what it still costs', () => {
     const accounts = [account(1, { statementThrough: '2026-12-15' }), account(2, { noActivityThrough: '2026-12-15' })]
     const transactions = [
       tx(1, '2026-12-10'),
@@ -67,14 +67,14 @@ describe('accountFreshness', () => {
     expect(accountFreshness(accounts, transactions, today).byAccount.get(2)).toMatchObject({ unused: false, lastActivity: '2026-01-20' })
     const later = [...transactions.slice(0, 2), ...transactions.slice(3)]
     expect(accountFreshness(accounts, later, today).byAccount.get(2)).toMatchObject({ unused: true, lastActivity: '2025-01-10', feesLastYear: 95 })
-    // "Keep" holds the question back.
-    accounts[1].keepOpenUntil = '2027-12-15'
-    expect(accountFreshness(accounts, later, today).byAccount.get(2)!.unused).toBe(false)
+    // Unused is a label, not a reason to list it: the account isn't behind until its data is old.
+    expect(accountFreshness(accounts, later, today).byAccount.get(2)!.behind).toBe(false)
+    expect(accountFreshness(accounts, later, addDays(today, 46)).byAccount.get(2)).toMatchObject({ behind: true, unused: true })
   })
 
-  it("doesn't call an account unused while it's behind, or before it has a year of history", () => {
+  it("doesn't count days with no data as unused, or an account before it has a year of history", () => {
     const { byAccount } = accountFreshness(
-      [account(1, { statementThrough: '2026-12-15' }), account(2, { statementThrough: '2025-06-30' }), account(3, { statementThrough: '2026-12-15' })],
+      [account(1, { statementThrough: '2026-12-15' }), account(2, { statementThrough: '2024-06-30' }), account(3, { statementThrough: '2026-12-15' })],
       [tx(1, '2026-12-10'), tx(2, '2024-01-10'), tx(3, '2026-03-01', { kind: 'fee' })],
       today,
     )

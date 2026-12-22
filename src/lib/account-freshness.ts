@@ -17,8 +17,6 @@ export type FreshnessAccount = {
   statementThrough: string
   /** YYYY-MM-DD: you said there was no new activity up to this day ('' if never). */
   noActivityThrough: string
-  /** YYYY-MM-DD: don't suggest closing before this day ('' if never asked). */
-  keepOpenUntil: string
 }
 
 export type FreshnessTransaction = {
@@ -39,7 +37,7 @@ export type AccountFreshness = {
   behind: boolean
   /** YYYY-MM-DD: the latest purchase or payment of your own ('' if none). */
   lastActivity: string
-  /** Up to date, but nothing of your own for a year: worth asking whether to close it. */
+  /** Its data covers a year or more with nothing of your own in it. Only a label: it never lists the account by itself. */
   unused: boolean
   /** Fees charged in the year before today (so an unused card that still costs money says so). */
   feesLastYear: number
@@ -107,12 +105,12 @@ export function accountFreshness(accounts: FreshnessAccount[], transactions: Fre
     const activity = lastActivity.get(account.id) ?? ''
     const daysBehind = coveredThrough ? Math.max(0, daysBetween(coveredThrough, today)) : 0
     const behind = !account.closed && daysBehind > BEHIND_DAYS
-    // Only once its data is current (so it isn't just missing statements), and only for accounts
-    // with at least a year of history (a new account isn't "unused").
+    // Measured up to where its data ends (days you haven't imported aren't quiet days), and only
+    // for accounts with at least a year of history (a new account isn't "unused").
     const firstSeen = firstTransaction.get(account.id) ?? ''
-    const oldEnough = Boolean(firstSeen && daysBetween(firstSeen, today) >= UNUSED_DAYS)
-    const quiet = !activity || daysBetween(activity, today) >= UNUSED_DAYS
-    const unused = !account.closed && !behind && oldEnough && quiet && !(account.keepOpenUntil && account.keepOpenUntil > today)
+    const oldEnough = Boolean(firstSeen && daysBetween(firstSeen, coveredThrough) >= UNUSED_DAYS)
+    const quiet = !activity || daysBetween(activity, coveredThrough) >= UNUSED_DAYS
+    const unused = !account.closed && oldEnough && quiet
     byAccount.set(account.id, { coveredThrough, daysBehind, behind, lastActivity: activity, unused, feesLastYear: Math.max(0, Math.round((fees.get(account.id) ?? 0) * 100) / 100) })
   }
   return { today, byAccount }

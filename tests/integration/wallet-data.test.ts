@@ -23,7 +23,7 @@ describe('loadWalletData', () => {
     const d = db.getDb()
     await d.insert(db.financialAccounts).values([
       { id: 1, nickname: 'Checking', institution: 'Bank', accountType: 'checking', lastFour: '1234', active: true },
-      { id: 2, nickname: 'Old card', institution: 'Bank', accountType: 'credit-card', active: false, noActivityThrough: '2025-06-30', keepOpenUntil: '2026-06-30' },
+      { id: 2, nickname: 'Old card', institution: 'Bank', accountType: 'credit-card', active: false, noActivityThrough: '2025-06-30' },
     ])
     await d.insert(db.expenseCategories).values({ id: 3, name: 'Food', color: '#000' })
     await d.insert(db.media).values({ id: 5, alt: 'jan.csv', filename: 'jan-original.csv' })
@@ -51,9 +51,9 @@ describe('loadWalletData', () => {
 
     expect(data.accounts).toEqual([
       { id: 1, nickname: 'Checking', institution: 'Bank', accountType: 'checking', lastFour: '1234', transactionCount: 2, closed: false,
-        statementThrough: '2026-01-31', noActivityThrough: '', keepOpenUntil: '' },
+        statementThrough: '2026-01-31', noActivityThrough: '' },
       { id: 2, nickname: 'Old card', institution: 'Bank', accountType: 'credit-card', lastFour: '', transactionCount: 0, closed: true,
-        statementThrough: '', noActivityThrough: '2025-06-30', keepOpenUntil: '2026-06-30' },
+        statementThrough: '', noActivityThrough: '2025-06-30' },
     ])
     expect(data.categories).toEqual([{ id: 3, name: 'Food', color: '#000' }])
     // Newest first.
