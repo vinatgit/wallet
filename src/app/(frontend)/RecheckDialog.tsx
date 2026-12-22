@@ -12,9 +12,14 @@ import { UNCATEGORIZED_COLOR, hintFor } from './ImportDialog'
 import { Icon, KIND_LABELS, formatDay } from './ui'
 import { useMoney } from './money'
 
-type Filter = 'all' | RecheckItem['type'] | 'uncategorized' | 'left-out'
+type Filter = 'all' | RecheckItem['type'] | 'uncategorized' | 'unchanged'
 
-const TYPE_LABELS = { remove: 'Remove', add: 'Add', change: 'Change' }
+// Each row says what will happen to it, and its button offers the opposite.
+const OUTCOMES = {
+  remove: { on: 'Will be removed', off: 'Stays in Wallet', turnOff: 'Keep it', turnOn: 'Remove it' },
+  add: { on: 'Will be added', off: 'Won’t be added', turnOff: 'Don’t add', turnOn: 'Add it' },
+  change: { on: 'Will change', off: 'Stays as is', turnOff: 'Keep as is', turnOn: 'Change it' },
+}
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
@@ -48,7 +53,7 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
       if (!current) return
       if (!result.ok) return setError(result.error)
       setReview(result.review)
-      setIncluded(new Set(result.review.items.filter(item => item.include).map(item => item.id)))
+      setIncluded(new Set(result.review.items.filter(item => !item.heldBecause).map(item => item.id)))
     }, () => { if (current) setError('The imports could not be checked. Try again.') })
     return () => { current = false }
   }, [statementId])
@@ -67,15 +72,15 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
     return { item, after, uncategorized: choice === undefined ? item.uncategorized : choice === '', on: included.has(item.id) }
   }), [review, picked, included])
 
-  const count = (type: RecheckItem['type']) => rows.filter(({ item }) => item.type === type).length
+  const count = (type: RecheckItem['type']) => rows.filter(({ item, on }) => on && item.type === type).length
   const uncategorizedCount = rows.filter(row => row.uncategorized && row.on).length
-  const leftOut = rows.filter(row => !row.on).length
-  const applying = rows.length - leftOut
+  const unchanged = rows.filter(row => !row.on).length
+  const applying = rows.length - unchanged
   const spendingChange = rows.filter(row => row.on).reduce((sum, { item, after }) =>
     sum + (after ? spendValue({ ...after, reimbursed: item.reimbursed }) : 0) - (item.before ? spendValue({ ...item.before, reimbursed: item.reimbursed }) : 0), 0)
 
   const visible = rows.filter(({ item, uncategorized, on }) =>
-    filter === 'all' || (filter === 'uncategorized' ? uncategorized && on : filter === 'left-out' ? !on : item.type === filter))
+    filter === 'all' || (filter === 'uncategorized' ? uncategorized && on : filter === 'unchanged' ? !on : on && item.type === filter))
   if (filter === 'uncategorized') {
     // A merchant's rows sit together, so they can be ticked in one go.
     visible.sort((a, b) => merchantKey(a.after!.description).localeCompare(merchantKey(b.after!.description)))
@@ -106,7 +111,7 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
     setSelected(new Set())
   }
 
-  /** Picking a category for a row that was left out also includes it. */
+  /** Picking a category for a row that wasn't going to change also turns it on. */
   function setCategory(items: RecheckItem[], choice: string) {
     const categorizable = items.filter(item => item.after)
     setPicked(current => ({ ...current, ...Object.fromEntries(categorizable.map(item => [item.id, choice])) }))
@@ -164,7 +169,7 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
               ['remove', 'Remove', count('remove')],
               ['add', 'Add', count('add')],
               ['change', 'Change', count('change')],
-              ['left-out', 'Left out', leftOut],
+              ['unchanged', 'Not changing', unchanged],
             ] as const).filter(([key, , total]) => key === 'all' || key === filter || total > 0).map(([key, label, total]) => (
               <button key={key} role="tab" aria-selected={filter === key} className={`${key === 'uncategorized' && total > 0 ? 'attention' : ''} ${filter === key ? 'active' : ''}`} onClick={() => showRows(key)}>
                 {label} <span>{total}</span>
@@ -175,8 +180,8 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
           {selectedRows.length > 0 && <div className="bulk-bar wallet-import-bulk" role="region" aria-label="Selected changes">
             <strong>{selectedRows.length} selected</strong>
             {selectedRows.some(item => item.after) && <Dropdown ariaLabel="Set category for selected" options={categoryOptions} placeholder="Set category" value={NO_CHOICE} onChange={choice => setCategory(selectedRows, choice)}/>}
-            <button type="button" className="text-button" onClick={() => setInclude(selectedRows, true)}>Include</button>
-            <button type="button" className="text-button" onClick={() => setInclude(selectedRows, false)}>Leave out</button>
+            <button type="button" className="text-button" onClick={() => setInclude(selectedRows, true)}>Apply</button>
+            <button type="button" className="text-button" onClick={() => setInclude(selectedRows, false)}>Don&apos;t apply</button>
             <button type="button" className="text-button" onClick={() => setSelected(new Set())}>Clear</button>
           </div>}
 
@@ -191,7 +196,7 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
                   onChange={() => setSelected(allSelected ? new Set() : new Set(visible.map(({ item }) => item.id)))}
                   disabled={visible.length === 0}
                 /></th>
-                <th>Date</th><th>Description</th><th>What changes</th><th>Category</th><th className="amount">Amount</th><th aria-label="Include or leave out"/>
+                <th>Date</th><th>Description</th><th>What happens</th><th>Category</th><th className="amount">Amount</th><th><span className="visually-hidden">Actions</span></th>
               </tr></thead>
               <tbody>
                 {visible.length === 0 && <tr><td colSpan={7} className="wallet-muted">{filter === 'uncategorized' ? 'Every row has a category.' : 'No rows in this group.'}</td></tr>}
@@ -201,16 +206,16 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
                   const hint = item.source && picked[item.id] === undefined ? hintFor(item.source, money.whole.format(platformLimit)) : null
                   const was = item.before && after && choiceOf(item.before) !== choice ? optionOf(choiceOf(item.before))?.label : ''
                   const flags = [
-                    item.handSet && 'You set this category',
                     item.reimbursed > 0 && `Reimbursed ${money.exact.format(item.reimbursed)}`,
                     item.hasNotes && 'Has a note',
                   ].filter(Boolean)
-                  return <tr key={item.id} className={`${on ? '' : 'recheck-left-out'} ${selected.has(item.id) ? 'selected' : ''}`}>
+                  return <tr key={item.id} className={`${selected.has(item.id) ? 'selected' : ''}`}>
                     <td className="select-cell"><input type="checkbox" aria-label={`Select ${row.description} on ${formatDay(row.date)}`} checked={selected.has(item.id)} onChange={() => toggleSelected(item.id)}/></td>
                     <td>{formatDay(row.date)}</td>
                     <td>{row.description}<small className="wallet-bank-category">{accountNames.get(item.accountId)}</small></td>
                     <td>
-                      <span className={`category-tag recheck-${item.type}`}>{TYPE_LABELS[item.type]}</span>
+                      <span className={`category-tag recheck-${on ? item.type : 'off'}`}>{on ? OUTCOMES[item.type].on : OUTCOMES[item.type].off}</span>
+                      {!on && item.heldBecause && <small className="wallet-row-status">Because {item.heldBecause}</small>}
                       {changesOf(item, after).map(text => <small key={text} className="recheck-detail">{text}</small>)}
                       {item.unknownStatus && <small className="wallet-row-status">Status: {item.unknownStatus}</small>}
                       {flags.length > 0 && <small className="wallet-row-status">{flags.join(' · ')}</small>}
@@ -224,17 +229,17 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
                       {hint && <em className={`wallet-learned ${hint.filled ? '' : 'wallet-left-blank'}`} title={hint.title}>{hint.label}</em>}
                     </td>
                     <td className={`amount ${row.direction === 'credit' ? 'wallet-credit' : ''}`}><strong>{row.direction === 'credit' ? '+' : '−'}{money.exact.format(row.amount)}</strong></td>
-                    <td><button type="button" className="text-button" aria-label={`${on ? 'Leave out' : 'Include'} ${row.description} on ${formatDay(row.date)}`} onClick={() => setInclude([item], !on)}>{on ? 'Leave out' : 'Include'}</button></td>
+                    <td><button type="button" className="text-button" aria-label={`${on ? OUTCOMES[item.type].turnOff : OUTCOMES[item.type].turnOn}: ${row.description} on ${formatDay(row.date)}`} onClick={() => setInclude([item], !on)}>{on ? OUTCOMES[item.type].turnOff : OUTCOMES[item.type].turnOn}</button></td>
                   </tr>
                 })}
               </tbody>
             </table>
           </div>
-          <p className="wallet-import-footnote">Changes that would touch a category you set, a reimbursement or a note, or drop a category, start left out. A backup is saved before anything is applied.</p>
+          <p className="wallet-import-footnote">Transactions you marked reimbursed or wrote a note on aren&apos;t removed unless you say so, and a category you have isn&apos;t replaced or dropped unless you say so. A backup is saved before anything is applied.</p>
         </div>}
 
         {review && (rows.length > 0
-          ? <button className="btn primary full review-button" disabled={pending || applying === 0} onClick={submit}>{pending ? 'Applying…' : applying === 0 ? 'Nothing included' : `Apply ${plural(applying, 'change')}`}</button>
+          ? <button className="btn primary full review-button" disabled={pending || applying === 0} onClick={submit}>{pending ? 'Applying…' : applying === 0 ? 'Nothing to apply' : `Apply ${plural(applying, 'change')}`}</button>
           : <button className="btn primary full review-button" onClick={onClose}>Done</button>)}
       </section>
     </div>

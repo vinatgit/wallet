@@ -361,7 +361,7 @@ describe('checkImports and applyRecheck', () => {
     await actions.categorizeTransactions([rows[3].id], String(travel.id))
 
     const review = await check()
-    expect(review.items.map(item => [item.type, item.before?.description, item.include])).toEqual([['remove', 'Hotel', true], ['remove', 'Tickets', true]])
+    expect(review.items.map(item => [item.type, item.before?.description, item.heldBecause])).toEqual([['remove', 'Hotel', ''], ['remove', 'Tickets', '']])
     expect(await transactions()).toHaveLength(4)
 
     const include = review.items.map(item => item.id)
@@ -396,7 +396,7 @@ describe('checkImports and applyRecheck', () => {
     const rows = await transactions()
     await actions.setReimbursed(rows[1].id, 10)
     expect(await actions.applyRecheck({ statementId: null, token: review.token, include: review.items.map(item => item.id), choices: {} })).toMatchObject({ ok: false, error: expect.stringContaining('changed since') })
-    expect((await check()).items[0]).toMatchObject({ reimbursed: 10, include: false })
+    expect((await check()).items[0]).toMatchObject({ reimbursed: 10, heldBecause: 'you marked it reimbursed' })
     fs.rmSync(path.join(uploads(), (await rowsOf(db.media))[0].filename!))
     expect(await check()).toMatchObject({ items: [], filesRead: 0, unreadable: ['old.csv'] })
     expect(await transactions()).toHaveLength(2)

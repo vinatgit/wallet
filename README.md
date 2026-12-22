@@ -257,8 +257,10 @@ saved until you apply it:
 - Transactions you already have are never recategorized, even if your category rules have changed.
   Only new rows, and transfers or income that turn out to be spending, get a category from your
   rules, and each shows where it came from. **Uncategorized** lists the ones left without.
-- Changes to rows you categorized yourself, marked reimbursed or wrote a note on, and changes that
-  would drop a category, start as **Left out**. Include the ones you want.
+- Each row says what will happen to it (**Will be removed**, **Will be added**, **Will change**), with
+  a button to keep things as they are. Declined charges are removed even if you categorized them.
+- A few start under **Not changing**, with the reason: removing something you marked reimbursed or
+  wrote a note on, and changes that would replace a category you chose or drop one.
 - The database is copied to `backups/` first. If a file is missing or can't be read, its
   transactions stay as they are.
 

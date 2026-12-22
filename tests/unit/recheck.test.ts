@@ -29,14 +29,15 @@ describe('planRecheck', () => {
     expect(plan(rows, [file(1, rows.map(t => parsed('LOCAL DINER', { date: t.date })))]).items).toEqual([])
   })
 
-  it('removes declined charges, but leaves out ones you worked on', () => {
-    const tickets = parsed('TICKETS')
-    const hotel = parsed('HOTEL')
-    const rows = [saved(tickets, { categoryId: 2 }), saved(hotel, { categoryId: 2, manual: true })]
-    const { items } = plan(rows, [file(1, [], [declined(tickets), declined(hotel)])])
-    expect(items.map(item => [item.before!.description, item.type, item.reason, item.include])).toEqual([
-      ['TICKETS', 'remove', 'Declined, never charged', true],
-      ['HOTEL', 'remove', 'Declined, never charged', false],
+  it('removes declined charges even if you categorized them, but holds back reimbursed ones and notes', () => {
+    const [tickets, hotel, taxi, shoes] = ['TICKETS', 'HOTEL', 'TAXI', 'SHOES'].map(name => parsed(name))
+    const rows = [saved(tickets, { categoryId: 2 }), saved(hotel, { categoryId: 2, manual: true }), saved(taxi, { reimbursed: 5 }), saved(shoes, { notes: 'Returned?' })]
+    const { items } = plan(rows, [file(1, [], [tickets, hotel, taxi, shoes].map(declined))])
+    expect(items.map(item => [item.before!.description, item.type, item.reason, item.heldBecause])).toEqual([
+      ['TICKETS', 'remove', 'Declined, never charged', ''],
+      ['HOTEL', 'remove', 'Declined, never charged', ''],
+      ['TAXI', 'remove', 'Declined, never charged', 'you marked it reimbursed'],
+      ['SHOES', 'remove', 'Declined, never charged', 'you wrote a note on it'],
     ])
   })
 
@@ -76,12 +77,17 @@ describe('planRecheck', () => {
       saved(zelle, { kind: 'transfer' }),
       saved(own, { kind: 'expense', categoryId: 1 }),
       saved(parsed('PLAIN', { kind: 'fee' }), { kind: 'expense' }),
+      saved(parsed('VENMO CHOSEN'), { kind: 'transfer', manual: true }),
+      saved(parsed('CHOSEN FEE'), { categoryId: 2, manual: true }),
     ]
-    const { items } = plan(rows, [file(1, [fee, zelle, own, parsed('PLAIN', { kind: 'fee' })])])
+    const { items } = plan(rows, [file(1, [fee, zelle, own, parsed('PLAIN', { kind: 'fee' }), parsed('VENMO CHOSEN'), parsed('CHOSEN FEE', { kind: 'fee' })])])
     const by = Object.fromEntries(items.map(item => [item.before!.description, item]))
-    expect(by.ANNUAL).toMatchObject({ after: { kind: 'fee', categoryId: 2 }, include: true })
-    expect(by.SOMEONE).toMatchObject({ after: { kind: 'expense', categoryId: null }, uncategorized: true, include: true })
-    expect(by['MY OTHER BANK']).toMatchObject({ after: { kind: 'transfer', categoryId: null }, losesCategory: true, include: false })
+    expect(by.ANNUAL).toMatchObject({ after: { kind: 'fee', categoryId: 2 }, heldBecause: '' })
+    expect(by.SOMEONE).toMatchObject({ after: { kind: 'expense', categoryId: null }, uncategorized: true, heldBecause: '' })
+    expect(by['MY OTHER BANK']).toMatchObject({ after: { kind: 'transfer', categoryId: null }, heldBecause: 'it would lose its category' })
+    // You chose Transfer yourself. A fee that keeps your category is fine, though.
+    expect(by['VENMO CHOSEN']).toMatchObject({ heldBecause: 'you chose its category' })
+    expect(by['CHOSEN FEE']).toMatchObject({ after: { kind: 'fee', categoryId: 2 }, heldBecause: '' })
     // It was uncategorized before, so it isn't counted as newly uncategorized.
     expect(by.PLAIN).toMatchObject({ after: { kind: 'fee', categoryId: null }, uncategorized: false })
   })
@@ -90,7 +96,7 @@ describe('planRecheck', () => {
     const row = saved(parsed('DINR'), { categoryId: 1 })
     const { items } = plan([row], [file(1, [parsed('LOCAL DINER')])])
     expect(items).toHaveLength(1)
-    expect(items[0]).toMatchObject({ type: 'change', transactionId: row.id, after: { description: 'LOCAL DINER', categoryId: 1 }, include: true })
+    expect(items[0]).toMatchObject({ type: 'change', transactionId: row.id, after: { description: 'LOCAL DINER', categoryId: 1 }, heldBecause: '' })
     // Two candidates: no guessing.
     const unsure = plan([row], [file(1, [parsed('LOCAL DINER'), parsed('OTHER DINER')])])
     expect(unsure.items.map(item => item.type).sort()).toEqual(['add', 'add', 'remove'])

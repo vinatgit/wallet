@@ -44,12 +44,20 @@ export type RecheckItem = {
   handSet: boolean
   reimbursed: number
   hasNotes: boolean
-  /** It has a category now and wouldn't afterwards, because transfers and income can't. */
-  losesCategory: boolean
   /** A new or newly changed row left without a category. */
   uncategorized: boolean
-  /** Whether it's applied unless you say otherwise: not when it would touch your own work or drop a category. */
-  include: boolean
+  /**
+   * Why it isn't applied unless you say so ("you marked it reimbursed"), or '' when it is. Having
+   * chosen a category isn't a reason to keep a charge that never went through: you may well
+   * categorize everything. It only holds back a change that would replace that choice.
+   */
+  heldBecause: string
+}
+
+/** Your own work that a removal would throw away, or ''. */
+function workOn(t: TransactionData) {
+  if (t.reimbursed > 0) return 'you marked it reimbursed'
+  return t.notes === '' ? '' : 'you wrote a note on it'
 }
 
 export type RecheckPlan = { items: RecheckItem[]; filesRead: number; unreadable: string[] }
@@ -143,7 +151,7 @@ export function planRecheck(
       } else removed.push(t)
     }
 
-    for (const t of removed) items.push({ ...base(t), id: `remove:${t.id}`, type: 'remove', after: null, reason: skipReasons.get(rowKey(t)) ?? 'No longer found in the file', include: !isYours(t) })
+    for (const t of removed) items.push({ ...base(t), id: `remove:${t.id}`, type: 'remove', after: null, reason: skipReasons.get(rowKey(t)) ?? 'No longer found in the file', heldBecause: workOn(t) })
     for (const [t, { row }] of pairs) {
       const resolved = resolveImportRow({ ...row, accountId }, rules, options)
       let next: Pick<Row, 'kind' | 'categoryId'> = { kind: t.kind, categoryId: t.categoryId }
@@ -160,10 +168,11 @@ export function planRecheck(
         }
       }
       if (next.kind === t.kind && rowKey(row) === rowKey(t)) continue
-      const losesCategory = t.categoryId !== null && next.categoryId === null
+      const replaced = choiceOf(next) !== choiceOf(t)
+      const heldBecause = replaced && t.manual ? 'you chose its category' : t.categoryId !== null && next.categoryId === null ? 'it would lose its category' : replaced ? workOn(t) : ''
       items.push({
         ...base(t), id: `change:${t.id}`, type: 'change', after: rowOf(row, next), source, bankLabel, unknownStatus: row.unknownStatus ?? '',
-        losesCategory, uncategorized: choiceOf(next) === '' && choiceOf(t) !== '', include: !isYours(t) && !losesCategory,
+        uncategorized: choiceOf(next) === '' && choiceOf(t) !== '', heldBecause,
       })
     }
     for (const item of missing) {
@@ -174,7 +183,7 @@ export function planRecheck(
       items.push({
         id: `add:${accountId}|${rowKey(row)}|${expected.get(rowKey(row))!.indexOf(item)}`, type: 'add', accountId, statementId: statementId ?? statementIds[0], transactionId: null,
         before: null, after: rowOf(row, resolved), bankCategory: row.category, reason: '', source: resolved.source, bankLabel: resolved.bankLabel ?? '', unknownStatus: row.unknownStatus ?? '',
-        handSet: false, reimbursed: 0, hasNotes: false, losesCategory: false, uncategorized: choiceOf(resolved) === '', include: true,
+        handSet: false, reimbursed: 0, hasNotes: false, uncategorized: choiceOf(resolved) === '', heldBecause: '',
       })
     }
   }
@@ -198,6 +207,6 @@ function base(t: TransactionData) {
     accountId: t.accountId!, statementId: t.statementId!, transactionId: t.id,
     before: { date: t.date, description: t.description, amount: t.amount, direction: t.direction, kind: t.kind, categoryId: t.categoryId },
     bankCategory: t.bankCategory, reason: '', source: null, bankLabel: '', unknownStatus: '',
-    handSet: t.manual, reimbursed: t.reimbursed, hasNotes: t.notes !== '', losesCategory: false, uncategorized: false,
+    handSet: t.manual, reimbursed: t.reimbursed, hasNotes: t.notes !== '', uncategorized: false,
   }
 }
