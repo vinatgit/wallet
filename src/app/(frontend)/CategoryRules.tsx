@@ -7,7 +7,8 @@ import { merchantKey, platformOf } from '@/lib/similar'
 import { stripMoney } from '@/lib/money'
 import type { AccountData, CategoryData, TransactionData } from '@/lib/wallet-data'
 import type { RuleEdit } from '@/lib/learning'
-import { categorizeTransactions, removeRuleEdit, savePlatformLimit, saveRuleEdit, type ActionResult } from './actions'
+import { statusKey, statusName, type StatusLabel, type StatusLabelData } from '@/lib/status-labels'
+import { categorizeTransactions, removeRuleEdit, savePlatformLimit, saveRuleEdit, type ActionResult, saveStatusLabel } from './actions'
 import Dropdown, { type DropdownOption } from './Dropdown'
 import { useMoney } from './money'
 import { Icon, formatDay } from './ui'
@@ -27,6 +28,7 @@ type Applying = { rule: Pick<RuleEdit, 'merchant' | 'direction' | 'amountCents' 
 export default function CategoryRules({
   platformLimit,
   ruleEdits,
+  statusLabels,
   transactions,
   categories,
   accounts,
@@ -37,6 +39,8 @@ export default function CategoryRules({
 }: {
   platformLimit: number
   ruleEdits: RuleEdit[]
+  /** What you said banks' unfamiliar statuses mean. */
+  statusLabels: StatusLabelData[]
   transactions: TransactionData[]
   categories: CategoryData[]
   accounts: AccountData[]
@@ -129,6 +133,17 @@ export default function CategoryRules({
         <span>for me</span>
         <button type="submit" className="btn secondary" disabled={pending || !limitValid || limitAmount === platformLimit}>Save</button>
       </form>
+
+      {statusLabels.length > 0 && <section className="rules-statuses" aria-label="Bank statuses">
+        <strong>Bank statuses</strong>
+        {statusLabels.map(({ source, status, label }) => <div key={statusKey(source, status)}>
+          <span>“{statusName(status)}” from {source}</span>
+          <select aria-label={`What to do with ${statusName(status)} from ${source}`} value={label} disabled={pending} onChange={event => act(() => saveStatusLabel(source, status, event.target.value as StatusLabel))}>
+            <option value="import">Always import</option><option value="skip">Always skip</option>
+          </select>
+          <button type="button" className="text-button" disabled={pending} aria-label={`Remove your choice for ${statusName(status)} from ${source}`} onClick={() => act(() => saveStatusLabel(source, status, null))}>Remove</button>
+        </div>)}
+      </section>}
 
       <div className="rules-toolbar">
         <label className="rules-search"><Icon name="search" size={15}/><input type="search" placeholder="Find a merchant" aria-label="Find a merchant" value={search} onChange={event => setSearch(event.target.value)}/></label>

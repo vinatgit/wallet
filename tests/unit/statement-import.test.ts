@@ -147,7 +147,7 @@ describe('parseStatementCSV: one test per bank format', () => {
       ['2026-06-04', 'FOREIGN TRANSACTION FEE', 1.2, 'debit', 'fee'],
     ])
     expect(skipped).toEqual([
-      { line: 4, values: ['06/03/2026', 'TARGET 00012345', '-19.99', '', 'Pending'], reason: 'Pending, not posted yet', row: { date: '2026-06-03', description: 'TARGET 00012345', amount: 19.99, direction: 'debit' } },
+      { line: 4, values: ['06/03/2026', 'TARGET 00012345', '-19.99', '', 'Pending'], reason: 'Pending, not posted yet', position: 2, row: { date: '2026-06-03', description: 'TARGET 00012345', amount: 19.99, direction: 'debit' } },
     ])
   })
 
@@ -199,7 +199,10 @@ describe('parseStatementCSV: one test per bank format', () => {
       [6, 'Cancelled, never charged'],
       [7, 'Rejected, never charged'],
     ])
-    expect(transactions.map(t => [t.amount, t.unknownStatus])).toEqual([[1, undefined], [7, 'Other'], [8, 'Reversed'], [9, undefined]])
+    expect(transactions.map(t => [t.amount, t.unknownStatus])).toEqual([[1, undefined], [7, 'Other'], [8, undefined], [9, undefined]])
+    expect(transactions.map(t => t.reversed)).toEqual([undefined, undefined, { cancelledOn: null }, undefined])
+    // Where each one is in the file, so the preview can show it in its place.
+    expect(skipped.map(s => s.position)).toEqual([1, 1, 1, 1, 1])
   })
 
   it('reads headerless Robinhood bank exports (YYYY-MM-DD, description, amount)', () => {

@@ -30,8 +30,10 @@ import { currentAccount, startSession } from '@/lib/session'
 import { taxFormsFor } from '@/lib/tax-forms'
 import { deleteUpload, readUpload, saveUpload } from '@/lib/uploads'
 import { planRecheck, type RecheckPlan, type SavedStatement } from '@/lib/recheck'
+import { isLoneReversal } from '@/lib/reversed'
+import { STATUS_PREFIX, applyStatusLabels, labelsByKey, statusKey, statusName, statusSource, type StatusLabel } from '@/lib/status-labels'
 import { recurringReview, type RecurringReview } from '@/lib/recurring'
-import { PLATFORM_LIMIT_KEY, REVIEWED_PREFIX, cardBenefitsKey, loadRuleEdits, loadSettings, loadWalletData, toTransactionData, type WalletData } from '@/lib/wallet-data'
+import { PLATFORM_LIMIT_KEY, REVIEWED_PREFIX, KEPT_PREFIX, cardBenefitsKey, keptKey, leftOutKey, loadLeftOut, loadRuleEdits, loadSettings, loadStatusLabels, loadWalletData, toTransactionData, type WalletData } from '@/lib/wallet-data'
 import { accountFreshness } from '@/lib/account-freshness'
 import { KEPT_SEPARATE_PREFIX, builtInGroup } from '@/lib/merchant-groups'
 
@@ -79,6 +81,16 @@ function pickedChoices(json: string, knownCategoryIds: Set<number>) {
     picked.set(Number(index), choice)
   }
   return picked
+}
+
+/** The rows left out in the import preview, by position in the file. Anything unreadable is ignored. */
+function leftOutRows(json: string) {
+  try {
+    const parsed: unknown = JSON.parse(json || '[]')
+    return new Set(Array.isArray(parsed) ? parsed.filter(index => Number.isInteger(index)) as number[] : [])
+  } catch {
+    return new Set<number>()
+  }
 }
 
 // ---------- Statement import ----------
@@ -183,11 +195,29 @@ export async function importStatement(form: FormData): Promise<ImportResult> {
     // Categories you picked in the preview, by the row's position in the file.
     const picked = pickedChoices(text(form, 'choices'), knownCategoryIds)
     let learnedCount = 0
+    // Rows you left out in the preview, and rows whose status you always skip.
+    const leftOut = leftOutRows(text(form, 'leftOut'))
+    const leftOutKeys: string[] = []
+    // Reversed charges stay out by themselves, so they aren't remembered as your choice: a later
+    // file may have the refund too. Ones you import anyway are, so a re-check doesn't remove them.
+    let reversedSkipped = 0
+    const keptKeys: string[] = []
+    const labels = labelsByKey(await loadStatusLabels(db))
+    let labelSkipped = 0
 
     const occurrences = new Map<string, number>()
     const newRows: Array<typeof transactions.$inferInsert> = []
     let duplicates = 0
     for (const [index, row] of rows.entries()) {
+      if (row.unknownStatus && labels.get(statusKey(statusSource(preview), row.unknownStatus)) === 'skip') {
+        labelSkipped += 1
+        continue
+      }
+      if (leftOut.has(index)) {
+        if (isLoneReversal(row)) reversedSkipped += 1
+        else leftOutKeys.push(rowKey(row))
+        continue
+      }
       // Identical rows within one file are legitimate (two coffees, same day), so number them.
       const baseKey = `${accountId}|${rowKey(row)}`
       const occurrence = (occurrences.get(baseKey) ?? 0) + 1
@@ -197,6 +227,7 @@ export async function importStatement(form: FormData): Promise<ImportResult> {
         duplicates += 1
         continue
       }
+      if (isLoneReversal(row)) keptKeys.push(rowKey(row))
 
       const choice = picked.get(index)
       const resolved = resolveImportRow({ ...row, accountId }, rules, { categoryIds, platformLimit, edits })
@@ -224,6 +255,9 @@ export async function importStatement(form: FormData): Promise<ImportResult> {
     try {
       await db.transaction(async tx => {
         for (let start = 0; start < newRows.length; start += 200) await tx.insert(transactions).values(newRows.slice(start, start + 200))
+        // Remembered, so an overlapping statement or a re-check doesn't bring them back.
+        if (leftOutKeys.length) await tx.insert(settings).values({ key: leftOutKey(statement.id), value: JSON.stringify(leftOutKeys) })
+        if (keptKeys.length) await tx.insert(settings).values({ key: keptKey(statement.id), value: JSON.stringify(keptKeys) })
       })
     } catch (error) {
       await db.update(statements).set({ status: 'failed', importedCount: 0 }).where(eq(statements.id, statement.id))
@@ -233,12 +267,14 @@ export async function importStatement(form: FormData): Promise<ImportResult> {
 
     await db
       .update(statements)
-      .set({ status: 'imported', importedCount: imported, skippedCount: preview.skippedRows + duplicates })
+      .set({ status: 'imported', importedCount: imported, skippedCount: preview.skippedRows + duplicates + labelSkipped + reversedSkipped + leftOutKeys.length })
       .where(eq(statements.id, statement.id))
 
     const parts = [`Imported ${imported} transaction${imported === 1 ? '' : 's'}`]
     if (learnedCount) parts.push(`${learnedCount} categorized from your past choices`)
     if (duplicates) parts.push(`skipped ${duplicates} already imported`)
+    if (leftOutKeys.length) parts.push(`skipped ${leftOutKeys.length} you chose not to import`)
+    if (reversedSkipped) parts.push(`skipped ${reversedSkipped} reversed`)
     const wallet = await loadWalletData(db)
     return { ok: true, message: `${parts.join(', ')}.${stillBehind(wallet, accountId)}`, review: recurringReview(wallet.transactions, wallet.reviewedCharges) }
   })
@@ -349,6 +385,7 @@ export async function undoStatement(statementId: number): Promise<ActionResult> 
     const removed = await db.transaction(async tx => {
       const rows = await tx.delete(transactions).where(eq(transactions.statementId, statementId)).returning({ id: transactions.id })
       await tx.delete(statements).where(eq(statements.id, statementId))
+      await tx.delete(settings).where(inArray(settings.key, [leftOutKey(statementId), keptKey(statementId)]))
       if (file) await tx.delete(media).where(eq(media.id, file.id))
       return rows.length
     })
@@ -364,14 +401,18 @@ export async function undoStatement(statementId: number): Promise<ActionResult> 
 export type RecheckReview = RecheckPlan & { token: string }
 
 async function buildRecheck(db: Database, userName: string, statementId: number | null): Promise<RecheckReview> {
-  const [rows, statementRows, mediaRows, categories, { platformLimit }, ruleEdits] = await Promise.all([
+  const [rows, statementRows, mediaRows, categories, { platformLimit }, ruleEdits, statusLabels, leftOut, kept] = await Promise.all([
     db.select().from(transactions).orderBy(asc(transactions.id)),
     db.select().from(statements).where(eq(statements.status, 'imported')).orderBy(asc(statements.id)),
     db.select().from(media),
     db.select().from(expenseCategories),
     loadSettings(db),
     loadRuleEdits(db),
+    loadStatusLabels(db),
+    loadLeftOut(db),
+    loadLeftOut(db, KEPT_PREFIX),
   ])
+  const labels = labelsByKey(statusLabels)
   const fileNames = new Map(mediaRows.map(row => [row.id, row.filename]))
   const holderNames = [userName, ...holderNamesFromText(rows.map(row => row.description))].filter(Boolean)
   const files: SavedStatement[] = await Promise.all(statementRows.map(async statement => {
@@ -379,11 +420,11 @@ async function buildRecheck(db: Database, userName: string, statementId: number 
     const source = filename ? await readUpload(filename) : null
     let parsed: SavedStatement['parsed'] = null
     try {
-      if (source !== null) parsed = parseStatementCSV(source, statement.displayName, { holderNames })
+      if (source !== null) parsed = applyStatusLabels(parseStatementCSV(source, statement.displayName, { holderNames }), labels)
     } catch {
       // Left as unreadable, so its transactions are kept as they are.
     }
-    return { id: statement.id, accountId: statement.accountId, name: statement.displayName, parsed }
+    return { id: statement.id, accountId: statement.accountId, name: statement.displayName, parsed, leftOut: leftOut.get(statement.id), kept: kept.get(statement.id) }
   }))
   if (statementId !== null) found(files.find(file => file.id === statementId))
 
@@ -622,6 +663,19 @@ export async function keepMerchantsSeparate(key: string, keep = true): Promise<A
     if (keep) await db.insert(settings).values({ key: settingKey, value: '1' }).onConflictDoNothing()
     else await db.delete(settings).where(eq(settings.key, settingKey))
     return { ok: true }
+  })
+}
+
+/** Remembers whether a bank's rows with this status are imported or skipped; null forgets it. */
+export async function saveStatusLabel(source: string, status: string, label: StatusLabel | null): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    if (!source.trim() || !status.trim()) throw new Error('Choose a status.')
+    if (label !== null && label !== 'import' && label !== 'skip') throw new Error('Choose to import or skip these rows.')
+    const key = `${STATUS_PREFIX}${statusKey(source, status)}`
+    if (label === null) await db.delete(settings).where(eq(settings.key, key))
+    else await db.insert(settings).values({ key, value: label }).onConflictDoUpdate({ target: settings.key, set: { value: label } })
+    return { ok: true, message: label === null ? `Wallet will ask about “${statusName(status)}” again.` : 'Saved. Use Re-check past imports to apply it to earlier files.' }
   })
 }
 

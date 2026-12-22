@@ -238,9 +238,14 @@ offered as one-tap suggestions.
 
 Before anything is saved, a preview shows every row with its type and suggested category,
 which you can change there,
-plus any rows that will be skipped and why (declined, failed or canceled charges, pending,
-incomplete, balance lines). **Check status** lists rows whose bank status Wallet doesn't know, such
-as "Other" or "Reversed"; they're imported, because many are real charges.
+and says how many won't be imported. Those are greyed out with the reason, and **Not importing** lists
+them on their own: declined, failed or canceled charges, pending rows, balance lines, rows that can't
+be read, and ones you chose not to import. A "Reversed" charge is imported only when the file also has
+the refund that cancels it out; otherwise it isn't, unless you choose **Include**. To keep other rows
+out, tick them and choose **Don't import**; that's remembered for later statements for that account. **Check status** lists rows whose bank status Wallet doesn't know, such as
+"Other", and what else the file shows about them, such as a matching refund. They're imported, because many are real charges, unless you choose **Always
+skip**. That choice (or **Always import**) is remembered for that bank, and listed under **Category
+rules**, where you can change or remove it.
 **Uncategorized** counts the rows still without a category and lists them by merchant. Tick rows to
 set their category together, with **Undo**; you can also import with some left uncategorized. Imports
 never create categories. The original file is kept in `uploads/` in your data folder, and rows already imported
@@ -261,6 +266,7 @@ saved until you apply it:
   a button to keep things as they are. Declined charges are removed even if you categorized them.
 - A few start under **Not changing**, with the reason: removing something you marked reimbursed or
   wrote a note on, and changes that would replace a category you chose or drop one.
+  Rows you chose not to import start there too.
 - The database is copied to `backups/` first. If a file is missing or can't be read, its
   transactions stay as they are.
 

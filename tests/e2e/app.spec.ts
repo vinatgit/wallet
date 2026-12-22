@@ -531,15 +531,60 @@ test('an import skips declined charges and points out statuses it doesn’t know
       '2026-09-01,10:00:00,Jane Tester,25.00,0,,Posted,Purchase,Local Diner,Local Diner',
       '2026-09-02,10:00:00,Jane Tester,310.00,0,,Declined,Purchase,Concert Tickets,Concert Tickets',
       '2026-09-03,10:00:00,Jane Tester,50.00,0,,Other,Fee,Annual Subscription,Annual Subscription',
+      '2026-09-04,10:00:00,Jane Tester,76.20,0,,Reversed,Purchase,Book Fair,Book Fair',
+      '2026-09-06,10:00:00,Jane Tester,-76.20,0,,Posted,Refund,Book Fair,Book Fair',
+      '2026-09-08,10:00:00,Jane Tester,41.00,0,,Reversed,Purchase,Toy Shop,Toy Shop',
     ].join('\n')),
   })
-  await expect(dialog.getByRole('tab', { name: /^All/ })).toHaveText('All 2')
-  await dialog.getByRole('tab', { name: /Check status/ }).click()
-  await expect(dialog.locator('tbody tr')).toHaveCount(1)
-  await expect(dialog.locator('tbody tr')).toContainText('Status: Other')
-  await dialog.getByRole('tab', { name: /Skipped/ }).click()
-  await expect(dialog.locator('tbody tr')).toContainText('Declined, never charged')
-  await dialog.getByRole('button', { name: 'Close' }).click()
+  const tab = (name: RegExp) => dialog.getByRole('tab', { name })
+  const rows = dialog.locator('.wallet-import-table tbody tr')
+  await expect(tab(/^All/)).toHaveText('All 6')
+  // Every row is listed, in the file's order. Only what isn't plain gets a note.
+  await expect(rows.nth(1)).toContainText('Concert TicketsNot importing: declined')
+  await expect(rows.nth(2)).not.toContainText('Status')
+  await expect(rows.nth(3)).toContainText('Reversed, cancelled out by the refund on Sep 6, 2026')
+  await expect(rows.nth(5)).toContainText('Toy ShopNot importing: reversed')
+  // The reason is summed up first, then given row by row.
+  await expect(dialog).toContainText('2 rows won\'t be imported: 1 declined, 1 reversed.')
+  await dialog.getByRole('button', { name: 'See why' }).click()
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText('Concert Tickets')
+  await expect(rows.first()).toContainText('The bank says this charge didn’t go through')
+  await tab(/Check status/).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Status: Other. No refund or repeat of it in this file')
+
+  // Say what "Other" means at this bank, then take it back.
+  const other = dialog.getByRole('group', { name: 'Rows marked Other' })
+  await other.getByRole('button', { name: 'Always skip' }).click()
+  await expect(other).toContainText('Always skipped')
+  await expect(tab(/Not importing/)).toHaveText('Not importing 3')
+  await other.getByRole('button', { name: 'Undo' }).click()
+  await other.getByRole('button', { name: 'Always import' }).click()
+  await expect(other).toContainText('Always imported')
+  await tab(/^All/).click()
+  await expect(rows).toHaveCount(6)
+  await expect(tab(/Check status/)).toBeHidden()
+
+  // You can choose not to import a row.
+  await dialog.locator('#import-account').selectOption('new')
+  await dialog.getByLabel('Nickname').fill('Status card')
+  await dialog.getByLabel('Institution').fill('Robinhood')
+  await dialog.getByRole('checkbox', { name: /^Select Local Diner/ }).check()
+  await dialog.getByRole('button', { name: 'Don\'t import', exact: true }).click()
+  await expect(dialog.getByRole('row', { name: /Local Diner/ })).toContainText('Not importing: you chose not to import this')
+  await expect(tab(/Not importing/)).toHaveText('Not importing 3')
+  await dialog.getByRole('button', { name: 'Import 3 transactions' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText(/Imported 3 transactions, skipped 1 you chose not to import, skipped 1 reversed/)).toBeVisible()
+
+  // The choice is listed with the category rules, where it can be removed.
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Category rules' }).click()
+  const statuses = page.getByRole('region', { name: 'Bank statuses' })
+  await expect(statuses).toContainText('“Other” from Robinhood')
+  await statuses.getByRole('button', { name: /^Remove your choice/ }).click()
+  await expect(statuses).toBeHidden()
 })
 
 test('a rule you add in Category rules can update past transactions, and be removed', async ({ page }) => {

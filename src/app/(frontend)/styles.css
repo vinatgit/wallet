@@ -1998,3 +1998,32 @@ tr.selected td { background: #f4f7f5; }
   .import-row { grid-template-columns: auto minmax(0, 1fr) auto; }
   .import-row .wallet-import-actions { grid-column: 2 / -1; }
 }
+
+/* What to do with bank statuses Wallet doesn't know, in the import preview and Category rules. */
+.status-labels, .rules-statuses { padding: 12px 14px; background: #f6f5f1; border-radius: 10px; font-size: 12px; color: #4d5c61; margin: 0 0 10px; }
+.status-labels p { margin: 0 0 6px; font-size: 12px; }
+.status-labels > div, .rules-statuses > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 5px 0; }
+.status-labels > div > span, .rules-statuses > div > span { margin-right: auto; }
+.status-labels em { font-style: normal; color: #3f7a6c; }
+.rules-statuses select { border: 1px solid #e4e1d9; border-radius: 8px; padding: 6px 8px; font: inherit; background: #fff; }
+.wallet-import-table tr.row-left-out td:not(:last-child):not(.select-cell):not(:nth-child(3)) { opacity: 0.45; }
+.wallet-import-table tr.row-left-out td:nth-child(3) { color: #7c898d; }
+/* Rows an import leaves behind, and why. */
+.import-not-importing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; margin: 0 0 10px; padding: 10px 14px; background: #f6f5f1; border-radius: 10px; font-size: 12px; color: #4d5c61; }
+.wallet-import-table .import-reason { white-space: normal; min-width: 220px; }
+.import-reason strong, .import-reason small { display: block; }
+.import-reason small { margin-top: 2px; font-size: 11px; color: #758287; }
+.wallet-import-table .wallet-row-status { white-space: normal; max-width: 340px; }
+@media (max-width: 760px) {
+  /* The reason goes under the description, so it's read without scrolling sideways. */
+  .not-importing-table table, .not-importing-table tbody { display: block; width: 100%; min-width: 0; }
+  .not-importing-table thead { display: none; }
+  .not-importing-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 12px; border-bottom: 1px solid #ebeae5; }
+  .not-importing-table tr:last-child { border-bottom: 0; }
+  .wallet-import-table.not-importing-table td { padding: 0; border: 0; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .not-importing-table td:nth-child(1) { grid-area: 1 / 1; font-size: 11px; }
+  .not-importing-table td:nth-child(2) { grid-area: 2 / 1; }
+  .not-importing-table td:nth-child(3) { grid-area: 3 / 1 / auto / -1; }
+  .not-importing-table td:nth-child(4) { grid-area: 2 / 2; }
+  .not-importing-table td:nth-child(5) { grid-area: 1 / 2; text-align: right; }
+}
