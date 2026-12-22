@@ -238,10 +238,11 @@ offered as one-tap suggestions.
 
 Before anything is saved, a preview shows every row with its type and suggested category,
 which you can change there,
-plus any rows that will be skipped and why (declined, failed or canceled charges, pending,
-incomplete, balance lines). **Leave out** drops a single row; it starts left out in later statements
+and says how many won't be imported. **Not importing** lists each of those with the reason: declined,
+failed or canceled charges, pending rows, balance lines, rows that can't be read, and ones you left
+out. To leave rows out, tick them and choose **Leave out**; they start left out in later statements
 for that account too. **Check status** lists rows whose bank status Wallet doesn't know, such as
-"Other" or "Reversed". They're imported, because many are real charges, unless you choose **Always
+"Other" or "Reversed", and what else the file shows about them, such as a matching refund. They're imported, because many are real charges, unless you choose **Always
 skip**. That choice (or **Always import**) is remembered for that bank, and listed under **Category
 rules**, where you can change or remove it.
 **Uncategorized** counts the rows still without a category and lists them by merchant. Tick rows to

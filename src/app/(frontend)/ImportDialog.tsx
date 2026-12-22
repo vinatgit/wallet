@@ -9,6 +9,7 @@ import { editsByKey, learnFromHistory, resolveImportRow, type LearnedSource, typ
 import type { AccountData, CategoryData, TransactionData } from '@/lib/wallet-data'
 import { merchantKey } from '@/lib/similar'
 import type { RecurringReview } from '@/lib/recurring'
+import { countGroups, explainSkipped, statusEvidence, type NotImported } from '@/lib/import-reasons'
 import { labelsByKey, skipReason, statusKey, statusName, statusSource, type StatusLabel, type StatusLabelData } from '@/lib/status-labels'
 import { importStatement, saveStatusLabel } from './actions'
 import ChargeReview from './ChargeReview'
@@ -16,7 +17,7 @@ import Dropdown, { NO_CHOICE, type DropdownOption } from './Dropdown'
 import { Icon, KIND_LABELS, formatDay } from './ui'
 import { useMoney } from './money'
 
-type RowFilter = 'all' | ParsedTransaction['kind'] | 'uncategorized' | 'status' | 'left-out' | 'duplicate' | 'skipped'
+type RowFilter = 'all' | ParsedTransaction['kind'] | 'uncategorized' | 'status' | 'not-importing' | 'duplicate'
 
 const MAX_SIZE = 10 * 1024 * 1024
 
@@ -186,11 +187,9 @@ export default function ImportDialog({
     let learnedCount = 0
     let uncategorizedCount = 0
     let statusCount = 0
-    let leftOutCount = 0
     let newCount = 0
-    for (const { row, duplicate, adding, out, unlabelled, resolved, choice, hint } of annotated) {
+    for (const { row, duplicate, adding, unlabelled, resolved, choice, hint } of annotated) {
       if (duplicate) duplicateCount += 1
-      if (out) leftOutCount += 1
       if (!adding) continue
       newCount += 1
       byKind[resolved.kind] += 1
@@ -199,12 +198,12 @@ export default function ImportDialog({
       if (unlabelled) statusCount += 1
       if (isSpendingKind(resolved.kind)) spending += row.direction === 'debit' ? row.amount : -row.amount
     }
-    return { byKind, spending, duplicateCount, learnedCount, uncategorizedCount, statusCount, leftOutCount, newCount }
+    return { byKind, spending, duplicateCount, learnedCount, uncategorizedCount, statusCount, newCount }
   }, [annotated])
 
   const visibleRows = useMemo(() => {
     if (filter === 'all') return annotated.filter(item => !item.statusSkipped)
-    if (filter === 'left-out') return annotated.filter(item => item.out)
+    if (filter === 'not-importing') return []
     if (filter === 'duplicate') return annotated.filter(item => item.duplicate)
     if (filter === 'status') return annotated.filter(item => item.adding && item.unlabelled)
     if (filter !== 'uncategorized') return annotated.filter(item => item.adding && item.resolved.kind === filter)
@@ -228,10 +227,21 @@ export default function ImportDialog({
     }
     return [...found].map(([key, item]) => ({ key, ...item, label: labels.get(key) }))
   }, [annotated, labels, source])
-  const skippedRows: Array<SkippedRow & { key: string }> = [
-    ...skipped.map(row => ({ ...row, key: `line-${row.line}` })),
-    ...annotated.filter(item => item.statusSkipped).map(({ row, index }) => ({ key: `row-${index}`, line: 0, values: [row.date, row.description, money.exact.format(row.amount)], reason: skipReason(row.unknownStatus!) })),
-  ]
+  const leftOutReason = (index: number) => (leftOut[index] ? 'You left this out' : 'You left this out of an earlier import')
+  // Every row that won't be imported, with the reason. Rows already in Wallet have their own list.
+  const notImporting: Array<NotImported & { key: string; row?: SkippedRow['row']; raw?: string; index?: number }> = [
+    ...skipped.map(item => ({ ...explainSkipped(item), key: `line-${item.line}`, row: item.row, raw: `Line ${item.line}: ${item.values.filter(Boolean).join(' · ') || '(empty)'}` })),
+    ...annotated.filter(item => item.statusSkipped).map(({ row, index }) => ({ key: `row-${index}`, row, group: `marked “${statusName(row.unknownStatus!)}”`, reason: skipReason(row.unknownStatus!), detail: 'You can change this under Category rules.' })),
+    ...annotated.filter(item => item.out).map(({ row, index }) => ({ key: `row-${index}`, row, index, group: 'left out by you', reason: leftOutReason(index), detail: 'It will start left out if another statement has it too.' })),
+  ].sort((a, b) => (a.row?.date ?? '').localeCompare(b.row?.date ?? ''))
+
+  /** What else the file shows about a row with an unfamiliar status. */
+  function evidenceFor(row: ParsedTransaction) {
+    const evidence = statusEvidence(row, rows)
+    if (evidence?.type === 'opposite') return `The same amount ${row.direction === 'debit' ? 'came back' : 'was charged'} on ${formatDay(evidence.date)}, so importing both cancels out.`
+    if (evidence) return `The same ${row.direction === 'debit' ? 'charge' : 'credit'} is also in this file on ${formatDay(evidence.date)}, so this may be a failed attempt.`
+    return 'No refund or repeat of it in this file, so it looks real.'
+  }
   const allSelected = selectedRows.length > 0 && selectedRows.length === selectable.length
 
   function showRows(next: RowFilter) {
@@ -370,9 +380,8 @@ export default function ImportDialog({
               ['fee', 'Fees', summary.byKind.fee],
               ['transfer', 'Transfers', summary.byKind.transfer],
               ['income', 'Income', summary.byKind.income],
-              ['left-out', 'Left out', summary.leftOutCount],
+              ['not-importing', 'Not importing', notImporting.length],
               ['duplicate', 'Already imported', summary.duplicateCount],
-              ['skipped', 'Skipped', skippedRows.length],
             ] as const).filter(([key, , count]) => key === 'all' || key === filter || count > 0).map(([key, label, count]) => (
               <button key={key} role="tab" aria-selected={filter === key} className={`${(key === 'uncategorized' || key === 'status') && count > 0 ? 'attention' : ''} ${filter === key ? 'active' : ''}`} onClick={() => showRows(key)}>
                 {label} <span>{count}</span>
@@ -404,15 +413,25 @@ export default function ImportDialog({
             </>}
           </div>}
 
-          {filter === 'skipped'
-            ? <div className="wallet-import-table">
+          {filter === 'all' && notImporting.length > 0 && <p className="import-not-importing">
+            <span><strong>{notImporting.length} row{notImporting.length === 1 ? '' : 's'} won&apos;t be imported:</strong> {countGroups(notImporting.map(item => item.group))}.</span>
+            <button type="button" className="text-button" onClick={() => showRows('not-importing')}>See why</button>
+          </p>}
+
+          {filter === 'not-importing'
+            ? <div className="wallet-import-table not-importing-table">
               <table>
-                <thead><tr><th>Line</th><th>Reason</th><th>Row contents</th></tr></thead>
-                <tbody>{skippedRows.map(row => <tr key={row.key}>
-                  <td>{row.line || ''}</td>
-                  <td className="wallet-skip-reason">{row.reason}</td>
-                  <td className="wallet-raw-row">{row.values.filter(Boolean).join(' · ') || '(empty)'}</td>
-                </tr>)}</tbody>
+                <thead><tr><th>Date</th><th>Description</th><th>Why it isn&apos;t imported</th><th className="amount">Amount</th><th><span className="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                  {notImporting.length === 0 && <tr><td colSpan={5} className="wallet-muted">Every row will be imported.</td></tr>}
+                  {notImporting.map(({ key, row, raw, reason, detail, index }) => <tr key={key}>
+                    <td>{row ? formatDay(row.date) : '—'}</td>
+                    <td>{row ? row.description : <span className="wallet-raw-row">{raw}</span>}</td>
+                    <td className="import-reason"><strong>{reason}</strong><small>{detail}</small></td>
+                    <td className={`amount ${row?.direction === 'credit' ? 'wallet-credit' : ''}`}>{row ? <strong>{row.direction === 'credit' ? '+' : '−'}{money.exact.format(row.amount)}</strong> : '—'}</td>
+                    <td>{index !== undefined && <button type="button" className="text-button" aria-label={`Include ${row!.description} on ${formatDay(row!.date)}`} onClick={() => leaveOut([index], false)}>Include</button>}</td>
+                  </tr>)}
+                </tbody>
               </table>
             </div>
             : <div className="wallet-import-table">
@@ -430,7 +449,7 @@ export default function ImportDialog({
                   {visibleRows.map(({ row, index, duplicate, out, unlabelled, resolved, choice, hint }) => <tr key={index} className={duplicate ? 'wallet-duplicate' : `${out ? 'row-left-out' : ''} ${selected.has(index) ? 'selected' : ''}`}>
                     <td className="select-cell">{!duplicate && <input type="checkbox" aria-label={`Select ${row.description} on ${formatDay(row.date)}`} checked={selected.has(index)} onChange={() => toggleSelected(index)}/>}</td>
                     <td>{formatDay(row.date)}</td>
-                    <td>{row.description}{duplicate && <em> · already imported</em>}{!duplicate && unlabelled && <small className="wallet-row-status">Status: {row.unknownStatus}</small>}</td>
+                    <td>{row.description}{duplicate && <em> · already imported</em>}{!duplicate && !out && unlabelled && <small className="wallet-row-status">Status: {row.unknownStatus}{filter === 'status' && <>. {evidenceFor(row)}</>}</small>}{out && <small className="wallet-row-status">Not importing: {leftOutReason(index).toLowerCase()}</small>}</td>
                     <td><span className="category-tag">{KIND_LABELS[resolved.kind]}</span></td>
                     <td>
                       {duplicate
@@ -447,14 +466,12 @@ export default function ImportDialog({
                       {hint && <em className={`wallet-learned ${hint.filled ? '' : 'wallet-left-blank'}`} title={hint.title}>{hint.label}</em>}
                     </td>
                     <td className={`amount ${row.direction === 'credit' ? 'wallet-credit' : ''}`}><strong>{row.direction === 'credit' ? '+' : '−'}{money.exact.format(row.amount)}</strong></td>
-                    <td>{!duplicate && <button type="button" className="text-button" aria-label={`${out ? 'Include' : 'Leave out'} ${row.description} on ${formatDay(row.date)}`} onClick={() => leaveOut([index], !out)}>{out ? 'Include' : 'Leave out'}</button>}</td>
+                    <td>{!duplicate && (out || unlabelled) && <button type="button" className="text-button" aria-label={`${out ? 'Include' : 'Leave out'} ${row.description} on ${formatDay(row.date)}`} onClick={() => leaveOut([index], !out)}>{out ? 'Include' : 'Leave out'}</button>}</td>
                   </tr>)}
                 </tbody>
               </table>
             </div>}
           <p className="wallet-import-footnote">
-            {skippedRows.length > 0 && <>{skippedRows.length} row{skippedRows.length === 1 ? '' : 's'} will be skipped (see <button className="text-button" onClick={() => showRows('skipped')}>Skipped</button>). </>}
-            {summary.leftOutCount > 0 && <>{summary.leftOutCount} row{summary.leftOutCount === 1 ? ' is' : 's are'} left out, and will start left out if another statement has {summary.leftOutCount === 1 ? 'it' : 'them'} too. </>}
             {summary.duplicateCount > 0 && <>{summary.duplicateCount} row{summary.duplicateCount === 1 ? ' is' : 's are'} already in this account and won&apos;t be added again. </>}
             {summary.learnedCount > 0 && <>{summary.learnedCount} row{summary.learnedCount === 1 ? ' is' : 's are'} categorized from your past choices (marked ↺). </>}
             Spending counts purchases and fees, minus credits.
