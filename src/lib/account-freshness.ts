@@ -1,11 +1,10 @@
-// Which accounts are behind the others, and which look unused.
+// Which accounts are out of date, and which look unused.
 //
-// You import statements every few months, so "behind" is measured against your most up-to-date
-// account, not against today: right after an import, an account whose data stops well before the
-// others probably needs its statement imported (or has had no new activity, which you can say with
-// one tap). Between imports nothing is flagged, because every account is equally old.
+// "Behind" is measured against today, each account on its own: one whose data stops well before
+// today needs its statement imported (or has had no new activity, which you can say with one tap).
+// Importing one account therefore never changes whether another is flagged.
 
-/** An account is behind when its data ends more than this many days before your most up-to-date account's. */
+/** An account is behind when its data ends more than this many days before today. */
 export const BEHIND_DAYS = 45
 /** An account looks unused after this many days without a purchase or payment of your own. */
 export const UNUSED_DAYS = 365
@@ -35,20 +34,20 @@ export type FreshnessTransaction = {
 export type AccountFreshness = {
   /** YYYY-MM-DD: the last day this account's data covers ('' if it has none). */
   coveredThrough: string
-  /** Whole days its data ends before your most up-to-date account's. */
+  /** Whole days its data ends before today. */
   daysBehind: number
   behind: boolean
   /** YYYY-MM-DD: the latest purchase or payment of your own ('' if none). */
   lastActivity: string
   /** Up to date, but nothing of your own for a year: worth asking whether to close it. */
   unused: boolean
-  /** Fees charged in the year before `reference` (so an unused card that still costs money says so). */
+  /** Fees charged in the year before today (so an unused card that still costs money says so). */
   feesLastYear: number
 }
 
 export type FreshnessReport = {
-  /** YYYY-MM-DD: how far your most up-to-date open account goes ('' if none have data). */
-  reference: string
+  /** YYYY-MM-DD: the day the accounts were measured against. */
+  today: string
   byAccount: Map<number, AccountFreshness>
 }
 
@@ -56,6 +55,11 @@ const DAY = 24 * 60 * 60 * 1000
 const time = (day: string) => Date.parse(`${day}T00:00:00Z`)
 const daysBetween = (from: string, to: string) => Math.round((time(to) - time(from)) / DAY)
 const later = (a: string, b: string) => (b > a ? b : a)
+
+/** Today's date on this computer, as YYYY-MM-DD. */
+export function localToday(now = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
 
 /** Adds whole days to a YYYY-MM-DD date. */
 export const addDays = (day: string, days: number) => new Date(time(day) + days * DAY).toISOString().slice(0, 10)
@@ -72,7 +76,7 @@ export function isOwnActivity(t: FreshnessTransaction, accountType: string): boo
   return true
 }
 
-export function accountFreshness(accounts: FreshnessAccount[], transactions: FreshnessTransaction[]): FreshnessReport {
+export function accountFreshness(accounts: FreshnessAccount[], transactions: FreshnessTransaction[], today = localToday()): FreshnessReport {
   const types = new Map(accounts.map(account => [account.id, account.accountType]))
   const lastTransaction = new Map<number, string>()
   const firstTransaction = new Map<number, string>()
@@ -89,30 +93,27 @@ export function accountFreshness(accounts: FreshnessAccount[], transactions: Fre
     account.id,
     [account.statementThrough, account.noActivityThrough, lastTransaction.get(account.id) ?? ''].reduce(later, ''),
   ]))
-  const reference = accounts.filter(account => !account.closed).reduce((max, account) => later(max, covered.get(account.id)!), '')
 
-  const yearStart = reference ? addDays(reference, -UNUSED_DAYS) : ''
+  const yearStart = addDays(today, -UNUSED_DAYS)
   const fees = new Map<number, number>()
-  if (reference) {
-    for (const t of transactions) {
-      if (t.accountId === null || t.kind !== 'fee' || t.date <= yearStart || t.date > reference) continue
-      fees.set(t.accountId, (fees.get(t.accountId) ?? 0) + (t.direction === 'debit' ? t.amount : -t.amount))
-    }
+  for (const t of transactions) {
+    if (t.accountId === null || t.kind !== 'fee' || t.date <= yearStart || t.date > today) continue
+    fees.set(t.accountId, (fees.get(t.accountId) ?? 0) + (t.direction === 'debit' ? t.amount : -t.amount))
   }
 
   const byAccount = new Map<number, AccountFreshness>()
   for (const account of accounts) {
     const coveredThrough = covered.get(account.id)!
     const activity = lastActivity.get(account.id) ?? ''
-    const daysBehind = reference && coveredThrough ? Math.max(0, daysBetween(coveredThrough, reference)) : 0
+    const daysBehind = coveredThrough ? Math.max(0, daysBetween(coveredThrough, today)) : 0
     const behind = !account.closed && daysBehind > BEHIND_DAYS
     // Only once its data is current (so it isn't just missing statements), and only for accounts
     // with at least a year of history (a new account isn't "unused").
     const firstSeen = firstTransaction.get(account.id) ?? ''
-    const oldEnough = Boolean(reference && firstSeen && daysBetween(firstSeen, reference) >= UNUSED_DAYS)
-    const quiet = !activity || daysBetween(activity, reference) >= UNUSED_DAYS
-    const unused = !account.closed && !behind && oldEnough && quiet && !(account.keepOpenUntil && account.keepOpenUntil > reference)
+    const oldEnough = Boolean(firstSeen && daysBetween(firstSeen, today) >= UNUSED_DAYS)
+    const quiet = !activity || daysBetween(activity, today) >= UNUSED_DAYS
+    const unused = !account.closed && !behind && oldEnough && quiet && !(account.keepOpenUntil && account.keepOpenUntil > today)
     byAccount.set(account.id, { coveredThrough, daysBehind, behind, lastActivity: activity, unused, feesLastYear: Math.max(0, Math.round((fees.get(account.id) ?? 0) * 100) / 100) })
   }
-  return { reference, byAccount }
+  return { today, byAccount }
 }

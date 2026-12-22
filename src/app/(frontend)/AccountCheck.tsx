@@ -9,7 +9,7 @@ import { formatDay } from './ui'
 type Act = (action: () => Promise<ActionResult>, onSuccess?: () => void) => void
 
 /**
- * Accounts that need a look: ones whose data stops well before your other accounts' (import the
+ * Accounts that need a look: ones whose data stops well before today (import the
  * statement, or say there was no new activity), and up-to-date ones you haven't used for a year
  * (close it, or keep it and don't be asked again for a year). Shows nothing when all is well.
  */
@@ -26,14 +26,13 @@ export default function AccountCheck({ accounts, report, act, pending, onImport 
   const open = accounts.filter(account => !account.closed)
   const behind = open.filter(account => report.byAccount.get(account.id)?.behind)
   const unused = open.filter(account => report.byAccount.get(account.id)?.unused)
-  if (!report.reference || (!behind.length && !unused.length)) return null
+  if (!behind.length && !unused.length) return null
   const count = behind.length + unused.length
 
   return <section className="panel account-check" aria-label="Accounts to check">
     <div className="account-check-heading">
       <p className="section-label">ACCOUNTS TO CHECK</p>
       <h3>{count} account{count === 1 ? ' needs' : 's need'} a look</h3>
-      <span>Your most up-to-date account goes to {formatDay(report.reference)}.</span>
     </div>
     <ul>
       {behind.map(account => {
@@ -41,11 +40,11 @@ export default function AccountCheck({ accounts, report, act, pending, onImport 
         return <li key={account.id}>
           <div>
             <strong>{label(account)} <span className="account-flag behind">Behind</span></strong>
-            <span>{info.coveredThrough ? `Data through ${formatDay(info.coveredThrough)}, ${info.daysBehind} days behind.` : 'No data yet.'} Import its statement, or mark it if nothing new happened.</span>
+            <span>{info.coveredThrough ? `Data through ${formatDay(info.coveredThrough)}, ${info.daysBehind} days ago.` : 'No data yet.'} Import its statement, or mark it if nothing new happened.</span>
           </div>
           <div className="account-check-actions">
             <button type="button" className="btn secondary" onClick={() => onImport(account.id)}>Import statement</button>
-            <button type="button" className="btn secondary" disabled={pending} onClick={() => act(() => markNoNewActivity(account.id, report.reference))}>No new activity</button>
+            <button type="button" className="btn secondary" disabled={pending} onClick={() => act(() => markNoNewActivity(account.id, report.today))}>No new activity</button>
           </div>
         </li>
       })}
@@ -63,7 +62,7 @@ export default function AccountCheck({ accounts, report, act, pending, onImport 
           </div>
           <div className="account-check-actions">
             <button type="button" className="btn secondary" disabled={pending} onClick={() => act(() => setAccountClosed(account.id, true))}>Close account</button>
-            <button type="button" className="btn secondary" disabled={pending} onClick={() => act(() => keepAccountOpen(account.id, addDays(report.reference, 365)))}>Keep</button>
+            <button type="button" className="btn secondary" disabled={pending} onClick={() => act(() => keepAccountOpen(account.id, addDays(report.today, 365)))}>Keep</button>
           </div>
         </li>
       })}

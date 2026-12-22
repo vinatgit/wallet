@@ -25,9 +25,9 @@ sign up for and no bank login to share. Your data stays in a folder on your disk
   can be marked reimbursed, in full or in part.
 - **Spots new recurring charges** when you import: a subscription or bill that just started
   repeating, or a subscription whose price went up, with one tap to say you've seen it.
-- **Points out accounts that need a look**: one whose data stops well behind your other
-  accounts (a statement you forgot to import), and one you haven't used for a year, with what it
-  still costs in fees.
+- **Points out accounts that need a look**: one whose data stops well before today
+  (a statement you forgot to import), and one you haven't used for a year, with what it still
+  costs in fees.
 - **Shows whether each credit card pays for itself**: the fees it charged against the credits
   and cash back you filed under fees, with room for benefits a statement never shows.
 - **Tracks net worth**: accounts, investments, assets and liabilities at the end of each year and
@@ -150,12 +150,11 @@ Each card also shows **Data through**: the last day its statements or transactio
 Accounts tab then shows a count badge, in the sidebar and on the phone's tab bar, so you see it
 from any tab:
 
-- **Behind**: the account's data ends more than 45 days before your most up-to-date account's.
-  It's measured against your latest import, not today, so nothing is flagged between imports.
-  **Import statement** opens the import with that account chosen. If nothing happened on the
-  account, **No new activity** marks it up to date through your latest import (a quiet account
-  comes back each time the others move ahead, one tap per import). An import also names any
-  accounts still behind.
+- **Behind**: the account's data ends more than 45 days before today. Each account is measured on
+  its own, so importing one never flags another. **Import statement** opens the import with that
+  account chosen. If nothing happened on the account, **No new activity** marks it up to date
+  through today, and it stays quiet for 45 days. An import also names any other accounts still
+  behind.
 - **Unused**: the account is up to date but has had none of your own activity for a year
   (interest, fees and card payments don't count), so it asks whether to close it, and says what
   it still charged in fees. **Keep** stops asking for a year.

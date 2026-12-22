@@ -4,7 +4,7 @@ import ProfileMenu from './ProfileMenu'
 import { EditAccountDialog, ProfileDialog } from './SettingsDialogs'
 import CategoryRules from './CategoryRules'
 import AccountCheck from './AccountCheck'
-import { accountFreshness } from '@/lib/account-freshness'
+import { accountFreshness, localToday } from '@/lib/account-freshness'
 import CardValues from './CardValues'
 import { MerchantPanel, TopMerchants } from './Merchants'
 import MerchantGroups from './MerchantGroups'
@@ -94,8 +94,9 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   const accountsById = useMemo(() => new Map(data.accounts.map(account => [account.id, account])), [data.accounts])
   const openAccounts = useMemo(() => data.accounts.filter(account => !account.closed), [data.accounts])
   const closedAccounts = useMemo(() => data.accounts.filter(account => account.closed), [data.accounts])
-  /** Which accounts are behind the others, or look unused (see src/lib/account-freshness.ts). */
-  const freshness = useMemo(() => accountFreshness(data.accounts, data.transactions), [data.accounts, data.transactions])
+  /** Which accounts are out of date, or look unused (see src/lib/account-freshness.ts). */
+  const today = localToday()
+  const freshness = useMemo(() => accountFreshness(data.accounts, data.transactions, today), [data.accounts, data.transactions, today])
   /** Shown as a badge on the Accounts tab, so accounts that need a look aren't missed. */
   const accountsToCheck = data.accounts.filter(account => !account.closed && (freshness.byAccount.get(account.id)?.behind || freshness.byAccount.get(account.id)?.unused)).length
   const accountLabel = (account: { nickname: string; lastFour: string }) => (account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname)

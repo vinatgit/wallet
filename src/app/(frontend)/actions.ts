@@ -238,14 +238,14 @@ export async function importStatement(form: FormData): Promise<ImportResult> {
     if (learnedCount) parts.push(`${learnedCount} categorized from your past choices`)
     if (duplicates) parts.push(`skipped ${duplicates} already imported`)
     const wallet = await loadWalletData(db)
-    return { ok: true, message: `${parts.join(', ')}.${stillBehind(wallet)}`, review: recurringReview(wallet.transactions, wallet.reviewedCharges) }
+    return { ok: true, message: `${parts.join(', ')}.${stillBehind(wallet, accountId)}`, review: recurringReview(wallet.transactions, wallet.reviewedCharges) }
   })
 }
 
-/** After an import: the other accounts whose data now lags, as a sentence to add to the message ('' if none). */
-function stillBehind(data: WalletData): string {
+/** After an import: the other accounts whose data is out of date, as a sentence to add to the message ('' if none). */
+function stillBehind(data: WalletData, importedAccountId: number | null): string {
   const { byAccount } = accountFreshness(data.accounts, data.transactions)
-  const behind = data.accounts.filter(account => !account.closed && byAccount.get(account.id)?.behind)
+  const behind = data.accounts.filter(account => account.id !== importedAccountId && !account.closed && byAccount.get(account.id)?.behind)
   if (!behind.length) return ''
   const day = (value: string) => new Date(`${value}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
   const names = behind.slice(0, 3).map(account => `${account.nickname} (through ${day(byAccount.get(account.id)!.coveredThrough)})`)
@@ -680,7 +680,7 @@ export async function setAccountClosed(accountId: number, closed: boolean): Prom
 
 const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
 
-/** "No new activity": the account had nothing new up to `through` (your latest import), so it isn't behind. */
+/** "No new activity": the account had nothing new up to `through` (the day you said so), so it isn't behind. */
 export async function markNoNewActivity(accountId: number, through: string): Promise<ActionResult> {
   return run(async () => {
     const { db } = await signedIn()
