@@ -24,6 +24,8 @@ export type SkippedRow = {
 export type StatementPreview = {
   fileName: string
   format: string
+  /** The bank that made the file, when its columns say so; otherwise ''. */
+  institution: string
   accountType: 'Bank account' | 'Credit card'
   totalRows: number
   validRows: number
@@ -137,7 +139,7 @@ export function holderNamesFromText(texts: Iterable<string>): string[] {
 const nameWords = (text: string) => text.toLowerCase().split(/[\s,]+/).filter(word => word.length > 1 && /^[a-z.'-]+$/.test(word))
 
 type Style = 'card' | 'bank'
-type Layout = { format: string; style: Style; outflowSign: 1 | -1 }
+type Layout = { format: string; institution?: string; style: Style; outflowSign: 1 | -1 }
 
 // Phrases that identify a row's direction, used to work out the sign convention of plain
 // Date/Description/Amount exports (Amex makes charges positive; Robinhood makes them negative).
@@ -221,22 +223,23 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
 
   let layout: Layout
   if (headerless) layout = inferLayout(dataRows.map(({ cells }) => ({ text: (cells[1] ?? '').toLowerCase(), amount: parseAmount(cells[2] ?? '') })), 'bank')
-  else if (has('Details', 'Posting Date', 'Description', 'Amount', 'Type', 'Balance')) layout = { format: 'Chase checking', style: 'bank', outflowSign: -1 }
-  else if (has('Transaction Date', 'Post Date', 'Description', 'Category', 'Type', 'Amount')) layout = { format: 'Chase credit card', style: 'card', outflowSign: -1 }
-  else if (has('Date', 'Description', 'Amount', 'Extended Details', 'Category')) layout = { format: 'American Express', style: 'card', outflowSign: 1 }
+  else if (has('Details', 'Posting Date', 'Description', 'Amount', 'Type', 'Balance')) layout = { format: 'Chase checking', institution: 'Chase', style: 'bank', outflowSign: -1 }
+  else if (has('Transaction Date', 'Post Date', 'Description', 'Category', 'Type', 'Amount')) layout = { format: 'Chase credit card', institution: 'Chase', style: 'card', outflowSign: -1 }
+  else if (has('Date', 'Description', 'Amount', 'Extended Details', 'Category')) layout = { format: 'American Express', institution: 'American Express', style: 'card', outflowSign: 1 }
   // Bank of America credit cards (including Alaska Airlines / Atmos): purchases negative.
-  else if (has('Posted Date', 'Reference Number', 'Payee', 'Amount')) layout = { format: 'Bank of America credit card', style: 'card', outflowSign: -1 }
-  else if (has('Date', 'Description', 'Amount', 'Running Bal.')) layout = { format: 'Bank of America checking', style: 'bank', outflowSign: -1 }
+  else if (has('Posted Date', 'Reference Number', 'Payee', 'Amount')) layout = { format: 'Bank of America credit card', institution: 'Bank of America', style: 'card', outflowSign: -1 }
+  else if (has('Date', 'Description', 'Amount', 'Running Bal.')) layout = { format: 'Bank of America checking', institution: 'Bank of America', style: 'bank', outflowSign: -1 }
   // Wells Fargo credit cards: purchases negative, payments and credits positive.
-  else if (has('Date', 'Description', 'Amount', 'Check #', 'Status')) layout = { format: 'Wells Fargo', style: 'card', outflowSign: -1 }
+  else if (has('Date', 'Description', 'Amount', 'Check #', 'Status')) layout = { format: 'Wells Fargo', institution: 'Wells Fargo', style: 'card', outflowSign: -1 }
   // Citi (including Costco and American Airlines cards): separate Debit and Credit columns.
-  else if (splitAmounts && has('Date', 'Description')) layout = { format: 'Citi', style: 'card', outflowSign: -1 }
-  else if (has('Transaction Date', 'Posted Date', 'Description', 'Amount', 'Raw Merchant Name')) layout = { format: 'Bilt', style: 'card', outflowSign: 1 }
-  else if (has('Date', 'Cardholder', 'Amount', 'Points', 'Type', 'Merchant')) layout = { format: 'Robinhood credit card', style: 'card', outflowSign: 1 }
+  // Other banks use those columns too, so only Citi's Status column makes the bank certain.
+  else if (splitAmounts && has('Date', 'Description')) layout = { format: 'Citi', institution: has('Status') ? 'Citi' : '', style: 'card', outflowSign: -1 }
+  else if (has('Transaction Date', 'Posted Date', 'Description', 'Amount', 'Raw Merchant Name')) layout = { format: 'Bilt', institution: 'Bilt', style: 'card', outflowSign: 1 }
+  else if (has('Date', 'Cardholder', 'Amount', 'Points', 'Type', 'Merchant')) layout = { format: 'Robinhood credit card', institution: 'Robinhood', style: 'card', outflowSign: 1 }
   else if (descriptionColumns.length && has('Amount')) {
     layout = inferLayout(dataRows.map(({ cells }) => ({ text: descriptionOf(cells).toLowerCase(), amount: parseAmount(get(cells, 'Amount')) })), 'card')
   } else throw new Error('This CSV format is not recognized yet. Map its date, description, and amount columns first.')
-  const { format, style, outflowSign } = layout
+  const { format, institution = '', style, outflowSign } = layout
   const accountType: StatementPreview['accountType'] = style === 'card' ? 'Credit card' : 'Bank account'
 
   // Whose accounts these are: from ACH details ("INDN:AGGARWAL,VINAYAK"), cardholder columns, and the caller.
@@ -335,6 +338,7 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
   const preview: StatementPreview = {
     fileName,
     format,
+    institution,
     accountType,
     totalRows: dataRows.length,
     validRows: transactions.length,

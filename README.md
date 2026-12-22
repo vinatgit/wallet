@@ -232,6 +232,12 @@ Accounts. Recognised CSV exports:
 - Any other file with date, description and amount columns (the sign convention is worked
   out from the rows)
 
+Choose the file, then the account it's for. Wallet never picks the account for you: most banks'
+files don't say which account they're from. When it recognises the bank, your accounts there are
+offered as one-tap suggestions.
+
+![Choosing the account for a statement](docs/screenshots/import-account/1-choose-account.png)
+
 Before anything is saved, a preview shows every row with its type and suggested category,
 which you can change there,
 plus any rows that will be skipped and why (pending, incomplete, balance lines). Imports
