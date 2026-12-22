@@ -98,11 +98,18 @@ describe('planRecheck', () => {
     expect(by.ANNUAL).toMatchObject({ after: { kind: 'fee', categoryId: 2 }, heldBecause: '' })
     expect(by.SOMEONE).toMatchObject({ after: { kind: 'expense', categoryId: null }, uncategorized: true, heldBecause: '' })
     expect(by['MY OTHER BANK']).toMatchObject({ after: { kind: 'transfer', categoryId: null }, heldBecause: 'it would lose its category' })
-    // You chose Transfer yourself. A fee that keeps your category is fine, though.
-    expect(by['VENMO CHOSEN']).toMatchObject({ heldBecause: 'you chose its category' })
+    // You chose Transfer yourself, so there's nothing to point out. A fee keeps the category you chose.
+    expect(by['VENMO CHOSEN']).toBeUndefined()
     expect(by['CHOSEN FEE']).toMatchObject({ after: { kind: 'fee', categoryId: 2 }, heldBecause: '' })
     // It was uncategorized before, so it isn't counted as newly uncategorized.
     expect(by.PLAIN).toMatchObject({ after: { kind: 'fee', categoryId: null }, uncategorized: false })
+  })
+
+  it('says nothing about a type that only differs because of the category you chose', () => {
+    const cashout = parsed('VENMO CASHOUT', { direction: 'credit', kind: 'transfer' })
+    expect(plan([saved(cashout, { kind: 'refund', categoryId: 2, manual: true })], [file(1, [cashout])]).items).toEqual([])
+    // Not your choice: an older version of the import read it as income.
+    expect(plan([saved(cashout, { kind: 'income' })], [file(1, [cashout])]).items).toMatchObject([{ type: 'change', after: { kind: 'transfer' }, heldBecause: '' }])
   })
 
   it('follows a transaction whose description is now read differently, keeping its category', () => {

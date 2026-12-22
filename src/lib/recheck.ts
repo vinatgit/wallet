@@ -1,4 +1,4 @@
-import { choiceOf, isSpendingKind } from './categorize'
+import { applyChoice, choiceOf, isSpendingKind } from './categorize'
 import { resolveImportRow, type LearnedRules, type LearnedSource, type ResolveOptions } from './learning'
 import { REVERSED_REASON, pairReversed } from './reversed'
 import { rowKey, type ParsedTransaction, type SkippedRow } from './statement-import'
@@ -54,7 +54,7 @@ export type RecheckItem = {
   /**
    * Why it isn't applied unless you say so ("you marked it reimbursed"), or '' when it is. Having
    * chosen a category isn't a reason to keep a charge that never went through: you may well
-   * categorize everything. It only holds back a change that would replace that choice.
+   * categorize everything.
    */
   heldBecause: string
 }
@@ -185,8 +185,11 @@ export function planRecheck(
       let next: Pick<Row, 'kind' | 'categoryId'> = { kind: t.kind, categoryId: t.categoryId }
       let source: LearnedSource | null = null
       let bankLabel = ''
+      // A category you chose also sets the type (a Venmo cashout filed under Entertainment is no
+      // longer a transfer), so only what's left after applying your choice is a difference.
+      if (t.manual) next = applyChoice(row, choiceOf(t))
       // The type differs because the file is read differently, not because a rule set it.
-      if (t.kind !== row.kind && t.kind !== resolved.kind) {
+      else if (t.kind !== row.kind && t.kind !== resolved.kind) {
         if (!isSpendingKind(row.kind)) next = { kind: row.kind, categoryId: null }
         else if (isSpendingKind(t.kind) || t.categoryId !== null) next = { kind: row.kind, categoryId: t.categoryId }
         else {
@@ -197,7 +200,7 @@ export function planRecheck(
       }
       if (next.kind === t.kind && rowKey(row) === rowKey(t)) continue
       const replaced = choiceOf(next) !== choiceOf(t)
-      const heldBecause = replaced && t.manual ? 'you chose its category' : t.categoryId !== null && next.categoryId === null ? 'it would lose its category' : replaced ? workOn(t) : ''
+      const heldBecause = t.categoryId !== null && next.categoryId === null ? 'it would lose its category' : replaced ? workOn(t) : ''
       items.push({
         ...base(t), id: `change:${t.id}`, type: 'change', after: rowOf(row, next), source, bankLabel, unknownStatus: row.unknownStatus ?? '',
         uncategorized: choiceOf(next) === '' && choiceOf(t) !== '', heldBecause,
