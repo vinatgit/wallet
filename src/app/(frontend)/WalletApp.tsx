@@ -1095,6 +1095,8 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
         transactions={data.transactions}
         platformLimit={data.settings.platformLimit}
         ruleEdits={data.ruleEdits}
+        statusLabels={data.statusLabels}
+        leftOutRows={data.leftOutRows}
         holderName={userName}
         onClose={() => setImportOpen(false)}
         onFinished={message => setNotice({ type: 'ok', text: message })}
@@ -1149,7 +1151,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
         pending={pending}
         onClose={() => { setMerchantGroupsFor(undefined); setNotice(null) }}
       />}
-      {showCategoryRules && <CategoryRules platformLimit={data.settings.platformLimit} ruleEdits={data.ruleEdits} transactions={data.transactions} categories={data.categories} accounts={data.accounts} notice={notice} act={act} pending={pending} onClose={() => { setShowCategoryRules(false); setNotice(null) }}/>}
+      {showCategoryRules && <CategoryRules platformLimit={data.settings.platformLimit} ruleEdits={data.ruleEdits} statusLabels={data.statusLabels} transactions={data.transactions} categories={data.categories} accounts={data.accounts} notice={notice} act={act} pending={pending} onClose={() => { setShowCategoryRules(false); setNotice(null) }}/>}
       {editingAccount && <EditAccountDialog account={editingAccount} onClose={() => setEditingAccount(null)} act={act} pending={pending}/>}
     </div>
   )

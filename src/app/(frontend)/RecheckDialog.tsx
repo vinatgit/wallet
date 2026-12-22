@@ -131,8 +131,7 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
 
   /** What's different about a row, in words. */
   function changesOf({ before, after, type, reason }: RecheckItem, shown: RecheckItem['after']) {
-    if (type === 'remove') return [reason]
-    if (!before || !after || !shown) return ['Missing from Wallet']
+    if (type !== 'change' || !before || !after || !shown) return [reason]
     const parts: string[] = []
     if (before.kind !== shown.kind) parts.push(`${KIND_LABELS[before.kind]} → ${KIND_LABELS[shown.kind]}`)
     if (before.description !== after.description) parts.push(`Was “${before.description}”`)
@@ -235,7 +234,7 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
               </tbody>
             </table>
           </div>
-          <p className="wallet-import-footnote">Transactions you marked reimbursed or wrote a note on aren&apos;t removed unless you say so, and a category you have isn&apos;t replaced or dropped unless you say so. A backup is saved before anything is applied.</p>
+          <p className="wallet-import-footnote">Transactions you marked reimbursed or wrote a note on aren&apos;t removed unless you say so, and a category you have isn&apos;t replaced or dropped unless you say so. Rows you left out on import stay out too. A backup is saved before anything is applied.</p>
         </div>}
 
         {review && (rows.length > 0

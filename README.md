@@ -239,8 +239,11 @@ offered as one-tap suggestions.
 Before anything is saved, a preview shows every row with its type and suggested category,
 which you can change there,
 plus any rows that will be skipped and why (declined, failed or canceled charges, pending,
-incomplete, balance lines). **Check status** lists rows whose bank status Wallet doesn't know, such
-as "Other" or "Reversed"; they're imported, because many are real charges.
+incomplete, balance lines). **Leave out** drops a single row; it starts left out in later statements
+for that account too. **Check status** lists rows whose bank status Wallet doesn't know, such as
+"Other" or "Reversed". They're imported, because many are real charges, unless you choose **Always
+skip**. That choice (or **Always import**) is remembered for that bank, and listed under **Category
+rules**, where you can change or remove it.
 **Uncategorized** counts the rows still without a category and lists them by merchant. Tick rows to
 set their category together, with **Undo**; you can also import with some left uncategorized. Imports
 never create categories. The original file is kept in `uploads/` in your data folder, and rows already imported
@@ -261,6 +264,7 @@ saved until you apply it:
   a button to keep things as they are. Declined charges are removed even if you categorized them.
 - A few start under **Not changing**, with the reason: removing something you marked reimbursed or
   wrote a note on, and changes that would replace a category you chose or drop one.
+  Rows you left out on import start there too.
 - The database is copied to `backups/` first. If a file is missing or can't be read, its
   transactions stay as they are.
 

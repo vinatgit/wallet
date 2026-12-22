@@ -390,6 +390,41 @@ describe('checkImports and applyRecheck', () => {
     expect(after[0].externalId).toBe(diner.externalId)
   })
 
+  it('remembers what a bank status means, for imports and re-checks', async () => {
+    const source = [header, line(1, 25, 'Posted', 'Diner'), line(2, 50, 'Other', 'Subscription')].join('\n')
+    await actions.importStatement(csvForm('first.csv', newCard, source))
+    expect(await transactions()).toHaveLength(2)
+    expect((await check()).items).toEqual([])
+
+    expect(await actions.saveStatusLabel('Robinhood', 'Other', 'skip')).toMatchObject({ ok: true })
+    expect((await check()).items.map(item => [item.type, item.before?.description, item.reason])).toEqual([['remove', 'Subscription', 'You always skip “Other”']])
+    await actions.importStatement(csvForm('second.csv', { ...newCard, accountNickname: 'Second' }, source))
+    expect((await transactions()).map(t => t.description)).toEqual(['Diner', 'Diner', 'Subscription'])
+
+    // Another bank's "Other" isn't affected, and taking it back imports them again.
+    expect(await actions.saveStatusLabel('Robinhood', 'other', null)).toMatchObject({ ok: true })
+    expect(await actions.saveStatusLabel('Citi', 'Other', 'skip')).toMatchObject({ ok: true })
+    expect((await check()).items.map(item => [item.type, item.after?.description])).toEqual([['add', 'Subscription']])
+    expect(await actions.saveStatusLabel('Citi', 'Other', 'maybe' as never)).toMatchObject({ ok: false })
+  })
+
+  it('leaves out the rows you chose, and remembers them until the import is undone', async () => {
+    const source = [header, line(1, 25, 'Posted', 'Diner'), line(2, 50, 'Posted', 'Coffee'), line(2, 50, 'Posted', 'Coffee')].join('\n')
+    expect(await actions.importStatement(csvForm('first.csv', { ...newCard, leftOut: '[0, 1]' }, source))).toMatchObject({ ok: true, message: expect.stringContaining('left out 2') })
+    const rows = await transactions()
+    expect(rows.map(t => t.description)).toEqual(['Coffee'])
+    // The one that was kept is numbered first, so the next import recognises it.
+    expect(rows[0].externalId).toMatch(/\|1$/)
+    const { loadWalletData } = await import('@/lib/wallet-data')
+    expect((await loadWalletData(db.getDb())).leftOutRows).toEqual([`${rows[0].accountId}|2026-09-01|debit|2500|diner`, `${rows[0].accountId}|2026-09-02|debit|5000|coffee`])
+    expect((await check()).items.map(item => [item.type, item.after?.description, item.heldBecause])).toEqual([
+      ['add', 'Coffee', 'you left it out on import'],
+      ['add', 'Diner', 'you left it out on import'],
+    ])
+    await actions.undoStatement(rows[0].statementId!)
+    expect(await db.getDb().select().from(db.settings)).toEqual([])
+  })
+
   it('refuses a review made from older data, and keeps rows whose file is gone', async () => {
     await importWithOldBug([line(1, 25, 'Posted', 'Diner'), line(2, 310, 'Declined', 'Tickets')])
     const review = await check()

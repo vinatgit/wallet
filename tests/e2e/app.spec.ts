@@ -533,13 +533,45 @@ test('an import skips declined charges and points out statuses it doesn’t know
       '2026-09-03,10:00:00,Jane Tester,50.00,0,,Other,Fee,Annual Subscription,Annual Subscription',
     ].join('\n')),
   })
-  await expect(dialog.getByRole('tab', { name: /^All/ })).toHaveText('All 2')
-  await dialog.getByRole('tab', { name: /Check status/ }).click()
-  await expect(dialog.locator('tbody tr')).toHaveCount(1)
-  await expect(dialog.locator('tbody tr')).toContainText('Status: Other')
-  await dialog.getByRole('tab', { name: /Skipped/ }).click()
-  await expect(dialog.locator('tbody tr')).toContainText('Declined, never charged')
-  await dialog.getByRole('button', { name: 'Close' }).click()
+  const tab = (name: RegExp) => dialog.getByRole('tab', { name })
+  const rows = dialog.locator('.wallet-import-table tbody tr')
+  await expect(tab(/^All/)).toHaveText('All 2')
+  await tab(/Skipped/).click()
+  await expect(rows).toContainText('Declined, never charged')
+  await tab(/Check status/).click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Status: Other')
+
+  // Say what "Other" means at this bank, then take it back.
+  const other = dialog.getByRole('group', { name: 'Rows marked Other' })
+  await other.getByRole('button', { name: 'Always skip' }).click()
+  await expect(other).toContainText('Always skipped')
+  await expect(tab(/^All/)).toHaveText('All 1')
+  await expect(tab(/Skipped/)).toHaveText('Skipped 2')
+  await other.getByRole('button', { name: 'Undo' }).click()
+  await other.getByRole('button', { name: 'Always import' }).click()
+  await expect(other).toContainText('Always imported')
+  await tab(/^All/).click()
+  await expect(rows).toHaveCount(2)
+  await expect(tab(/Check status/)).toBeHidden()
+
+  // One row can be left out on its own.
+  await dialog.locator('#import-account').selectOption('new')
+  await dialog.getByLabel('Nickname').fill('Status card')
+  await dialog.getByLabel('Institution').fill('Robinhood')
+  await dialog.getByRole('button', { name: /^Leave out Local Diner/ }).click()
+  await expect(tab(/^Left out/)).toHaveText('Left out 1')
+  await dialog.getByRole('button', { name: 'Import 1 transaction' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText(/Imported 1 transaction, left out 1/)).toBeVisible()
+
+  // The choice is listed with the category rules, where it can be removed.
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Category rules' }).click()
+  const statuses = page.getByRole('region', { name: 'Bank statuses' })
+  await expect(statuses).toContainText('“Other” from Robinhood')
+  await statuses.getByRole('button', { name: /^Remove your choice/ }).click()
+  await expect(statuses).toBeHidden()
 })
 
 test('a rule you add in Category rules can update past transactions, and be removed', async ({ page }) => {

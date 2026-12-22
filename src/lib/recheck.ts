@@ -20,6 +20,8 @@ export type SavedStatement = {
   name: string
   /** What the file holds when read today, or null when it's missing or can't be read. */
   parsed: { transactions: ParsedTransaction[]; skipped: SkippedRow[] } | null
+  /** Rows (by rowKey) you left out when you imported it. */
+  leftOut?: string[]
 }
 
 export type RecheckItem = {
@@ -34,7 +36,7 @@ export type RecheckItem = {
   after: Row | null
   /** The bank's own category label, for a new row. */
   bankCategory: string
-  /** Why the row goes, e.g. "Declined, never charged". */
+  /** Why the row goes, e.g. "Declined, never charged", or why a missing one is missing. */
   reason: string
   /** Where a newly filled in category came from (see src/lib/learning.ts). */
   source: LearnedSource | null
@@ -180,10 +182,11 @@ export function planRecheck(
       const { row, statementIds } = item
       if (statementId !== null && !statementIds.includes(statementId)) continue
       const resolved = resolveImportRow({ ...row, accountId }, rules, options)
+      const leftOut = accountFiles.some(file => statementIds.includes(file.id) && file.leftOut?.includes(rowKey(row)))
       items.push({
         id: `add:${accountId}|${rowKey(row)}|${expected.get(rowKey(row))!.indexOf(item)}`, type: 'add', accountId, statementId: statementId ?? statementIds[0], transactionId: null,
-        before: null, after: rowOf(row, resolved), bankCategory: row.category, reason: '', source: resolved.source, bankLabel: resolved.bankLabel ?? '', unknownStatus: row.unknownStatus ?? '',
-        handSet: false, reimbursed: 0, hasNotes: false, uncategorized: choiceOf(resolved) === '', heldBecause: '',
+        before: null, after: rowOf(row, resolved), bankCategory: row.category, reason: 'Missing from Wallet', source: resolved.source, bankLabel: resolved.bankLabel ?? '', unknownStatus: row.unknownStatus ?? '',
+        handSet: false, reimbursed: 0, hasNotes: false, uncategorized: choiceOf(resolved) === '', heldBecause: leftOut ? 'you left it out on import' : '',
       })
     }
   }

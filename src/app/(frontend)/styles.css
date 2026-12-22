@@ -1998,3 +1998,12 @@ tr.selected td { background: #f4f7f5; }
   .import-row { grid-template-columns: auto minmax(0, 1fr) auto; }
   .import-row .wallet-import-actions { grid-column: 2 / -1; }
 }
+
+/* What to do with bank statuses Wallet doesn't know, in the import preview and Category rules. */
+.status-labels, .rules-statuses { padding: 12px 14px; background: #f6f5f1; border-radius: 10px; font-size: 12px; color: #4d5c61; margin: 0 0 10px; }
+.status-labels p { margin: 0 0 6px; font-size: 12px; }
+.status-labels > div, .rules-statuses > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 5px 0; }
+.status-labels > div > span, .rules-statuses > div > span { margin-right: auto; }
+.status-labels em { font-style: normal; color: #3f7a6c; }
+.rules-statuses select { border: 1px solid #e4e1d9; border-radius: 8px; padding: 6px 8px; font: inherit; background: #fff; }
+.wallet-import-table tr.row-left-out td:not(:last-child):not(.select-cell) { opacity: 0.45; }

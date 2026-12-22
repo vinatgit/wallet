@@ -1,6 +1,7 @@
 import { asc, desc, eq, max } from 'drizzle-orm'
 import { admins, categoryRules, merchantGroups, expenseCategories, financialAccounts, holdingBalances, holdings, settings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
 import { defaultPlatformLimit, type RuleEdit } from './learning'
+import { readStatusLabel, type StatusLabelData } from './status-labels'
 import { KEPT_SEPARATE_PREFIX, type MerchantGroupEdit } from './merchant-groups'
 
 // Plain, serializable shapes passed from the server page to the client dashboard.
@@ -107,6 +108,10 @@ export type WalletData = {
   merchantGroups: MerchantGroupEdit[]
   /** Merchant group suggestions you chose to keep separate, by suggestionKey. */
   keptSeparate: string[]
+  /** What you said banks' unfamiliar statuses mean (see src/lib/status-labels.ts). */
+  statusLabels: StatusLabelData[]
+  /** Rows you left out of an import, as "<account id>|<rowKey>", so they start left out next time too. */
+  leftOutRows: string[]
 }
 
 export type SettingsData = {
@@ -143,6 +148,24 @@ export async function loadReviewedCharges(db: Database): Promise<Record<string, 
 
 /** The settings key prefix that remembers "Got it" on a recurring charge. */
 export const REVIEWED_PREFIX = 'recurringReviewed:'
+
+/** What you said banks' unfamiliar statuses mean. */
+export async function loadStatusLabels(db: Database): Promise<StatusLabelData[]> {
+  return (await db.select().from(settings)).map(readStatusLabel).filter(label => label !== null)
+}
+
+/** The settings key holding the rows (rowKey) you left out of an import. */
+export const LEFT_OUT_PREFIX = 'importLeftOut:'
+export const leftOutKey = (statementId: Id) => `${LEFT_OUT_PREFIX}${statementId}`
+
+/** The rows you left out of each import, by statement id. */
+export async function loadLeftOut(db: Database): Promise<Map<Id, string[]>> {
+  const leftOut = new Map<Id, string[]>()
+  for (const row of await db.select().from(settings)) {
+    if (row.key.startsWith(LEFT_OUT_PREFIX)) leftOut.set(Number(row.key.slice(LEFT_OUT_PREFIX.length)), JSON.parse(row.value) as string[])
+  }
+  return leftOut
+}
 
 /** The category rules you set yourself (pins and rules turned off). */
 export async function loadRuleEdits(db: Database): Promise<RuleEdit[]> {
@@ -191,7 +214,7 @@ export function toTransactionData(row: typeof transactions.$inferSelect): Transa
 }
 
 export async function loadWalletData(db: Database): Promise<WalletData> {
-  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData, ruleEdits, cardBenefits, reviewedCharges, groups] = await Promise.all([
+  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData, ruleEdits, cardBenefits, reviewedCharges, groups, statusLabels, leftOut] = await Promise.all([
     db.select().from(financialAccounts).orderBy(asc(financialAccounts.nickname)),
     db.select().from(expenseCategories).orderBy(asc(expenseCategories.name)),
     db.select().from(transactions).orderBy(desc(transactions.date), desc(transactions.id)),
@@ -205,6 +228,8 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     loadCardBenefits(db),
     loadReviewedCharges(db),
     loadMerchantGroups(db),
+    loadStatusLabels(db),
+    loadLeftOut(db),
   ])
   // Every imported statement counts here, not just the 50 latest listed above.
   const statementEnds = await db
@@ -212,6 +237,7 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     .from(statements)
     .where(eq(statements.status, 'imported'))
     .groupBy(statements.accountId)
+  const statementAccounts = await db.select({ id: statements.id, accountId: statements.accountId }).from(statements)
   const statementThrough = new Map(statementEnds.map(row => [row.accountId, day(row.periodEnd)]))
 
   const countByAccount = new Map<Id, number>()
@@ -272,5 +298,7 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     cardBenefits,
     reviewedCharges,
     ...groups,
+    statusLabels,
+    leftOutRows: statementAccounts.flatMap(row => (leftOut.get(row.id) ?? []).map(key => `${row.accountId}|${key}`)),
   }
 }

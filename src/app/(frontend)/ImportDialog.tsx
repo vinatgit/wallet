@@ -9,13 +9,14 @@ import { editsByKey, learnFromHistory, resolveImportRow, type LearnedSource, typ
 import type { AccountData, CategoryData, TransactionData } from '@/lib/wallet-data'
 import { merchantKey } from '@/lib/similar'
 import type { RecurringReview } from '@/lib/recurring'
-import { importStatement } from './actions'
+import { labelsByKey, skipReason, statusKey, statusName, statusSource, type StatusLabel, type StatusLabelData } from '@/lib/status-labels'
+import { importStatement, saveStatusLabel } from './actions'
 import ChargeReview from './ChargeReview'
 import Dropdown, { NO_CHOICE, type DropdownOption } from './Dropdown'
 import { Icon, KIND_LABELS, formatDay } from './ui'
 import { useMoney } from './money'
 
-type RowFilter = 'all' | ParsedTransaction['kind'] | 'uncategorized' | 'status' | 'duplicate' | 'skipped'
+type RowFilter = 'all' | ParsedTransaction['kind'] | 'uncategorized' | 'status' | 'left-out' | 'duplicate' | 'skipped'
 
 const MAX_SIZE = 10 * 1024 * 1024
 
@@ -42,6 +43,8 @@ export default function ImportDialog({
   transactions,
   platformLimit,
   ruleEdits,
+  statusLabels,
+  leftOutRows,
   holderName,
   onClose,
   onFinished,
@@ -55,6 +58,10 @@ export default function ImportDialog({
   platformLimit: number
   /** The category rules you set yourself. */
   ruleEdits: RuleEdit[]
+  /** What you said banks' unfamiliar statuses mean. */
+  statusLabels: StatusLabelData[]
+  /** Rows you left out of earlier imports ("<account id>|<rowKey>"); they start left out here too. */
+  leftOutRows: string[]
   /** The signed-in user's name, to recognize Zelle transfers to yourself. */
   holderName: string
   onClose: () => void
@@ -71,9 +78,13 @@ export default function ImportDialog({
   const [filter, setFilter] = useState<RowFilter>('all')
   // Categories you pick here, by the row's position in the file. They are saved as your own choices.
   const [picked, setPicked] = useState<Record<number, string>>({})
+  // Rows you left out or put back, by position in the file.
+  const [leftOut, setLeftOut] = useState<Record<number, boolean>>({})
+  // Statuses you labelled just now, on top of the saved ones (null: taken back).
+  const [newLabels, setNewLabels] = useState<Record<string, StatusLabel | null>>({})
   // Rows ticked to categorize together, and the last change, so it can be undone. Both by position in the file.
   const [selected, setSelected] = useState<Set<number>>(() => new Set())
-  const [undo, setUndo] = useState<{ count: number; label: string; before: Array<[index: number, choice: string | undefined]> } | null>(null)
+  const [undo, setUndo] = useState<{ count: number; label: string; before: { picked: Record<number, string>; leftOut: Record<number, boolean> } } | null>(null)
   // Never guessed: '' until you choose. With no accounts yet, a new one is the only choice.
   const startAccount = accounts.some(item => item.id === initialAccountId) ? String(initialAccountId) : accounts.length ? '' : 'new'
   const [account, setAccount] = useState(startAccount)
@@ -90,6 +101,7 @@ export default function ImportDialog({
     setSkipped([])
     setFilter('all')
     setPicked({})
+    setLeftOut({})
     setSelected(new Set())
     setUndo(null)
     // Another file may be for another account.
@@ -127,6 +139,16 @@ export default function ImportDialog({
   ], [categories])
   const colorOf = (choice: string) => categoryOptions.find(option => option.value === choice)?.color ?? UNCATEGORIZED_COLOR
 
+  const source = preview ? statusSource(preview) : ''
+  const labels = useMemo(() => {
+    const merged = labelsByKey(statusLabels)
+    for (const [key, label] of Object.entries(newLabels)) {
+      if (label) merged.set(key, label)
+      else merged.delete(key)
+    }
+    return merged
+  }, [statusLabels, newLabels])
+
   // Mirrors the server's duplicate check: same account, date, direction, amount and description,
   // numbered so repeated identical rows (two coffees on one day) are counted individually.
   const annotated = useMemo(() => {
@@ -139,17 +161,23 @@ export default function ImportDialog({
       }
     }
     const seen = new Map<string, number>()
+    const earlier = new Set(leftOutRows)
     return rows.map((row, index) => {
       const key = rowKey(row)
+      const label = row.unknownStatus ? labels.get(statusKey(source, row.unknownStatus)) : undefined
+      const statusSkipped = label === 'skip'
       const occurrence = (seen.get(key) ?? 0) + 1
-      seen.set(key, occurrence)
+      const duplicate = !statusSkipped && occurrence <= (existing.get(key) ?? 0)
+      const out = !statusSkipped && !duplicate && (leftOut[index] ?? earlier.has(`${account}|${key}`))
+      // Rows that won't be imported don't count towards repeats, as on the server.
+      if (!statusSkipped && !out) seen.set(key, occurrence)
       const suggested = resolveImportRow({ ...row, accountId: account && account !== 'new' ? Number(account) : null }, rules, { categoryIds, platformLimit, edits })
       // A category you pick here replaces whatever the app would have filled in.
       const choice = picked[index]
       const resolved = choice === undefined ? suggested : { ...applyChoice(row, choice), source: null, bankLabel: suggested.bankLabel }
-      return { row, index, duplicate: occurrence <= (existing.get(key) ?? 0), resolved, choice: choiceOf(resolved), hint: resolved.source ? hintFor(resolved.source, money.whole.format(platformLimit)) : null }
+      return { row, index, duplicate, statusSkipped, out, adding: !duplicate && !statusSkipped && !out, unlabelled: Boolean(row.unknownStatus) && !label, resolved, choice: choiceOf(resolved), hint: resolved.source ? hintFor(resolved.source, money.whole.format(platformLimit)) : null }
     })
-  }, [rows, account, transactions, rules, categoryIds, platformLimit, edits, picked, money])
+  }, [rows, account, transactions, rules, categoryIds, platformLimit, edits, picked, money, leftOut, leftOutRows, labels, source])
 
   const summary = useMemo(() => {
     const byKind = { expense: 0, refund: 0, fee: 0, transfer: 0, income: 0 }
@@ -158,28 +186,31 @@ export default function ImportDialog({
     let learnedCount = 0
     let uncategorizedCount = 0
     let statusCount = 0
-    for (const { row, duplicate, resolved, choice, hint } of annotated) {
-      if (duplicate) {
-        duplicateCount += 1
-        continue
-      }
+    let leftOutCount = 0
+    let newCount = 0
+    for (const { row, duplicate, adding, out, unlabelled, resolved, choice, hint } of annotated) {
+      if (duplicate) duplicateCount += 1
+      if (out) leftOutCount += 1
+      if (!adding) continue
+      newCount += 1
       byKind[resolved.kind] += 1
       if (hint?.filled) learnedCount += 1
       if (choice === '') uncategorizedCount += 1
-      if (row.unknownStatus) statusCount += 1
+      if (unlabelled) statusCount += 1
       if (isSpendingKind(resolved.kind)) spending += row.direction === 'debit' ? row.amount : -row.amount
     }
-    return { byKind, spending, duplicateCount, learnedCount, uncategorizedCount, statusCount, newCount: annotated.length - duplicateCount }
+    return { byKind, spending, duplicateCount, learnedCount, uncategorizedCount, statusCount, leftOutCount, newCount }
   }, [annotated])
 
   const visibleRows = useMemo(() => {
-    if (filter === 'all') return annotated
+    if (filter === 'all') return annotated.filter(item => !item.statusSkipped)
+    if (filter === 'left-out') return annotated.filter(item => item.out)
     if (filter === 'duplicate') return annotated.filter(item => item.duplicate)
-    if (filter === 'status') return annotated.filter(item => !item.duplicate && item.row.unknownStatus)
-    if (filter !== 'uncategorized') return annotated.filter(item => !item.duplicate && item.resolved.kind === filter)
+    if (filter === 'status') return annotated.filter(item => item.adding && item.unlabelled)
+    if (filter !== 'uncategorized') return annotated.filter(item => item.adding && item.resolved.kind === filter)
     // A merchant's rows sit together, so they can be ticked in one go.
     return annotated
-      .filter(item => !item.duplicate && item.choice === '')
+      .filter(item => item.adding && item.choice === '')
       .map(item => ({ item, merchant: merchantKey(item.row.description) }))
       .sort((a, b) => a.merchant.localeCompare(b.merchant) || a.item.row.date.localeCompare(b.item.row.date))
       .map(({ item }) => item)
@@ -187,6 +218,20 @@ export default function ImportDialog({
   // Only rows on screen that will be imported can be changed.
   const selectable = visibleRows.filter(item => !item.duplicate).map(item => item.index)
   const selectedRows = selectable.filter(index => selected.has(index))
+  // The file's unfamiliar statuses, with how many rows have each and what you said about it.
+  const statuses = useMemo(() => {
+    const found = new Map<string, { status: string; count: number }>()
+    for (const { row, duplicate } of annotated) {
+      if (!row.unknownStatus || duplicate) continue
+      const key = statusKey(source, row.unknownStatus)
+      found.set(key, { status: row.unknownStatus, count: (found.get(key)?.count ?? 0) + 1 })
+    }
+    return [...found].map(([key, item]) => ({ key, ...item, label: labels.get(key) }))
+  }, [annotated, labels, source])
+  const skippedRows: Array<SkippedRow & { key: string }> = [
+    ...skipped.map(row => ({ ...row, key: `line-${row.line}` })),
+    ...annotated.filter(item => item.statusSkipped).map(({ row, index }) => ({ key: `row-${index}`, line: 0, values: [row.date, row.description, money.exact.format(row.amount)], reason: skipReason(row.unknownStatus!) })),
+  ]
   const allSelected = selectedRows.length > 0 && selectedRows.length === selectable.length
 
   function showRows(next: RowFilter) {
@@ -202,28 +247,40 @@ export default function ImportDialog({
   })
 
   function setCategory(indexes: number[], choice: string) {
-    setUndo({ count: indexes.length, label: categoryOptions.find(option => option.value === choice)?.label ?? '', before: indexes.map(index => [index, picked[index]]) })
+    setUndo({ count: indexes.length, label: categoryOptions.find(option => option.value === choice)?.label ?? '', before: { picked, leftOut } })
     setPicked(current => ({ ...current, ...Object.fromEntries(indexes.map(index => [index, choice])) }))
+    // Categorizing a row you left out puts it back.
+    setLeftOut(current => ({ ...current, ...Object.fromEntries(indexes.filter(index => annotated[index].out).map(index => [index, false])) }))
     setSelected(current => new Set([...current].filter(index => !indexes.includes(index))))
+  }
+
+  function leaveOut(indexes: number[], out: boolean) {
+    setUndo(null)
+    setLeftOut(current => ({ ...current, ...Object.fromEntries(indexes.map(index => [index, out])) }))
+    setSelected(new Set())
+  }
+
+  /** Saved right away: it's about the bank's word, not this import. */
+  function labelStatus(status: string, label: StatusLabel | null) {
+    startTransition(async () => {
+      const result = await saveStatusLabel(source, status, label)
+      if (!result.ok) return setError(result.error)
+      setNewLabels(current => ({ ...current, [statusKey(source, status)]: label }))
+      router.refresh()
+    })
   }
 
   /** One row's own menu. Among the uncategorized the row leaves the list, so that can be undone. */
   function setRowCategory(index: number, choice: string) {
-    if (filter === 'uncategorized') return setCategory([index], choice)
+    if (filter === 'uncategorized' || annotated[index].out) return setCategory([index], choice)
     setUndo(null)
     setPicked(current => ({ ...current, [index]: choice }))
   }
 
   function undoCategory() {
     if (!undo) return
-    setPicked(current => {
-      const next = { ...current }
-      for (const [index, choice] of undo.before) {
-        if (choice === undefined) delete next[index]
-        else next[index] = choice
-      }
-      return next
-    })
+    setPicked(undo.before.picked)
+    setLeftOut(undo.before.leftOut)
     setUndo(null)
   }
 
@@ -237,6 +294,7 @@ export default function ImportDialog({
     const form = new FormData()
     form.set('file', file)
     form.set('choices', JSON.stringify(picked))
+    form.set('leftOut', JSON.stringify(annotated.filter(item => item.out).map(item => item.index)))
     if (account === 'new') {
       form.set('accountNickname', newAccount.nickname)
       form.set('accountInstitution', newAccount.institution)
@@ -304,7 +362,7 @@ export default function ImportDialog({
           </div>
           <div className="wallet-filter-chips" role="tablist" aria-label="Filter rows">
             {([
-              ['all', 'All', rows.length],
+              ['all', 'All', annotated.filter(item => !item.statusSkipped).length],
               ['uncategorized', 'Uncategorized', summary.uncategorizedCount],
               ['status', 'Check status', summary.statusCount],
               ['expense', 'Purchases', summary.byKind.expense],
@@ -312,8 +370,9 @@ export default function ImportDialog({
               ['fee', 'Fees', summary.byKind.fee],
               ['transfer', 'Transfers', summary.byKind.transfer],
               ['income', 'Income', summary.byKind.income],
+              ['left-out', 'Left out', summary.leftOutCount],
               ['duplicate', 'Already imported', summary.duplicateCount],
-              ['skipped', 'Skipped', skipped.length],
+              ['skipped', 'Skipped', skippedRows.length],
             ] as const).filter(([key, , count]) => key === 'all' || key === filter || count > 0).map(([key, label, count]) => (
               <button key={key} role="tab" aria-selected={filter === key} className={`${(key === 'uncategorized' || key === 'status') && count > 0 ? 'attention' : ''} ${filter === key ? 'active' : ''}`} onClick={() => showRows(key)}>
                 {label} <span>{count}</span>
@@ -322,12 +381,21 @@ export default function ImportDialog({
           </div>
           {filter === 'transfer' && <div className="transfer-callout"><Icon name="card"/><span><strong>Transfers are not spending</strong>Card payments and moves between your own accounts are excluded from expenditure totals.</span></div>}
 
-          {filter === 'status' && <div className="transfer-callout"><Icon name="card"/><span><strong>Check these before importing</strong>The bank gives these rows a status Wallet doesn&apos;t know. They will be imported, since many are real charges.</span></div>}
-
+          {filter === 'status' && <div className="status-labels">
+            <p><strong>Wallet doesn&apos;t know these statuses.</strong> Their rows will be imported, since many are real charges. Tell Wallet what to do, and it will remember for {source}.</p>
+            {statuses.map(({ key, status, count, label }) => <div key={key} role="group" aria-label={`Rows marked ${statusName(status)}`}>
+              <span><strong>“{statusName(status)}”</strong> · {count} row{count === 1 ? '' : 's'}</span>
+              {label
+                ? <><em>{label === 'skip' ? 'Always skipped' : 'Always imported'}</em><button type="button" className="text-button" disabled={pending} onClick={() => labelStatus(status, null)}>Undo</button></>
+                : <><button type="button" className="text-button" disabled={pending} onClick={() => labelStatus(status, 'import')}>Always import</button><button type="button" className="text-button" disabled={pending} onClick={() => labelStatus(status, 'skip')}>Always skip</button></>}
+            </div>)}
+          </div>}
           {(selectedRows.length > 0 || undo) && <div className="bulk-bar wallet-import-bulk" role="region" aria-label="Selected rows">
             {selectedRows.length > 0 ? <>
               <strong>{selectedRows.length} selected</strong>
               <Dropdown ariaLabel="Set category for selected" options={categoryOptions} placeholder="Set category" value={NO_CHOICE} onChange={choice => setCategory(selectedRows, choice)}/>
+              {selectedRows.some(index => !annotated[index].out) && <button type="button" className="text-button" onClick={() => leaveOut(selectedRows, true)}>Leave out</button>}
+              {selectedRows.some(index => annotated[index].out) && <button type="button" className="text-button" onClick={() => leaveOut(selectedRows, false)}>Include</button>}
               <button type="button" className="text-button" onClick={() => setSelected(new Set())}>Clear</button>
             </> : undo && <>
               <span>Set {undo.count} transaction{undo.count === 1 ? '' : 's'} to <strong>{undo.label}</strong>.</span>
@@ -340,8 +408,8 @@ export default function ImportDialog({
             ? <div className="wallet-import-table">
               <table>
                 <thead><tr><th>Line</th><th>Reason</th><th>Row contents</th></tr></thead>
-                <tbody>{skipped.map(row => <tr key={row.line}>
-                  <td>{row.line}</td>
+                <tbody>{skippedRows.map(row => <tr key={row.key}>
+                  <td>{row.line || ''}</td>
                   <td className="wallet-skip-reason">{row.reason}</td>
                   <td className="wallet-raw-row">{row.values.filter(Boolean).join(' · ') || '(empty)'}</td>
                 </tr>)}</tbody>
@@ -356,13 +424,13 @@ export default function ImportDialog({
                   ref={el => { if (el) el.indeterminate = selectedRows.length > 0 && !allSelected }}
                   onChange={() => setSelected(allSelected ? new Set() : new Set(selectable))}
                   disabled={selectable.length === 0}
-                /></th><th>Date</th><th>Description</th><th>Type</th><th>Category</th><th className="amount">Amount</th></tr></thead>
+                /></th><th>Date</th><th>Description</th><th>Type</th><th>Category</th><th className="amount">Amount</th><th aria-label="Leave out or include"/></tr></thead>
                 <tbody>
-                  {visibleRows.length === 0 && <tr><td colSpan={6} className="wallet-muted">{filter === 'uncategorized' ? 'Every row has a category.' : 'No rows in this group.'}</td></tr>}
-                  {visibleRows.map(({ row, index, duplicate, resolved, choice, hint }) => <tr key={index} className={duplicate ? 'wallet-duplicate' : selected.has(index) ? 'selected' : ''}>
+                  {visibleRows.length === 0 && <tr><td colSpan={7} className="wallet-muted">{filter === 'uncategorized' ? 'Every row has a category.' : 'No rows in this group.'}</td></tr>}
+                  {visibleRows.map(({ row, index, duplicate, out, unlabelled, resolved, choice, hint }) => <tr key={index} className={duplicate ? 'wallet-duplicate' : `${out ? 'row-left-out' : ''} ${selected.has(index) ? 'selected' : ''}`}>
                     <td className="select-cell">{!duplicate && <input type="checkbox" aria-label={`Select ${row.description} on ${formatDay(row.date)}`} checked={selected.has(index)} onChange={() => toggleSelected(index)}/>}</td>
                     <td>{formatDay(row.date)}</td>
-                    <td>{row.description}{duplicate && <em> · already imported</em>}{!duplicate && row.unknownStatus && <small className="wallet-row-status">Status: {row.unknownStatus}</small>}</td>
+                    <td>{row.description}{duplicate && <em> · already imported</em>}{!duplicate && unlabelled && <small className="wallet-row-status">Status: {row.unknownStatus}</small>}</td>
                     <td><span className="category-tag">{KIND_LABELS[resolved.kind]}</span></td>
                     <td>
                       {duplicate
@@ -379,12 +447,14 @@ export default function ImportDialog({
                       {hint && <em className={`wallet-learned ${hint.filled ? '' : 'wallet-left-blank'}`} title={hint.title}>{hint.label}</em>}
                     </td>
                     <td className={`amount ${row.direction === 'credit' ? 'wallet-credit' : ''}`}><strong>{row.direction === 'credit' ? '+' : '−'}{money.exact.format(row.amount)}</strong></td>
+                    <td>{!duplicate && <button type="button" className="text-button" aria-label={`${out ? 'Include' : 'Leave out'} ${row.description} on ${formatDay(row.date)}`} onClick={() => leaveOut([index], !out)}>{out ? 'Include' : 'Leave out'}</button>}</td>
                   </tr>)}
                 </tbody>
               </table>
             </div>}
           <p className="wallet-import-footnote">
-            {skipped.length > 0 && <>{skipped.length} row{skipped.length === 1 ? '' : 's'} will be skipped (see <button className="text-button" onClick={() => showRows('skipped')}>Skipped</button>). </>}
+            {skippedRows.length > 0 && <>{skippedRows.length} row{skippedRows.length === 1 ? '' : 's'} will be skipped (see <button className="text-button" onClick={() => showRows('skipped')}>Skipped</button>). </>}
+            {summary.leftOutCount > 0 && <>{summary.leftOutCount} row{summary.leftOutCount === 1 ? ' is' : 's are'} left out, and will start left out if another statement has {summary.leftOutCount === 1 ? 'it' : 'them'} too. </>}
             {summary.duplicateCount > 0 && <>{summary.duplicateCount} row{summary.duplicateCount === 1 ? ' is' : 's are'} already in this account and won&apos;t be added again. </>}
             {summary.learnedCount > 0 && <>{summary.learnedCount} row{summary.learnedCount === 1 ? ' is' : 's are'} categorized from your past choices (marked ↺). </>}
             Spending counts purchases and fees, minus credits.
