@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { holderNamesFromText, parseStatementCSV, type ParsedTransaction, type SkippedRow, type StatementPreview } from '@/lib/statement-import'
+import { likelyAccounts } from '@/lib/account-match'
 import { NON_SPENDING_CATEGORIES, applyChoice, choiceOf, isSpendingKind } from '@/lib/categorize'
 import { editsByKey, learnFromHistory, resolveImportRow, type LearnedSource, type RuleEdit } from '@/lib/learning'
 import type { AccountData, CategoryData, TransactionData } from '@/lib/wallet-data'
@@ -31,6 +32,8 @@ const hintFor = (source: LearnedSource, limit: string): { label: string; title: 
   large: { label: `over ${limit}`, title: `Payments through apps like Venmo above ${limit} are left for you. You can change the amount under Category rules.`, filled: false },
 }[source])
 
+const accountLabel = (account: AccountData) => `${account.nickname}${account.lastFour ? ` •• ${account.lastFour}` : ''}`
+
 const rowKey = (row: { date: string; direction: string; amount: number; description: string }) =>
   `${row.date}|${row.direction}|${Math.round(row.amount * 100)}|${row.description.toLowerCase().replace(/\s+/g, ' ')}`
 
@@ -46,7 +49,7 @@ export default function ImportDialog({
   onFinished,
 }: {
   accounts: AccountData[]
-  /** The account to start with (otherwise the first one). */
+  /** The account you asked to import into. Without it, you choose one here. */
   initialAccountId?: number | null
   categories: CategoryData[]
   transactions: TransactionData[]
@@ -70,10 +73,9 @@ export default function ImportDialog({
   const [filter, setFilter] = useState<RowFilter>('all')
   // Categories you pick here, by the row's position in the file. They are saved as your own choices.
   const [picked, setPicked] = useState<Record<number, string>>({})
-  const [account, setAccount] = useState(() => {
-    const start = accounts.find(item => item.id === initialAccountId) ?? accounts[0]
-    return start ? String(start.id) : 'new'
-  })
+  // Never guessed: '' until you choose. With no accounts yet, a new one is the only choice.
+  const startAccount = accounts.some(item => item.id === initialAccountId) ? String(initialAccountId) : accounts.length ? '' : 'new'
+  const [account, setAccount] = useState(startAccount)
   // After the import: recurring charges to look at, shown in place of the form.
   const [review, setReview] = useState<RecurringReview | null>(null)
   const [newAccount, setNewAccount] = useState({ nickname: '', institution: '', accountType: 'credit-card', lastFour: '' })
@@ -87,6 +89,8 @@ export default function ImportDialog({
     setSkipped([])
     setFilter('all')
     setPicked({})
+    // Another file may be for another account.
+    setAccount(startAccount)
     if (!selected.name.toLowerCase().endsWith('.csv')) {
       setError('Please choose a CSV file.')
       return
@@ -124,7 +128,7 @@ export default function ImportDialog({
   // numbered so repeated identical rows (two coffees on one day) are counted individually.
   const annotated = useMemo(() => {
     const existing = new Map<string, number>()
-    if (account !== 'new') {
+    if (account && account !== 'new') {
       for (const t of transactions) {
         if (String(t.accountId) !== account) continue
         const key = rowKey(t)
@@ -136,7 +140,7 @@ export default function ImportDialog({
       const key = rowKey(row)
       const occurrence = (seen.get(key) ?? 0) + 1
       seen.set(key, occurrence)
-      const suggested = resolveImportRow({ ...row, accountId: account === 'new' ? null : Number(account) }, rules, { categoryIds, platformLimit, edits })
+      const suggested = resolveImportRow({ ...row, accountId: account && account !== 'new' ? Number(account) : null }, rules, { categoryIds, platformLimit, edits })
       // A category you pick here replaces whatever the app would have filled in.
       const choice = picked[index]
       const resolved = choice === undefined ? suggested : { ...applyChoice(row, choice), source: null, bankLabel: suggested.bankLabel }
@@ -162,10 +166,13 @@ export default function ImportDialog({
   }, [annotated])
 
   const visibleRows = annotated.filter(({ duplicate, resolved }) => (filter === 'all' ? true : filter === 'duplicate' ? duplicate : !duplicate && resolved.kind === filter))
+  const suggestions = useMemo(() => (preview ? likelyAccounts(preview, accounts) : []), [preview, accounts])
+  // The file fits other accounts of yours, but not the chosen one.
+  const otherBank = account && account !== 'new' && suggestions.length > 0 && !suggestions.some(item => String(item.id) === account)
   const missingAccountDetails = account === 'new' && (!newAccount.nickname.trim() || !newAccount.institution.trim())
 
   function submit() {
-    if (!file) return
+    if (!file || !account) return
     const form = new FormData()
     form.set('file', file)
     form.set('choices', JSON.stringify(picked))
@@ -207,24 +214,31 @@ export default function ImportDialog({
         </div>
         {error && <div className="import-error">{error}</div>}
 
-        {preview && <div className="liability-form wallet-account-picker">
-          <label className="wide"><span>Import into account</span><select value={account} onChange={e => setAccount(e.target.value)}>
-            {accounts.map(option => <option key={option.id} value={option.id}>{option.nickname}{option.lastFour ? ` •• ${option.lastFour}` : ''}</option>)}
+        {preview && <div className={`wallet-account-picker ${account && !otherBank ? 'chosen' : ''}`}>
+          <label htmlFor="import-account">{account ? 'Importing into' : 'Which account is this statement for?'}</label>
+          <select id="import-account" value={account} onChange={e => setAccount(e.target.value)}>
+            <option value="" disabled>Choose an account</option>
+            {accounts.map(option => <option key={option.id} value={option.id}>{accountLabel(option)}</option>)}
             <option value="new">+ New account</option>
-          </select></label>
-          {account === 'new' && <>
+          </select>
+          {otherBank && <p>This looks like a {preview.institution} {preview.accountType.toLowerCase()} statement. Check that the account is right.</p>}
+          {(!account || otherBank) && suggestions.length > 0 && <div className="wallet-account-suggestions">
+            <span>{otherBank ? 'Switch to' : `Looks like ${preview.institution}`}:</span>
+            {suggestions.map(option => <button key={option.id} type="button" onClick={() => setAccount(String(option.id))}>{accountLabel(option)}</button>)}
+          </div>}
+          {account === 'new' && <div className="liability-form">
             <label><span>Nickname</span><input value={newAccount.nickname} onChange={e => setNewAccount(a => ({ ...a, nickname: e.target.value }))} placeholder="e.g. Everyday Visa"/></label>
             <label><span>Institution</span><input value={newAccount.institution} onChange={e => setNewAccount(a => ({ ...a, institution: e.target.value }))} placeholder="e.g. Chase"/></label>
             <label><span>Type</span><select value={newAccount.accountType} onChange={e => setNewAccount(a => ({ ...a, accountType: e.target.value }))}>
               <option value="credit-card">Credit card</option><option value="checking">Checking</option><option value="savings">Savings</option><option value="cash">Cash</option><option value="brokerage">Brokerage</option>
             </select></label>
             <label><span>Last 4 digits</span><input value={newAccount.lastFour} maxLength={4} inputMode="numeric" onChange={e => setNewAccount(a => ({ ...a, lastFour: e.target.value.replace(/\D/g, '') }))} placeholder="Optional"/></label>
-          </>}
+          </div>}
         </div>}
 
         {preview && <div className="import-preview">
           <div className="preview-heading">
-            <div><span>What will be added</span><strong>{summary.newCount} new transaction{summary.newCount === 1 ? '' : 's'}</strong></div>
+            <div><span>{account ? 'What will be added' : 'In this file'}</span><strong>{summary.newCount} {account ? 'new ' : ''}transaction{summary.newCount === 1 ? '' : 's'}</strong></div>
             <b>{money.exact.format(summary.spending)} spending</b>
           </div>
           <div className="wallet-filter-chips" role="tablist" aria-label="Filter rows">
@@ -294,8 +308,8 @@ export default function ImportDialog({
 
         <div className="secure-note"><span>CSV</span><p><strong>Private by design</strong>Everything stays on this computer, in your project&apos;s data and uploads folders.</p></div>
         <label className="btn secondary full file-button" htmlFor="statement-file">{preview ? 'Choose a different file' : 'Choose a CSV file'}</label>
-        {preview && <button className="btn primary full review-button" disabled={pending || summary.newCount === 0 || missingAccountDetails} onClick={submit}>
-          {pending ? 'Importing…' : summary.newCount === 0 ? 'Nothing new to import' : `Import ${summary.newCount} transaction${summary.newCount === 1 ? '' : 's'}`}
+        {preview && <button className="btn primary full review-button" disabled={pending || !account || summary.newCount === 0 || missingAccountDetails} onClick={submit}>
+          {pending ? 'Importing…' : !account ? 'Choose an account to import' : summary.newCount === 0 ? 'Nothing new to import' : `Import ${summary.newCount} transaction${summary.newCount === 1 ? '' : 's'}`}
         </button>}
         </>}
       </section>

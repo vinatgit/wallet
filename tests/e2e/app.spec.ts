@@ -106,6 +106,32 @@ test('importing the same file again adds nothing', async ({ page }) => {
   await expect(dialog.getByRole('button', { name: 'Nothing new to import' })).toBeDisabled()
 })
 
+test('an import asks which account the statement is for', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('button', { name: 'Add data' }).click()
+  await page.getByRole('button', { name: /Bank statement/ }).click()
+  const dialog = page.locator('.import-modal')
+  const upload = dialog.getByLabel('Upload CSV statement')
+  await upload.setInputFiles(path.join(statements, 'chase-card.csv'))
+
+  // Nothing is chosen for you, and the import waits for it.
+  const account = dialog.getByLabel('Which account is this statement for?')
+  await expect(account).toHaveValue('')
+  await expect(dialog).toContainText('6 transactions')
+  await expect(dialog.getByRole('button', { name: 'Choose an account to import' })).toBeDisabled()
+
+  // The file says it's from Chase, so the Chase card is one tap away.
+  await expect(dialog).toContainText('Looks like Chase:')
+  await dialog.getByRole('button', { name: 'Test card' }).click()
+  await expect(dialog.getByLabel('Importing into').locator('option:checked')).toHaveText('Test card')
+  await expect(dialog.getByRole('button', { name: 'Nothing new to import' })).toBeDisabled()
+
+  // Another file asks again; one from a bank you have no account with suggests nothing.
+  await upload.setInputFiles(path.join(statements, 'wells-fargo.csv'))
+  await expect(account).toHaveValue('')
+  await expect(dialog).not.toContainText('Looks like')
+})
+
 test('an unreadable file is explained, not imported', async ({ page }) => {
   await signIn(page)
   await page.getByRole('button', { name: 'Add data' }).click()
