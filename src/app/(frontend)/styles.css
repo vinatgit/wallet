@@ -973,6 +973,12 @@ td.amount.wallet-credit strong {
   font-size: 10px;
   color: #a16e4f;
 }
+.wallet-import-table .recheck-detail { display: block; margin-top: 2px; font-size: 10px; color: #697b80; }
+.wallet-import-table [class*='recheck-'] { white-space: nowrap; }
+.wallet-import-table .recheck-detail { white-space: normal; }
+.wallet-import-table .recheck-remove { color: #a14f3f; background: #f8e9e4; }
+.wallet-import-table .recheck-add { color: #3f7a6c; background: #e6f1ed; }
+.wallet-import-table .recheck-off { color: #6c7a7f; background: #eef0ee; }
 .wallet-import-table .wallet-bank-category {
   display: block;
   margin-top: 2px;
@@ -1987,3 +1993,8 @@ tr.selected td { background: #f4f7f5; }
 .wallet-groups-pick small { color: #899499; font-weight: 400; }
 .wallet-groups-pick input { margin: 0; accent-color: #d68753; }
 .wallet-groups-pick.off { background: transparent; color: #8b9699; font-weight: 400; text-decoration: line-through; }
+/* Three actions no longer fit beside the count, so they get a line of their own. */
+@media (max-width: 760px) {
+  .import-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .import-row .wallet-import-actions { grid-column: 2 / -1; }
+}

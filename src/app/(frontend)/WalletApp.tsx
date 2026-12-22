@@ -26,6 +26,7 @@ import {
 } from './actions'
 import Dropdown, { NO_CHOICE, type DropdownOption } from './Dropdown'
 import ImportDialog from './ImportDialog'
+import RecheckDialog from './RecheckDialog'
 import PullToRefresh from './PullToRefresh'
 import NetWorth from './NetWorth'
 import TaxReturns, { TaxChart } from './TaxReturns'
@@ -148,6 +149,8 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
 
   // Import flow
   const [importOpen, setImportOpen] = useState(false)
+  // Reading imported files again: all of them (statement null) or one.
+  const [recheck, setRecheck] = useState<{ statement: StatementData | null } | null>(null)
   // Status messages don't linger: a confirmation fades after a few seconds (unless the pointer is on it),
   // and any message, errors included, goes away when you move to another page. The countdown waits
   // while the import dialog is open over the message (its last step can be a review of recurring charges).
@@ -979,7 +982,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
             </>}
           {data.accounts.length > 0 && <CardValues values={cards} accounts={data.accounts} categories={data.categories} act={act} pending={pending}/>}
           <section className="panel import-history">
-            <div className="panel-heading"><div><p className="section-label">DATA SOURCES</p><h3>Recent imports</h3></div></div>
+            <div className="panel-heading"><div><p className="section-label">DATA SOURCES</p><h3>Recent imports</h3></div>{data.statements.some(statement => statement.status === 'imported') && <button className="text-button" onClick={() => setRecheck({ statement: null })}>Re-check past imports</button>}</div>
             {data.statements.length === 0 && <p className="wallet-muted">No statements imported yet.</p>}
             {data.statements.map(statement => {
               const account = statement.accountId !== null ? accountsById.get(statement.accountId) : undefined
@@ -990,6 +993,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
                   {statement.status === 'imported' ? `${rowsPerStatement.get(statement.id) ?? 0} transactions` : statement.status === 'failed' ? `Failed after ${statement.importedCount}` : 'Incomplete'}
                 </span>
                 <div className="wallet-import-actions">
+                  {statement.status === 'imported' && <button className="text-button" onClick={() => setRecheck({ statement })}>Re-check</button>}
                   {openAccounts.some(item => item.id !== statement.accountId) && <button className="text-button" onClick={() => openImportAction(statement, 'move')}>Move</button>}
                   <button className="text-button wallet-danger-text" onClick={() => openImportAction(statement, 'undo')}>Undo</button>
                 </div>
@@ -1074,6 +1078,15 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
           </section>
         </div>
       })()}
+
+      {recheck && <RecheckDialog
+        statement={recheck.statement}
+        accounts={data.accounts}
+        categories={data.categories}
+        platformLimit={data.settings.platformLimit}
+        onClose={() => setRecheck(null)}
+        onFinished={message => setNotice({ type: 'ok', text: message })}
+      />}
 
       {importOpen && <ImportDialog
         accounts={openAccounts}

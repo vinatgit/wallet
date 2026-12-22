@@ -26,6 +26,15 @@ export async function saveUpload(originalName: string, data: Buffer): Promise<st
   }
 }
 
+/** The text of a saved upload, or null if the file is gone. */
+export async function readUpload(filename: string): Promise<string | null> {
+  try {
+    return await fs.readFile(path.join(/*turbopackIgnore: true*/ uploadsDir(), path.basename(filename)), 'utf8')
+  } catch {
+    return null
+  }
+}
+
 /** Removes a saved upload; a file that is already gone is fine. */
 export async function deleteUpload(filename: string) {
   // The folder is only known at runtime; tell the bundler not to trace the whole project for it.

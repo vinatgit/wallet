@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createClient, type Client } from '@libsql/client'
 import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql'
-import { databaseFile, migrate } from './migrate'
+import { backUp, databaseFile, migrate } from './migrate'
 import * as schema from './schema'
 
 export * from './schema'
@@ -32,4 +32,10 @@ export function getDb(): Database {
 /** Creates the database on first launch, or brings it up to date. Run once when the server starts. */
 export async function migrateDatabase(log?: (message: string) => void) {
   return migrate(getDb().$client, { url: databaseURL(), log })
+}
+
+/** Saves a copy of the database in its backups/ folder, before a change you may want to go back on. */
+export async function backUpDatabase(label: string) {
+  const file = databaseFile(databaseURL())
+  if (file) await backUp(getDb().$client, file, label)
 }

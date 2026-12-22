@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { holderNamesFromText, parseStatementCSV, type ParsedTransaction, type SkippedRow, type StatementPreview } from '@/lib/statement-import'
+import { holderNamesFromText, parseStatementCSV, rowKey, type ParsedTransaction, type SkippedRow, type StatementPreview } from '@/lib/statement-import'
 import { likelyAccounts } from '@/lib/account-match'
 import { NON_SPENDING_CATEGORIES, applyChoice, choiceOf, isSpendingKind } from '@/lib/categorize'
 import { editsByKey, learnFromHistory, resolveImportRow, type LearnedSource, type RuleEdit } from '@/lib/learning'
@@ -19,10 +19,10 @@ type RowFilter = 'all' | ParsedTransaction['kind'] | 'uncategorized' | 'status' 
 
 const MAX_SIZE = 10 * 1024 * 1024
 
-const UNCATEGORIZED_COLOR = '#a9b2b5'
+export const UNCATEGORIZED_COLOR = '#a9b2b5'
 
 /** Why a row has the category it has, shown beside it. The first three were filled in from your past choices. */
-const hintFor = (source: LearnedSource, limit: string): { label: string; title: string; filled: boolean } => ({
+export const hintFor = (source: LearnedSource, limit: string): { label: string; title: string; filled: boolean } => ({
   pinned: { label: '↺ your rule', title: 'A rule you set in Category rules', filled: true },
   off: { label: 'rule turned off', title: 'You turned this rule off in Category rules, so it is left for you', filled: false },
   amount: { label: '↺ same amount', title: 'You chose this for the same merchant and amount before', filled: true },
@@ -34,9 +34,6 @@ const hintFor = (source: LearnedSource, limit: string): { label: string; title: 
 }[source])
 
 const accountLabel = (account: AccountData) => `${account.nickname}${account.lastFour ? ` •• ${account.lastFour}` : ''}`
-
-const rowKey = (row: { date: string; direction: string; amount: number; description: string }) =>
-  `${row.date}|${row.direction}|${Math.round(row.amount * 100)}|${row.description.toLowerCase().replace(/\s+/g, ' ')}`
 
 export default function ImportDialog({
   accounts,

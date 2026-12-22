@@ -147,7 +147,7 @@ describe('parseStatementCSV: one test per bank format', () => {
       ['2026-06-04', 'FOREIGN TRANSACTION FEE', 1.2, 'debit', 'fee'],
     ])
     expect(skipped).toEqual([
-      { line: 4, values: ['06/03/2026', 'TARGET 00012345', '-19.99', '', 'Pending'], reason: 'Pending, not posted yet' },
+      { line: 4, values: ['06/03/2026', 'TARGET 00012345', '-19.99', '', 'Pending'], reason: 'Pending, not posted yet', row: { date: '2026-06-03', description: 'TARGET 00012345', amount: 19.99, direction: 'debit' } },
     ])
   })
 

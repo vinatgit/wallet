@@ -32,6 +32,15 @@ export function databaseFile(url: string): string | null {
   }
 }
 
+/** Saves a copy of the database in backups/ next to it, and returns the copy's path. */
+export async function backUp(client: Client, file: string, label: string): Promise<string> {
+  const backups = path.join(path.dirname(file), 'backups')
+  fs.mkdirSync(backups, { recursive: true })
+  const copy = path.join(backups, `${path.basename(file, path.extname(file))}-${new Date().toISOString().replace(/[:.]/g, '-')}-${label}.db`)
+  await client.execute({ sql: 'VACUUM INTO ?', args: [copy] })
+  return copy
+}
+
 /** Runs any migrations that haven't run yet; returns their names. */
 export async function migrate(client: Client, { url, list = migrations, log = console.log }: { url?: string; list?: Migration[]; log?: (message: string) => void } = {}): Promise<string[]> {
   await client.execute('CREATE TABLE IF NOT EXISTS `wallet_migrations` (`name` text PRIMARY KEY NOT NULL, `ran_at` text NOT NULL)')
@@ -42,10 +51,7 @@ export async function migrate(client: Client, { url, list = migrations, log = co
   const file = url ? databaseFile(url) : null
   const tables = Number((await client.execute("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name NOT IN ('wallet_migrations') AND name NOT LIKE 'sqlite_%'")).rows[0].n)
   if (file && tables > 0) {
-    const backups = path.join(path.dirname(file), 'backups')
-    fs.mkdirSync(backups, { recursive: true })
-    const copy = path.join(backups, `${path.basename(file, path.extname(file))}-${new Date().toISOString().replace(/[:.]/g, '-')}-before-${pending[0].name}.db`)
-    await client.execute({ sql: 'VACUUM INTO ?', args: [copy] })
+    const copy = await backUp(client, file, `before-${pending[0].name}`)
     log(`Saved a copy of the database before updating it: ${copy}`)
   }
 

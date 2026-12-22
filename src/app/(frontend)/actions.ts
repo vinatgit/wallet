@@ -1,9 +1,10 @@
 'use server'
 
-import { randomBytes } from 'node:crypto'
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { createHash, randomBytes } from 'node:crypto'
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import {
   ACCOUNT_TYPES,
+  backUpDatabase,
   categoryRules,
   merchantGroups,
   expenseCategories,
@@ -20,16 +21,17 @@ import {
   type Database,
   admins,
 } from '@/db'
-import { applyChoice, canReimburse, isValidChoice } from '@/lib/categorize'
-import { holderNamesFromText, parseStatementCSV } from '@/lib/statement-import'
+import { applyChoice, canReimburse, choiceOf, isValidChoice } from '@/lib/categorize'
+import { holderNamesFromText, parseStatementCSV, rowKey } from '@/lib/statement-import'
 import { editsByKey, learnFromHistory, resolveImportRow } from '@/lib/learning'
 import { merchantKey, platformOf } from '@/lib/similar'
 import { checkPassword, hashPassword, normalizeEmail, verifyPassword } from '@/lib/auth'
 import { currentAccount, startSession } from '@/lib/session'
 import { taxFormsFor } from '@/lib/tax-forms'
-import { deleteUpload, saveUpload } from '@/lib/uploads'
+import { deleteUpload, readUpload, saveUpload } from '@/lib/uploads'
+import { planRecheck, type RecheckPlan, type SavedStatement } from '@/lib/recheck'
 import { recurringReview, type RecurringReview } from '@/lib/recurring'
-import { PLATFORM_LIMIT_KEY, REVIEWED_PREFIX, cardBenefitsKey, loadRuleEdits, loadSettings, loadWalletData, type WalletData } from '@/lib/wallet-data'
+import { PLATFORM_LIMIT_KEY, REVIEWED_PREFIX, cardBenefitsKey, loadRuleEdits, loadSettings, loadWalletData, toTransactionData, type WalletData } from '@/lib/wallet-data'
 import { accountFreshness } from '@/lib/account-freshness'
 import { KEPT_SEPARATE_PREFIX, builtInGroup } from '@/lib/merchant-groups'
 
@@ -187,7 +189,7 @@ export async function importStatement(form: FormData): Promise<ImportResult> {
     let duplicates = 0
     for (const [index, row] of rows.entries()) {
       // Identical rows within one file are legitimate (two coffees, same day), so number them.
-      const baseKey = `${accountId}|${row.date}|${row.direction}|${Math.round(row.amount * 100)}|${row.description.toLowerCase().replace(/\s+/g, ' ')}`
+      const baseKey = `${accountId}|${rowKey(row)}`
       const occurrence = (occurrences.get(baseKey) ?? 0) + 1
       occurrences.set(baseKey, occurrence)
       const externalId = `${baseKey}|${occurrence}`
@@ -353,6 +355,108 @@ export async function undoStatement(statementId: number): Promise<ActionResult> 
     // The file may already be gone; the import itself has been removed.
     if (file?.filename) await deleteUpload(file.filename).catch(() => {})
     return { ok: true, message: `Removed ${statement.displayName} and its ${removed} transaction${removed === 1 ? '' : 's'}.` }
+  })
+}
+
+// ---------- Re-checking past imports ----------
+
+/** What re-reading your statement files would change. The token ties a review to the data it was made from. */
+export type RecheckReview = RecheckPlan & { token: string }
+
+async function buildRecheck(db: Database, userName: string, statementId: number | null): Promise<RecheckReview> {
+  const [rows, statementRows, mediaRows, categories, { platformLimit }, ruleEdits] = await Promise.all([
+    db.select().from(transactions).orderBy(asc(transactions.id)),
+    db.select().from(statements).where(eq(statements.status, 'imported')).orderBy(asc(statements.id)),
+    db.select().from(media),
+    db.select().from(expenseCategories),
+    loadSettings(db),
+    loadRuleEdits(db),
+  ])
+  const fileNames = new Map(mediaRows.map(row => [row.id, row.filename]))
+  const holderNames = [userName, ...holderNamesFromText(rows.map(row => row.description))].filter(Boolean)
+  const files: SavedStatement[] = await Promise.all(statementRows.map(async statement => {
+    const filename = fileNames.get(statement.fileId)
+    const source = filename ? await readUpload(filename) : null
+    let parsed: SavedStatement['parsed'] = null
+    try {
+      if (source !== null) parsed = parseStatementCSV(source, statement.displayName, { holderNames })
+    } catch {
+      // Left as unreadable, so its transactions are kept as they are.
+    }
+    return { id: statement.id, accountId: statement.accountId, name: statement.displayName, parsed }
+  }))
+  if (statementId !== null) found(files.find(file => file.id === statementId))
+
+  const history = rows.map(toTransactionData)
+  const categoryIds = new Map(categories.map(row => [row.name.trim().toLowerCase(), row.id]))
+  const plan = planRecheck(history, files, learnFromHistory(history), { categoryIds, platformLimit, edits: editsByKey(ruleEdits) }, statementId)
+  return { ...plan, token: createHash('sha256').update(JSON.stringify(plan)).digest('hex') }
+}
+
+/** Reads your imported files again (or just one) and lists what would change. Changes nothing. */
+export async function checkImports(statementId: number | null = null): Promise<{ ok: true; review: RecheckReview } | { ok: false; error: string }> {
+  return run(async () => {
+    const { db, userName } = await signedIn()
+    return { ok: true, review: await buildRecheck(db, userName, statementId) }
+  })
+}
+
+/**
+ * Applies the reviewed changes you kept: `include` holds their ids, `choices` the categories you
+ * picked for them. The database is backed up first, and it's all or nothing.
+ */
+export async function applyRecheck(input: { statementId: number | null; token: string; include: string[]; choices: Record<string, string> }): Promise<ActionResult> {
+  return run(async () => {
+    const { db, userName } = await signedIn()
+    const review = await buildRecheck(db, userName, input.statementId)
+    if (review.token !== input.token) throw new Error('Your data has changed since this check. Close it and check again.')
+    const wanted = new Set(input.include)
+    const items = review.items.filter(item => wanted.has(item.id))
+    if (!items.length) return { ok: true }
+    const knownCategoryIds = new Set((await db.select({ id: expenseCategories.id }).from(expenseCategories)).map(row => row.id))
+    const choices = new Map(Object.entries(input.choices).filter(([, choice]) =>
+      typeof choice === 'string' && isValidChoice(choice) && (!/^\d+$/.test(choice) || knownCategoryIds.has(Number(choice)))))
+
+    await backUpDatabase('before-recheck')
+    await db.transaction(async tx => {
+      for (const item of items) {
+        if (!item.after) {
+          await tx.delete(transactions).where(eq(transactions.id, item.transactionId!))
+          continue
+        }
+        const { date, description, amount, direction } = item.after
+        const choice = choices.get(item.id)
+        const { kind, categoryId } = choice === undefined ? item.after : applyChoice(item.after, choice)
+        const values = { date: `${date}T12:00:00.000Z`, description, amount, direction, kind, categoryId }
+        if (item.transactionId === null) {
+          await tx.insert(transactions).values({ ...values, accountId: item.accountId, statementId: item.statementId, bankCategory: item.bankCategory || null, handSet: Boolean(choice), externalId: `${item.accountId}|${rowKey(item.after)}|1` })
+          continue
+        }
+        // A category that stays is still yours; one that was filled in or dropped is not.
+        const kept = choiceOf(item.before!) === choiceOf({ kind, categoryId })
+        await tx.update(transactions).set({
+          ...values,
+          handSet: choice === undefined ? kept && item.handSet : choice !== '',
+          reimbursed: item.reimbursed > 0 && canReimburse({ kind, direction }) ? Math.min(item.reimbursed, amount) : null,
+        }).where(eq(transactions.id, item.transactionId))
+      }
+
+      // Identical rows are numbered from 1 so a later import recognises them. Close any gaps.
+      for (const accountId of new Set(items.map(item => item.accountId))) {
+        const counts = new Map<string, number>()
+        for (const row of await tx.select().from(transactions).where(eq(transactions.accountId, accountId)).orderBy(asc(transactions.id))) {
+          const key = `${accountId}|${rowKey(toTransactionData(row))}`
+          const number = (counts.get(key) ?? 0) + 1
+          counts.set(key, number)
+          const externalId = `${key}|${number}`
+          if (row.externalId && row.externalId !== externalId) await tx.update(transactions).set({ externalId }).where(eq(transactions.id, row.id))
+        }
+      }
+    })
+
+    const count = (type: string) => items.filter(item => item.type === type).length
+    const parts = [[count('remove'), 'removed'], [count('add'), 'added'], [count('change'), 'changed']].filter(([n]) => n).map(([n, verb]) => `${n} ${verb}`)
+    return { ok: true, message: `Re-checked your imports: ${parts.join(', ')}. A backup was saved first.` }
   })
 }
 

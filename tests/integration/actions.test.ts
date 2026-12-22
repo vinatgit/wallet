@@ -333,6 +333,76 @@ describe('moveStatement and undoStatement', () => {
   })
 })
 
+describe('checkImports and applyRecheck', () => {
+  const header = 'Date,Time,Cardholder,Amount,Points,Balance,Status,Type,Merchant,Description'
+  const line = (day: number, amount: number, status: string, merchant: string) => `2026-09-0${day},10:00:00,Jane Tester,${amount}.00,0,,${status},Purchase,${merchant},${merchant}`
+  const uploads = () => path.join(app.dir, 'uploads')
+
+  /** Imports a file as if every row had posted, then puts the bank's real statuses back in the saved copy. */
+  async function importWithOldBug(lines: string[]) {
+    const real = [header, ...lines].join('\n')
+    await actions.importStatement(csvForm('old.csv', newCard, real.replaceAll('Declined', 'Posted')))
+    const [saved] = await rowsOf(db.media)
+    fs.writeFileSync(path.join(uploads(), saved.filename!), real)
+  }
+
+  async function check(statementId: number | null = null) {
+    const result = await actions.checkImports(statementId)
+    if (!result.ok) throw new Error(result.error)
+    return result.review
+  }
+
+  it('lists declined charges without changing anything, then removes them after a backup', async () => {
+    await importWithOldBug([line(1, 25, 'Posted', 'Diner'), line(2, 310, 'Declined', 'Tickets'), line(3, 40, 'Declined', 'Hotel'), line(3, 40, 'Posted', 'Hotel')])
+    const rows = await transactions()
+    await actions.createCategory('Travel')
+    const [travel] = await rowsOf(db.expenseCategories)
+    // You categorized the second of two identical Hotel rows, so that's the one to keep.
+    await actions.categorizeTransactions([rows[3].id], String(travel.id))
+
+    const review = await check()
+    expect(review.items.map(item => [item.type, item.before?.description, item.heldBecause])).toEqual([['remove', 'Hotel', ''], ['remove', 'Tickets', '']])
+    expect(await transactions()).toHaveLength(4)
+
+    const include = review.items.map(item => item.id)
+    expect(await actions.applyRecheck({ statementId: null, token: review.token, include, choices: {} })).toEqual({ ok: true, message: 'Re-checked your imports: 2 removed. A backup was saved first.' })
+    const after = await transactions()
+    expect(after.map(t => [t.description, t.categoryId, t.handSet])).toEqual([['Diner', null, false], ['Hotel', travel.id, true]])
+    // Renumbered, so importing the same rows again still recognises them.
+    expect(after[1].externalId).toMatch(/\|1$/)
+    expect(await actions.importStatement(csvForm('again.csv', { accountId: String(after[1].accountId) }, [header, line(3, 40, 'Posted', 'Hotel')].join('\n')))).toMatchObject({ ok: true, message: expect.stringContaining('Imported 0') })
+    expect(fs.readdirSync(path.join(app.dir, 'backups')).some(name => name.endsWith('before-recheck.db'))).toBe(true)
+    expect((await check()).items).toEqual([])
+  })
+
+  it('adds a missing row with the category you picked, and only what you included', async () => {
+    await importWithOldBug([line(1, 25, 'Posted', 'Diner'), line(2, 310, 'Declined', 'Tickets')])
+    const [diner] = await transactions()
+    await db.getDb().delete(db.transactions).where(eq(db.transactions.id, diner.id))
+    await actions.createCategory('Dining')
+    const [dining] = await rowsOf(db.expenseCategories)
+    const review = await check(diner.statementId)
+    const add = review.items.find(item => item.type === 'add')!
+    expect(add).toMatchObject({ uncategorized: true, after: { description: 'Diner', amount: 25 } })
+    expect(await actions.applyRecheck({ statementId: diner.statementId, token: review.token, include: [add.id], choices: { [add.id]: String(dining.id) } })).toMatchObject({ ok: true })
+    const after = await transactions()
+    expect(after.map(t => [t.description, t.categoryId, t.handSet])).toEqual([['Diner', dining.id, true], ['Tickets', null, false]])
+    expect(after[0].externalId).toBe(diner.externalId)
+  })
+
+  it('refuses a review made from older data, and keeps rows whose file is gone', async () => {
+    await importWithOldBug([line(1, 25, 'Posted', 'Diner'), line(2, 310, 'Declined', 'Tickets')])
+    const review = await check()
+    const rows = await transactions()
+    await actions.setReimbursed(rows[1].id, 10)
+    expect(await actions.applyRecheck({ statementId: null, token: review.token, include: review.items.map(item => item.id), choices: {} })).toMatchObject({ ok: false, error: expect.stringContaining('changed since') })
+    expect((await check()).items[0]).toMatchObject({ reimbursed: 10, heldBecause: 'you marked it reimbursed' })
+    fs.rmSync(path.join(uploads(), (await rowsOf(db.media))[0].filename!))
+    expect(await check()).toMatchObject({ items: [], filesRead: 0, unreadable: ['old.csv'] })
+    expect(await transactions()).toHaveLength(2)
+  })
+})
+
 describe('categories', () => {
   it('creates, renames and deletes categories, leaving their transactions uncategorized', async () => {
     expect(await actions.createCategory('  Food  ')).toEqual({ ok: true })
