@@ -240,7 +240,9 @@ offered as one-tap suggestions.
 
 Before anything is saved, a preview shows every row with its type and suggested category,
 which you can change there,
-plus any rows that will be skipped and why (pending, incomplete, balance lines).
+plus any rows that will be skipped and why (declined, failed or canceled charges, pending,
+incomplete, balance lines). **Check status** lists rows whose bank status Wallet doesn't know, such
+as "Other" or "Reversed"; they're imported, because many are real charges.
 **Uncategorized** counts the rows still without a category and lists them by merchant. Tick rows to
 set their category together, with **Undo**; you can also import with some left uncategorized. Imports
 never create categories. The original file is kept in `uploads/` in your data folder, and rows already imported

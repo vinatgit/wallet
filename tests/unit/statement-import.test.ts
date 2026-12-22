@@ -186,6 +186,22 @@ describe('parseStatementCSV: one test per bank format', () => {
     expect(skipped.map(s => [s.line, s.reason])).toEqual([[4, 'Pending, not posted yet']])
   })
 
+  it('skips charges that never went through, and points out statuses it does not know', () => {
+    const csv = [
+      'Date,Time,Cardholder,Amount,Points,Balance,Status,Type,Merchant,Description',
+      ...['Posted', 'Declined', 'FAILED', 'Canceled', 'Cancelled', 'Rejected', 'Other', 'Reversed', ''].map((status, index) => `2026-09-0${index + 1},10:00:00,Jane Tester,${index + 1}.00,0,,${status},Purchase,Shop,Shop`),
+    ].join('\n')
+    const { transactions, skipped } = parseStatementCSV(csv, 'statuses.csv')
+    expect(skipped.map(s => [s.line, s.reason])).toEqual([
+      [3, 'Declined, never charged'],
+      [4, 'Failed, never charged'],
+      [5, 'Canceled, never charged'],
+      [6, 'Cancelled, never charged'],
+      [7, 'Rejected, never charged'],
+    ])
+    expect(transactions.map(t => [t.amount, t.unknownStatus])).toEqual([[1, undefined], [7, 'Other'], [8, 'Reversed'], [9, undefined]])
+  })
+
   it('reads headerless Robinhood bank exports (YYYY-MM-DD, description, amount)', () => {
     const { preview, transactions, headers } = parseStatementCSV(readStatement('headerless-bank.csv'), 'headerless-bank.csv')
     expect(headers).toEqual(['Date', 'Description', 'Amount'])
