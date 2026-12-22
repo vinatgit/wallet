@@ -455,12 +455,11 @@ describe('net worth', () => {
 })
 
 describe('accounts that are behind or unused', () => {
-  it('records "No new activity" and "Keep open"', async () => {
+  it('records "No new activity"', async () => {
     await actions.importStatement(csvForm('chase-card.csv', newCard))
     const [card] = (await rowsOf(db.financialAccounts))
     expect(await actions.markNoNewActivity(card.id, '2026-12-15')).toEqual({ ok: true, message: 'Marked Test card as having no new activity.' })
-    expect(await actions.keepAccountOpen(card.id, '2027-12-15')).toEqual({ ok: true, message: 'Keeping Test card open. You won’t be asked again for a year.' })
-    expect((await rowsOf(db.financialAccounts))[0]).toMatchObject({ noActivityThrough: '2026-12-15', keepOpenUntil: '2027-12-15' })
+    expect((await rowsOf(db.financialAccounts))[0]).toMatchObject({ noActivityThrough: '2026-12-15' })
     expect(await actions.markNoNewActivity(card.id, 'soon')).toEqual({ ok: false, error: 'That date isn’t valid.' })
   })
 

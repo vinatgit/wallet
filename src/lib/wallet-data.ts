@@ -20,8 +20,6 @@ export type AccountData = {
   statementThrough: string
   /** YYYY-MM-DD: you said there was no new activity up to this day ('' if never). */
   noActivityThrough: string
-  /** YYYY-MM-DD: don't suggest closing this account before this day ('' if never asked). */
-  keepOpenUntil: string
 }
 
 export type CategoryData = { id: Id; name: string; color: string }
@@ -233,7 +231,6 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
       closed: row.active === false,
       statementThrough: statementThrough.get(row.id) ?? '',
       noActivityThrough: day(row.noActivityThrough),
-      keepOpenUntil: day(row.keepOpenUntil),
     })),
     categories: categoryRows.map(row => ({ id: row.id, name: row.name, color: row.color })),
     transactions: transactionData,
