@@ -15,7 +15,7 @@ import Dropdown, { NO_CHOICE, type DropdownOption } from './Dropdown'
 import { Icon, KIND_LABELS, formatDay } from './ui'
 import { useMoney } from './money'
 
-type RowFilter = 'all' | ParsedTransaction['kind'] | 'uncategorized' | 'duplicate' | 'skipped'
+type RowFilter = 'all' | ParsedTransaction['kind'] | 'uncategorized' | 'status' | 'duplicate' | 'skipped'
 
 const MAX_SIZE = 10 * 1024 * 1024
 
@@ -160,6 +160,7 @@ export default function ImportDialog({
     let duplicateCount = 0
     let learnedCount = 0
     let uncategorizedCount = 0
+    let statusCount = 0
     for (const { row, duplicate, resolved, choice, hint } of annotated) {
       if (duplicate) {
         duplicateCount += 1
@@ -168,14 +169,16 @@ export default function ImportDialog({
       byKind[resolved.kind] += 1
       if (hint?.filled) learnedCount += 1
       if (choice === '') uncategorizedCount += 1
+      if (row.unknownStatus) statusCount += 1
       if (isSpendingKind(resolved.kind)) spending += row.direction === 'debit' ? row.amount : -row.amount
     }
-    return { byKind, spending, duplicateCount, learnedCount, uncategorizedCount, newCount: annotated.length - duplicateCount }
+    return { byKind, spending, duplicateCount, learnedCount, uncategorizedCount, statusCount, newCount: annotated.length - duplicateCount }
   }, [annotated])
 
   const visibleRows = useMemo(() => {
     if (filter === 'all') return annotated
     if (filter === 'duplicate') return annotated.filter(item => item.duplicate)
+    if (filter === 'status') return annotated.filter(item => !item.duplicate && item.row.unknownStatus)
     if (filter !== 'uncategorized') return annotated.filter(item => !item.duplicate && item.resolved.kind === filter)
     // A merchant's rows sit together, so they can be ticked in one go.
     return annotated
@@ -306,6 +309,7 @@ export default function ImportDialog({
             {([
               ['all', 'All', rows.length],
               ['uncategorized', 'Uncategorized', summary.uncategorizedCount],
+              ['status', 'Check status', summary.statusCount],
               ['expense', 'Purchases', summary.byKind.expense],
               ['refund', 'Credits', summary.byKind.refund],
               ['fee', 'Fees', summary.byKind.fee],
@@ -314,12 +318,14 @@ export default function ImportDialog({
               ['duplicate', 'Already imported', summary.duplicateCount],
               ['skipped', 'Skipped', skipped.length],
             ] as const).filter(([key, , count]) => key === 'all' || key === filter || count > 0).map(([key, label, count]) => (
-              <button key={key} role="tab" aria-selected={filter === key} className={`${key === 'uncategorized' && count > 0 ? 'attention' : ''} ${filter === key ? 'active' : ''}`} onClick={() => showRows(key)}>
+              <button key={key} role="tab" aria-selected={filter === key} className={`${(key === 'uncategorized' || key === 'status') && count > 0 ? 'attention' : ''} ${filter === key ? 'active' : ''}`} onClick={() => showRows(key)}>
                 {label} <span>{count}</span>
               </button>
             ))}
           </div>
           {filter === 'transfer' && <div className="transfer-callout"><Icon name="card"/><span><strong>Transfers are not spending</strong>Card payments and moves between your own accounts are excluded from expenditure totals.</span></div>}
+
+          {filter === 'status' && <div className="transfer-callout"><Icon name="card"/><span><strong>Check these before importing</strong>The bank gives these rows a status Wallet doesn&apos;t know. They will be imported, since many are real charges.</span></div>}
 
           {(selectedRows.length > 0 || undo) && <div className="bulk-bar wallet-import-bulk" role="region" aria-label="Selected rows">
             {selectedRows.length > 0 ? <>
@@ -359,7 +365,7 @@ export default function ImportDialog({
                   {visibleRows.map(({ row, index, duplicate, resolved, choice, hint }) => <tr key={index} className={duplicate ? 'wallet-duplicate' : selected.has(index) ? 'selected' : ''}>
                     <td className="select-cell">{!duplicate && <input type="checkbox" aria-label={`Select ${row.description} on ${formatDay(row.date)}`} checked={selected.has(index)} onChange={() => toggleSelected(index)}/>}</td>
                     <td>{formatDay(row.date)}</td>
-                    <td>{row.description}{duplicate && <em> · already imported</em>}</td>
+                    <td>{row.description}{duplicate && <em> · already imported</em>}{!duplicate && row.unknownStatus && <small className="wallet-row-status">Status: {row.unknownStatus}</small>}</td>
                     <td><span className="category-tag">{KIND_LABELS[resolved.kind]}</span></td>
                     <td>
                       {duplicate
@@ -381,7 +387,7 @@ export default function ImportDialog({
               </table>
             </div>}
           <p className="wallet-import-footnote">
-            {skipped.length > 0 && <>{skipped.length} row{skipped.length === 1 ? '' : 's'} can&apos;t be read and will be skipped (see <button className="text-button" onClick={() => showRows('skipped')}>Skipped</button>). </>}
+            {skipped.length > 0 && <>{skipped.length} row{skipped.length === 1 ? '' : 's'} will be skipped (see <button className="text-button" onClick={() => showRows('skipped')}>Skipped</button>). </>}
             {summary.duplicateCount > 0 && <>{summary.duplicateCount} row{summary.duplicateCount === 1 ? ' is' : 's are'} already in this account and won&apos;t be added again. </>}
             {summary.learnedCount > 0 && <>{summary.learnedCount} row{summary.learnedCount === 1 ? ' is' : 's are'} categorized from your past choices (marked ↺). </>}
             Spending counts purchases and fees, minus credits.

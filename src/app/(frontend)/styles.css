@@ -967,6 +967,12 @@ td.amount.wallet-credit strong {
   stroke-linejoin: round;
 }
 
+.wallet-import-table .wallet-row-status {
+  display: block;
+  margin-top: 2px;
+  font-size: 10px;
+  color: #a16e4f;
+}
 .wallet-import-table .wallet-bank-category {
   display: block;
   margin-top: 2px;

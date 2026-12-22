@@ -12,6 +12,8 @@ export type ParsedTransaction = {
   kind: TransactionKind
   /** Category name from the bank's export, if it has one. */
   category: string
+  /** The bank's status for the row, when it's one Wallet doesn't know (e.g. "Other", "Reversed"), so you can check it. */
+  unknownStatus?: string
 }
 
 export type SkippedRow = {
@@ -116,6 +118,22 @@ function repairSplitAmounts(cells: string[], expected: number) {
 /** Date column names across banks, in order of preference (the transaction date beats the posting date). */
 const DATE_COLUMNS = ['transaction date', 'date', 'posting date', 'posted date', 'post date']
 
+const STATUS_COLUMNS = ['status', 'transaction status']
+/** Money that never moved. */
+const NEVER_CHARGED = /\b(declined?|denied|rejected|failed|cancell?ed)\b/i
+/**
+ * Statuses of ordinary, finished transactions. Any other one is imported but pointed out, never
+ * skipped: Robinhood marks its real annual fee "Other", and a "Reversed" charge may have its
+ * refund on a row of its own.
+ */
+const SETTLED = /^(posted|cleared|settled|completed?|processed|approved)$/i
+
+/** Why a row with this status isn't imported, or '' if it is. */
+function statusSkipReason(status: string) {
+  if (NEVER_CHARGED.test(status)) return `${status[0].toUpperCase()}${status.slice(1).toLowerCase()}, never charged`
+  return /pending/i.test(status) ? 'Pending, not posted yet' : ''
+}
+
 const isoDay = (date: Date) => date.toISOString().slice(0, 10)
 
 export type ParseOptions = {
@@ -208,6 +226,7 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
 
   const dateColumn = DATE_COLUMNS.find(name => headerKeys.includes(name)) ?? 'date'
   const descriptionColumns = ['description', 'payee', 'appears on your statement as', 'merchant', 'details'].filter(name => headerKeys.includes(name))
+  const statusColumn = STATUS_COLUMNS.find(name => headerKeys.includes(name))
   const splitAmounts = !has('Amount') && has('Debit', 'Credit')
   /** Signed amount as written in the file (debit/credit columns become negative/positive). */
   const amountOf = (row: string[]) => {
@@ -271,6 +290,7 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
     const date = parseDate(rawDate)
     const description = descriptionOf(row)
     const { raw: rawAmount, value: amount } = amountOf(row)
+    const status = statusColumn ? get(row, statusColumn) : ''
     const reason = /^(beginning|ending|opening|closing) balance\b/i.test(description)
       ? 'Balance line, not a transaction'
       : !rawDate
@@ -285,9 +305,7 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
                 ? `Unrecognized amount "${rawAmount}"`
                 : amount === 0
                   ? 'Zero amount'
-                  : /pending/i.test(get(row, 'Status'))
-                    ? 'Pending, not posted yet'
-                    : ''
+                  : statusSkipReason(status)
     if (reason || !date) {
       skipped.push({ line, values: row.map(value => value.trim()), reason: reason || 'Invalid row' })
       return
@@ -323,7 +341,7 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
       else kind = 'expense'
     }
 
-    transactions.push({ date: isoDay(date), description, amount: Math.abs(amount), direction, kind, category: rowCategory })
+    transactions.push({ date: isoDay(date), description, amount: Math.abs(amount), direction, kind, category: rowCategory, ...(status && !SETTLED.test(status) ? { unknownStatus: status } : {}) })
   })
 
   if (!transactions.length) throw new Error('No valid transactions were found in the CSV.')

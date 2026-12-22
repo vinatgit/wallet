@@ -518,6 +518,30 @@ test('an import counts uncategorized rows and sets a category for several at onc
   await dialog.getByRole('button', { name: 'Close' }).click()
 })
 
+test('an import skips declined charges and points out statuses it doesn’t know', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('button', { name: 'Accounts' }).click()
+  await page.getByRole('button', { name: /Import a statement/i }).click()
+  const dialog = page.locator('.import-modal')
+  await dialog.getByLabel('Upload CSV statement').setInputFiles({
+    name: 'statuses.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from([
+      'Date,Time,Cardholder,Amount,Points,Balance,Status,Type,Merchant,Description',
+      '2026-09-01,10:00:00,Jane Tester,25.00,0,,Posted,Purchase,Local Diner,Local Diner',
+      '2026-09-02,10:00:00,Jane Tester,310.00,0,,Declined,Purchase,Concert Tickets,Concert Tickets',
+      '2026-09-03,10:00:00,Jane Tester,50.00,0,,Other,Fee,Annual Subscription,Annual Subscription',
+    ].join('\n')),
+  })
+  await expect(dialog.getByRole('tab', { name: /^All/ })).toHaveText('All 2')
+  await dialog.getByRole('tab', { name: /Check status/ }).click()
+  await expect(dialog.locator('tbody tr')).toHaveCount(1)
+  await expect(dialog.locator('tbody tr')).toContainText('Status: Other')
+  await dialog.getByRole('tab', { name: /Skipped/ }).click()
+  await expect(dialog.locator('tbody tr')).toContainText('Declined, never charged')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+})
+
 test('a rule you add in Category rules can update past transactions, and be removed', async ({ page }) => {
   await signIn(page)
   await page.getByRole('button', { name: 'Account menu' }).click()
