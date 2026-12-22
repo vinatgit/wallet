@@ -24,7 +24,7 @@ import {
   setAccountClosed,
   type ActionResult,
 } from './actions'
-import Dropdown, { type DropdownOption } from './Dropdown'
+import Dropdown, { NO_CHOICE, type DropdownOption } from './Dropdown'
 import ImportDialog from './ImportDialog'
 import PullToRefresh from './PullToRefresh'
 import NetWorth from './NetWorth'
@@ -43,8 +43,6 @@ import { taxFormsFor } from '@/lib/tax-forms'
 
 // ---------- Formatting and calculation helpers ----------
 
-// Keeps the bulk Set category menu showing its placeholder, since '' means Uncategorized.
-const NO_CHOICE = 'pick'
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const fullMonthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 

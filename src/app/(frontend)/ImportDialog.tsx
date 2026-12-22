@@ -7,14 +7,15 @@ import { likelyAccounts } from '@/lib/account-match'
 import { NON_SPENDING_CATEGORIES, applyChoice, choiceOf, isSpendingKind } from '@/lib/categorize'
 import { editsByKey, learnFromHistory, resolveImportRow, type LearnedSource, type RuleEdit } from '@/lib/learning'
 import type { AccountData, CategoryData, TransactionData } from '@/lib/wallet-data'
+import { merchantKey } from '@/lib/similar'
 import type { RecurringReview } from '@/lib/recurring'
 import { importStatement } from './actions'
 import ChargeReview from './ChargeReview'
-import Dropdown, { type DropdownOption } from './Dropdown'
+import Dropdown, { NO_CHOICE, type DropdownOption } from './Dropdown'
 import { Icon, KIND_LABELS, formatDay } from './ui'
 import { useMoney } from './money'
 
-type RowFilter = 'all' | ParsedTransaction['kind'] | 'duplicate' | 'skipped'
+type RowFilter = 'all' | ParsedTransaction['kind'] | 'uncategorized' | 'duplicate' | 'skipped'
 
 const MAX_SIZE = 10 * 1024 * 1024
 
@@ -73,6 +74,9 @@ export default function ImportDialog({
   const [filter, setFilter] = useState<RowFilter>('all')
   // Categories you pick here, by the row's position in the file. They are saved as your own choices.
   const [picked, setPicked] = useState<Record<number, string>>({})
+  // Rows ticked to categorize together, and the last change, so it can be undone. Both by position in the file.
+  const [selected, setSelected] = useState<Set<number>>(() => new Set())
+  const [undo, setUndo] = useState<{ count: number; label: string; before: Array<[index: number, choice: string | undefined]> } | null>(null)
   // Never guessed: '' until you choose. With no accounts yet, a new one is the only choice.
   const startAccount = accounts.some(item => item.id === initialAccountId) ? String(initialAccountId) : accounts.length ? '' : 'new'
   const [account, setAccount] = useState(startAccount)
@@ -80,8 +84,8 @@ export default function ImportDialog({
   const [review, setReview] = useState<RecurringReview | null>(null)
   const [newAccount, setNewAccount] = useState({ nickname: '', institution: '', accountType: 'credit-card', lastFour: '' })
 
-  async function chooseFile(selected?: File) {
-    if (!selected) return
+  async function chooseFile(chosen?: File) {
+    if (!chosen) return
     setError('')
     setFile(null)
     setPreview(null)
@@ -89,21 +93,23 @@ export default function ImportDialog({
     setSkipped([])
     setFilter('all')
     setPicked({})
+    setSelected(new Set())
+    setUndo(null)
     // Another file may be for another account.
     setAccount(startAccount)
-    if (!selected.name.toLowerCase().endsWith('.csv')) {
+    if (!chosen.name.toLowerCase().endsWith('.csv')) {
       setError('Please choose a CSV file.')
       return
     }
-    if (selected.size > MAX_SIZE) {
+    if (chosen.size > MAX_SIZE) {
       setError('The CSV must be smaller than 10 MB.')
       return
     }
     try {
       // Same names the server uses, so the preview matches what will be saved.
       const holderNames = [holderName, ...holderNamesFromText(transactions.map(t => t.description))].filter(Boolean)
-      const parsed = parseStatementCSV(await selected.text(), selected.name, { holderNames })
-      setFile(selected)
+      const parsed = parseStatementCSV(await chosen.text(), chosen.name, { holderNames })
+      setFile(chosen)
       setPreview(parsed.preview)
       setRows(parsed.transactions)
       setSkipped(parsed.skipped)
@@ -153,19 +159,74 @@ export default function ImportDialog({
     let spending = 0
     let duplicateCount = 0
     let learnedCount = 0
-    for (const { row, duplicate, resolved, hint } of annotated) {
+    let uncategorizedCount = 0
+    for (const { row, duplicate, resolved, choice, hint } of annotated) {
       if (duplicate) {
         duplicateCount += 1
         continue
       }
       byKind[resolved.kind] += 1
       if (hint?.filled) learnedCount += 1
+      if (choice === '') uncategorizedCount += 1
       if (isSpendingKind(resolved.kind)) spending += row.direction === 'debit' ? row.amount : -row.amount
     }
-    return { byKind, spending, duplicateCount, learnedCount, newCount: annotated.length - duplicateCount }
+    return { byKind, spending, duplicateCount, learnedCount, uncategorizedCount, newCount: annotated.length - duplicateCount }
   }, [annotated])
 
-  const visibleRows = annotated.filter(({ duplicate, resolved }) => (filter === 'all' ? true : filter === 'duplicate' ? duplicate : !duplicate && resolved.kind === filter))
+  const visibleRows = useMemo(() => {
+    if (filter === 'all') return annotated
+    if (filter === 'duplicate') return annotated.filter(item => item.duplicate)
+    if (filter !== 'uncategorized') return annotated.filter(item => !item.duplicate && item.resolved.kind === filter)
+    // A merchant's rows sit together, so they can be ticked in one go.
+    return annotated
+      .filter(item => !item.duplicate && item.choice === '')
+      .map(item => ({ item, merchant: merchantKey(item.row.description) }))
+      .sort((a, b) => a.merchant.localeCompare(b.merchant) || a.item.row.date.localeCompare(b.item.row.date))
+      .map(({ item }) => item)
+  }, [annotated, filter])
+  // Only rows on screen that will be imported can be changed.
+  const selectable = visibleRows.filter(item => !item.duplicate).map(item => item.index)
+  const selectedRows = selectable.filter(index => selected.has(index))
+  const allSelected = selectedRows.length > 0 && selectedRows.length === selectable.length
+
+  function showRows(next: RowFilter) {
+    setFilter(next)
+    setSelected(new Set())
+    setUndo(null)
+  }
+
+  const toggleSelected = (index: number) => setSelected(current => {
+    const next = new Set(current)
+    if (!next.delete(index)) next.add(index)
+    return next
+  })
+
+  function setCategory(indexes: number[], choice: string) {
+    setUndo({ count: indexes.length, label: categoryOptions.find(option => option.value === choice)?.label ?? '', before: indexes.map(index => [index, picked[index]]) })
+    setPicked(current => ({ ...current, ...Object.fromEntries(indexes.map(index => [index, choice])) }))
+    setSelected(current => new Set([...current].filter(index => !indexes.includes(index))))
+  }
+
+  /** One row's own menu. Among the uncategorized the row leaves the list, so that can be undone. */
+  function setRowCategory(index: number, choice: string) {
+    if (filter === 'uncategorized') return setCategory([index], choice)
+    setUndo(null)
+    setPicked(current => ({ ...current, [index]: choice }))
+  }
+
+  function undoCategory() {
+    if (!undo) return
+    setPicked(current => {
+      const next = { ...current }
+      for (const [index, choice] of undo.before) {
+        if (choice === undefined) delete next[index]
+        else next[index] = choice
+      }
+      return next
+    })
+    setUndo(null)
+  }
+
   const suggestions = useMemo(() => (preview ? likelyAccounts(preview, accounts) : []), [preview, accounts])
   // The file fits other accounts of yours, but not the chosen one.
   const otherBank = account && account !== 'new' && suggestions.length > 0 && !suggestions.some(item => String(item.id) === account)
@@ -244,6 +305,7 @@ export default function ImportDialog({
           <div className="wallet-filter-chips" role="tablist" aria-label="Filter rows">
             {([
               ['all', 'All', rows.length],
+              ['uncategorized', 'Uncategorized', summary.uncategorizedCount],
               ['expense', 'Purchases', summary.byKind.expense],
               ['refund', 'Credits', summary.byKind.refund],
               ['fee', 'Fees', summary.byKind.fee],
@@ -251,13 +313,25 @@ export default function ImportDialog({
               ['income', 'Income', summary.byKind.income],
               ['duplicate', 'Already imported', summary.duplicateCount],
               ['skipped', 'Skipped', skipped.length],
-            ] as const).filter(([key, , count]) => key === 'all' || count > 0).map(([key, label, count]) => (
-              <button key={key} role="tab" aria-selected={filter === key} className={filter === key ? 'active' : ''} onClick={() => setFilter(key)}>
+            ] as const).filter(([key, , count]) => key === 'all' || key === filter || count > 0).map(([key, label, count]) => (
+              <button key={key} role="tab" aria-selected={filter === key} className={`${key === 'uncategorized' && count > 0 ? 'attention' : ''} ${filter === key ? 'active' : ''}`} onClick={() => showRows(key)}>
                 {label} <span>{count}</span>
               </button>
             ))}
           </div>
           {filter === 'transfer' && <div className="transfer-callout"><Icon name="card"/><span><strong>Transfers are not spending</strong>Card payments and moves between your own accounts are excluded from expenditure totals.</span></div>}
+
+          {(selectedRows.length > 0 || undo) && <div className="bulk-bar wallet-import-bulk" role="region" aria-label="Selected rows">
+            {selectedRows.length > 0 ? <>
+              <strong>{selectedRows.length} selected</strong>
+              <Dropdown ariaLabel="Set category for selected" options={categoryOptions} placeholder="Set category" value={NO_CHOICE} onChange={choice => setCategory(selectedRows, choice)}/>
+              <button type="button" className="text-button" onClick={() => setSelected(new Set())}>Clear</button>
+            </> : undo && <>
+              <span>Set {undo.count} transaction{undo.count === 1 ? '' : 's'} to <strong>{undo.label}</strong>.</span>
+              <button type="button" className="text-button" onClick={undoCategory}>Undo</button>
+              <button type="button" className="bulk-dismiss" onClick={() => setUndo(null)} aria-label="Dismiss"><Icon name="x" size={14}/></button>
+            </>}
+          </div>}
 
           {filter === 'skipped'
             ? <div className="wallet-import-table">
@@ -272,10 +346,18 @@ export default function ImportDialog({
             </div>
             : <div className="wallet-import-table">
               <table>
-                <thead><tr><th>Date</th><th>Description</th><th>Type</th><th>Category</th><th className="amount">Amount</th></tr></thead>
+                <thead><tr><th className="select-cell"><input
+                  type="checkbox"
+                  aria-label="Select all rows shown"
+                  checked={allSelected}
+                  ref={el => { if (el) el.indeterminate = selectedRows.length > 0 && !allSelected }}
+                  onChange={() => setSelected(allSelected ? new Set() : new Set(selectable))}
+                  disabled={selectable.length === 0}
+                /></th><th>Date</th><th>Description</th><th>Type</th><th>Category</th><th className="amount">Amount</th></tr></thead>
                 <tbody>
-                  {visibleRows.length === 0 && <tr><td colSpan={5} className="wallet-muted">No rows in this group.</td></tr>}
-                  {visibleRows.map(({ row, index, duplicate, resolved, choice, hint }) => <tr key={index} className={duplicate ? 'wallet-duplicate' : ''}>
+                  {visibleRows.length === 0 && <tr><td colSpan={6} className="wallet-muted">{filter === 'uncategorized' ? 'Every row has a category.' : 'No rows in this group.'}</td></tr>}
+                  {visibleRows.map(({ row, index, duplicate, resolved, choice, hint }) => <tr key={index} className={duplicate ? 'wallet-duplicate' : selected.has(index) ? 'selected' : ''}>
+                    <td className="select-cell">{!duplicate && <input type="checkbox" aria-label={`Select ${row.description} on ${formatDay(row.date)}`} checked={selected.has(index)} onChange={() => toggleSelected(index)}/>}</td>
                     <td>{formatDay(row.date)}</td>
                     <td>{row.description}{duplicate && <em> · already imported</em>}</td>
                     <td><span className="category-tag">{KIND_LABELS[resolved.kind]}</span></td>
@@ -288,7 +370,7 @@ export default function ImportDialog({
                           ariaLabel={`Category for ${row.description}`}
                           options={categoryOptions}
                           value={choice}
-                          onChange={value => setPicked(current => ({ ...current, [index]: value }))}
+                          onChange={value => setRowCategory(index, value)}
                         />}
                       {resolved.bankLabel && <small className="wallet-bank-category" title="Category from the bank's file. Create a category with this name to have it used.">Bank: {resolved.bankLabel}</small>}
                       {hint && <em className={`wallet-learned ${hint.filled ? '' : 'wallet-left-blank'}`} title={hint.title}>{hint.label}</em>}
@@ -299,7 +381,7 @@ export default function ImportDialog({
               </table>
             </div>}
           <p className="wallet-import-footnote">
-            {skipped.length > 0 && <>{skipped.length} row{skipped.length === 1 ? '' : 's'} can&apos;t be read and will be skipped (see <button className="text-button" onClick={() => setFilter('skipped')}>Skipped</button>). </>}
+            {skipped.length > 0 && <>{skipped.length} row{skipped.length === 1 ? '' : 's'} can&apos;t be read and will be skipped (see <button className="text-button" onClick={() => showRows('skipped')}>Skipped</button>). </>}
             {summary.duplicateCount > 0 && <>{summary.duplicateCount} row{summary.duplicateCount === 1 ? ' is' : 's are'} already in this account and won&apos;t be added again. </>}
             {summary.learnedCount > 0 && <>{summary.learnedCount} row{summary.learnedCount === 1 ? ' is' : 's are'} categorized from your past choices (marked ↺). </>}
             Spending counts purchases and fees, minus credits.
