@@ -21,7 +21,13 @@ export type SkippedRow = {
   line: number
   values: string[]
   reason: string
+  /** The transaction on this row, when it could be read (e.g. a declined charge). */
+  row?: Pick<ParsedTransaction, 'date' | 'description' | 'amount' | 'direction'>
 }
+
+/** Identifies a transaction within an account, to find ones already imported. Identical rows share a key. */
+export const rowKey = (row: Pick<ParsedTransaction, 'date' | 'description' | 'amount' | 'direction'>) =>
+  `${row.date}|${row.direction}|${Math.round(row.amount * 100)}|${row.description.toLowerCase().replace(/\s+/g, ' ')}`
 
 export type StatementPreview = {
   fileName: string
@@ -306,15 +312,16 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
                 : amount === 0
                   ? 'Zero amount'
                   : statusSkipReason(status)
+    const direction: ParsedTransaction['direction'] = Math.sign(amount) === outflowSign ? 'debit' : 'credit'
     if (reason || !date) {
-      skipped.push({ line, values: row.map(value => value.trim()), reason: reason || 'Invalid row' })
+      const readable = date && description && amount
+      skipped.push({ line, values: row.map(value => value.trim()), reason: reason || 'Invalid row', ...(readable ? { row: { date: isoDay(date), description, amount: Math.abs(amount), direction } } : {}) })
       return
     }
 
     const category = get(row, 'Category')
     const type = get(row, 'Type').toUpperCase()
     const searchable = `${description} ${get(row, 'Extended Details')} ${get(row, 'Memo')}`.toLowerCase()
-    const direction: ParsedTransaction['direction'] = Math.sign(amount) === outflowSign ? 'debit' : 'credit'
     let kind: TransactionKind
     let rowCategory = category
 

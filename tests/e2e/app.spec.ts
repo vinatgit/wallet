@@ -699,3 +699,49 @@ test('a merge suggestion can leave out names that don’t belong', async ({ page
   await groups.getByRole('button', { name: 'Ungroup City of Seattle' }).click()
   await groups.getByRole('button', { name: 'Done' }).click()
 })
+
+test('re-checking past imports lists what would change, and applies only what you keep', async ({ page }) => {
+  await signIn(page)
+  const importFile = async (name: string, rows: string[], account: 'new' | string) => {
+    await page.getByRole('button', { name: 'Accounts' }).click()
+    await page.getByRole('button', { name: /Import a statement/i }).click()
+    const dialog = page.locator('.import-modal')
+    await dialog.getByLabel('Upload CSV statement').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(['Date,Description,Amount', ...rows].join('\n')) })
+    await dialog.locator('#import-account').selectOption(account === 'new' ? 'new' : { label: account })
+    if (account === 'new') {
+      await dialog.getByLabel('Nickname').fill('Re-check card')
+      await dialog.getByLabel('Institution').fill('Test Bank')
+    }
+    await dialog.getByRole('button', { name: /^Import \d+ transaction/ }).click()
+    await expect(dialog).toBeHidden()
+  }
+  const rows = ['07/01/2026,HARBOR BOOKS,20.00', '07/02/2026,CITY MUSEUM,15.00']
+  await importFile('first.csv', rows, 'new')
+  await importFile('second.csv', [...rows, '07/03/2026,GARDEN SHOP,30.00'], 'Re-check card')
+
+  const row = (name: string) => page.locator('.import-row').filter({ hasText: name })
+  const dialog = page.locator('.import-modal')
+  // Everything matches, so there's nothing to do.
+  await row('second.csv').getByRole('button', { name: 'Re-check' }).click()
+  await expect(dialog).toContainText('Nothing to change.')
+  await dialog.getByRole('button', { name: 'Done' }).click()
+
+  // Undoing the first import takes the two shared rows with it, though the second file has them too.
+  await row('first.csv').getByRole('button', { name: 'Undo' }).click()
+  await page.locator('.modal-backdrop').getByRole('button', { name: /^(Undo|Remove|Delete)/ }).click()
+  await expect(row('first.csv')).toBeHidden()
+
+  await row('second.csv').getByRole('button', { name: 'Re-check' }).click()
+  await expect(dialog.getByRole('tab', { name: /^All/ })).toHaveText('All 2')
+  await expect(dialog).toContainText('Spending up $35.00')
+  await dialog.getByRole('button', { name: /^Leave out CITY MUSEUM/ }).click()
+  await expect(dialog).toContainText('Spending up $20.00')
+  await dialog.getByRole('checkbox', { name: /^Select HARBOR BOOKS/ }).check()
+  await dialog.getByRole('button', { name: 'Set category for selected' }).click()
+  await page.getByRole('option', { name: /Transfer/ }).click()
+  await expect(dialog).toContainText('Spending stays the same')
+  await dialog.getByRole('button', { name: 'Apply 1 change' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByText('Re-checked your imports: 1 added.')).toBeVisible()
+  await expect(row('second.csv')).toContainText('2 transactions')
+})

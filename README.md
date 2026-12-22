@@ -248,6 +248,22 @@ for the same account are skipped, so overlapping statements are safe to import.
 
 ![Setting a category for several rows at once](docs/screenshots/import-account/2-uncategorized.png)
 
+**Re-check past imports**, under Accounts → Recent imports, reads your saved statement files again
+with the current version of Wallet, so an import fix also reaches statements you imported earlier.
+**Re-check** on one import does the same for just that file. It lists every difference (rows to
+remove, such as declined charges, rows to add, and rows whose type or details change), and nothing is
+saved until you apply it:
+
+- Transactions you already have are never recategorized, even if your category rules have changed.
+  Only new rows, and transfers or income that turn out to be spending, get a category from your
+  rules, and each shows where it came from. **Uncategorized** lists the ones left without.
+- Changes to rows you categorized yourself, marked reimbursed or wrote a note on, and changes that
+  would drop a category, start as **Left out**. Include the ones you want.
+- The database is copied to `backups/` first. If a file is missing or can't be read, its
+  transactions stay as they are.
+
+![Reviewing what a re-check would change](docs/screenshots/recheck/1-review.png)
+
 **Recurring charges to review** is the import's last step, shown only when there is something to
 look at. It works from what you've imported, with nothing to set up:
 
