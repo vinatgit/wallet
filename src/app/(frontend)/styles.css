@@ -548,6 +548,17 @@ td.amount.wallet-credit strong {
   margin-left: 4px;
 }
 
+.wallet-filter-chips button.attention {
+  border-color: #d9b496;
+  background: #fdf5ee;
+  color: #8a5230;
+  font-weight: 600;
+}
+
+.wallet-filter-chips button.attention span {
+  color: inherit;
+}
+
 .wallet-filter-chips button.active {
   background: #31515d;
   border-color: #31515d;
@@ -593,7 +604,8 @@ td.amount.wallet-credit strong {
   white-space: nowrap;
 }
 
-.wallet-import-table td:first-child {
+.wallet-import-table td:first-child,
+.wallet-import-table .select-cell + td {
   white-space: nowrap;
   color: #6c7a7f;
 }
@@ -1708,6 +1720,7 @@ tr.selected td { background: #f4f7f5; }
 }
 .bulk-bar strong { color: #2f4b52; }
 .bulk-bar .text-button:first-of-type { margin-left: auto; }
+.bulk-bar.wallet-import-bulk { margin: 0 0 10px; }
 .bulk-dismiss { display: inline-flex; border: 0; background: transparent; color: #8b9699; cursor: pointer; padding: 2px; }
 
 /* Hovering a category chart shows the amounts at the nearest point */

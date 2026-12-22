@@ -477,6 +477,47 @@ test('categories can be changed in the import preview, and large Venmo payments 
   await expect(rules).toBeHidden()
 })
 
+test('an import counts uncategorized rows and sets a category for several at once', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('button', { name: 'Add data' }).click()
+  await page.getByRole('button', { name: /Bank statement/ }).click()
+  const dialog = page.locator('.import-modal')
+  const csv = 'Date,Description,Amount\n05/01/2026,QFC #101,20.00\n05/02/2026,LOCAL DINER,15.00\n05/03/2026,QFC #205,30.00\n05/04/2026,ONLINE PAYMENT THANK YOU,-50.00\n'
+  await dialog.getByLabel('Upload CSV statement').setInputFiles({ name: 'bulk.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) })
+  const uncategorized = dialog.getByRole('tab', { name: /Uncategorized/ })
+  const bar = dialog.getByRole('region', { name: 'Selected rows' })
+  const rows = dialog.locator('.wallet-import-table tbody tr')
+
+  // The payment is a transfer, so it isn't counted. A merchant's rows sit together.
+  await expect(uncategorized).toHaveText('Uncategorized 3')
+  await uncategorized.click()
+  await expect(rows).toHaveCount(3)
+  await expect(rows).toContainText(['LOCAL DINER', 'QFC #101', 'QFC #205'])
+
+  await dialog.getByRole('checkbox', { name: /^Select QFC #101/ }).check()
+  await dialog.getByRole('checkbox', { name: /^Select QFC #205/ }).check()
+  await expect(bar).toContainText('2 selected')
+  await bar.getByRole('button', { name: 'Set category for selected' }).click()
+  await page.getByRole('option', { name: /Transfer/ }).click()
+  await expect(bar).toContainText('Set 2 transactions to Transfer.')
+  await expect(uncategorized).toHaveText('Uncategorized 1')
+  await expect(rows).toHaveCount(1)
+
+  await bar.getByRole('button', { name: 'Undo' }).click()
+  await expect(bar).toBeHidden()
+  await expect(uncategorized).toHaveText('Uncategorized 3')
+
+  // Select all covers the rows shown, and the choices are what gets imported.
+  await dialog.getByRole('checkbox', { name: 'Select all rows shown' }).check()
+  await bar.getByRole('button', { name: 'Set category for selected' }).click()
+  await page.getByRole('option', { name: /Transfer/ }).click()
+  await expect(dialog).toContainText('Every row has a category.')
+  await dialog.getByRole('tab', { name: /^All/ }).click()
+  await expect(dialog.getByRole('button', { name: 'Category for QFC #205' })).toHaveText('Transfer')
+  await expect(dialog).toContainText('$0.00 spending')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+})
+
 test('a rule you add in Category rules can update past transactions, and be removed', async ({ page }) => {
   await signIn(page)
   await page.getByRole('button', { name: 'Account menu' }).click()

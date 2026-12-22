@@ -35,6 +35,9 @@ type MultiProps = CommonProps & {
   onExcludedChange?: (excluded: boolean) => void
 }
 
+/** The value for a bulk Set category menu, so it keeps showing its placeholder ('' means Uncategorized). */
+export const NO_CHOICE = 'pick'
+
 const MENU_MAX_HEIGHT = 320
 
 export default function Dropdown(props: SingleProps | MultiProps) {

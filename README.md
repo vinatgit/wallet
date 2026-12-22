@@ -240,9 +240,13 @@ offered as one-tap suggestions.
 
 Before anything is saved, a preview shows every row with its type and suggested category,
 which you can change there,
-plus any rows that will be skipped and why (pending, incomplete, balance lines). Imports
+plus any rows that will be skipped and why (pending, incomplete, balance lines).
+**Uncategorized** counts the rows still without a category and lists them by merchant. Tick rows to
+set their category together, with **Undo**; you can also import with some left uncategorized. Imports
 never create categories. The original file is kept in `uploads/` in your data folder, and rows already imported
 for the same account are skipped, so overlapping statements are safe to import.
+
+![Setting a category for several rows at once](docs/screenshots/import-account/2-uncategorized.png)
 
 **Recurring charges to review** is the import's last step, shown only when there is something to
 look at. It works from what you've imported, with nothing to set up:
