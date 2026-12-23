@@ -21,6 +21,11 @@ const OUTCOMES = {
   change: { on: 'Will change', off: 'Stays as is', turnOff: 'Keep as is', turnOn: 'Change it' },
 }
 
+// What a changed row turned out to be, for the reason beside its new category.
+const READS_AS = {
+  transfer: 'a move between your own accounts', income: 'income', expense: 'spending', fee: 'spending', refund: 'money back',
+}
+
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 /**
@@ -129,11 +134,25 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
     })
   }
 
-  /** What's different about a row, in words. */
-  function changesOf({ before, after, type, reason }: RecheckItem, shown: RecheckItem['after']) {
+  /** What's different about a row, in words: what it was if it will change, or what's suggested if it won't. */
+  function changesOf({ id, before, after, type, reason }: RecheckItem, shown: RecheckItem['after'], on: boolean) {
     if (type !== 'change' || !before || !after || !shown) return [reason]
     const parts: string[] = []
-    if (before.kind !== shown.kind) parts.push(`${KIND_LABELS[before.kind]} → ${KIND_LABELS[shown.kind]}`)
+    // The category says it all, unless only the type differs (a purchase that's really a fee).
+    const recategorized = choiceOf(before) !== choiceOf(shown)
+    const why = picked[id] === undefined ? `it reads as ${READS_AS[after.kind]}` : ''
+    if (!on) {
+      if (recategorized) parts.push(`Suggested: ${optionOf(choiceOf(shown))?.label}${why && `, because ${why}`}`)
+      else if (before.kind !== shown.kind) parts.push(`Suggested type: ${KIND_LABELS[shown.kind]}`)
+      if (before.description !== after.description) parts.push(`Suggested description: “${after.description}”`)
+      if (before.date !== after.date) parts.push(`Suggested date: ${formatDay(after.date)}`)
+      if (before.amount !== after.amount) parts.push(`Suggested amount: ${money.exact.format(after.amount)}`)
+      if (before.direction !== after.direction) parts.push(after.direction === 'credit' ? 'Suggested: money in, not out' : 'Suggested: money out, not in')
+      return parts
+    }
+    if (recategorized) {
+      if (why) parts.push(`Because ${why}`)
+    } else if (before.kind !== shown.kind) parts.push(`${KIND_LABELS[before.kind]} → ${KIND_LABELS[shown.kind]}`)
     if (before.description !== after.description) parts.push(`Was “${before.description}”`)
     if (before.date !== after.date) parts.push(`Was ${formatDay(before.date)}`)
     if (before.amount !== after.amount) parts.push(`Was ${money.exact.format(before.amount)}`)
@@ -200,10 +219,12 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
               <tbody>
                 {visible.length === 0 && <tr><td colSpan={7} className="wallet-muted">{filter === 'uncategorized' ? 'Every row has a category.' : 'No rows in this group.'}</td></tr>}
                 {visible.map(({ item, after, on }) => {
-                  const row = (after ?? item.before)!
+                  // A row that stays as is shows what it is now, not what it would become.
+                  const staying = item.type === 'change' && !on
+                  const row = (staying ? item.before : after ?? item.before)!
                   const choice = choiceOf(row)
-                  const hint = item.source && picked[item.id] === undefined ? hintFor(item.source, money.whole.format(platformLimit)) : null
-                  const was = item.before && after && choiceOf(item.before) !== choice ? optionOf(choiceOf(item.before))?.label : ''
+                  const hint = !staying && item.source && picked[item.id] === undefined ? hintFor(item.source, money.whole.format(platformLimit)) : null
+                  const was = !staying && item.before && after && choiceOf(item.before) !== choice ? optionOf(choiceOf(item.before))?.label : ''
                   const flags = [
                     item.reimbursed > 0 && `Reimbursed ${money.exact.format(item.reimbursed)}`,
                     item.hasNotes && 'Has a note',
@@ -215,7 +236,7 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
                     <td>
                       <span className={`category-tag recheck-${on ? item.type : 'off'}`}>{on ? OUTCOMES[item.type].on : OUTCOMES[item.type].off}</span>
                       {!on && item.heldBecause && <small className="wallet-row-status">Because {item.heldBecause}</small>}
-                      {changesOf(item, after).map(text => <small key={text} className="recheck-detail">{text}</small>)}
+                      {changesOf(item, after, on).map(text => <small key={text} className="recheck-detail">{text}</small>)}
                       {item.unknownStatus && <small className="wallet-row-status">Status: {item.unknownStatus}</small>}
                       {flags.length > 0 && <small className="wallet-row-status">{flags.join(' · ')}</small>}
                     </td>
@@ -224,7 +245,7 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
                         ? <Dropdown variant="pill" color={optionOf(choice)?.color} ariaLabel={`Category for ${row.description}`} options={categoryOptions} value={choice} onChange={value => setCategory([item], value)}/>
                         : optionOf(choice)?.label}
                       {was && <small className="wallet-bank-category">Was {was}</small>}
-                      {item.bankLabel && <small className="wallet-bank-category">Bank: {item.bankLabel}</small>}
+                      {!staying && item.bankLabel && <small className="wallet-bank-category">Bank: {item.bankLabel}</small>}
                       {hint && <em className={`wallet-learned ${hint.filled ? '' : 'wallet-left-blank'}`} title={hint.title}>{hint.label}</em>}
                     </td>
                     <td className={`amount ${row.direction === 'credit' ? 'wallet-credit' : ''}`}><strong>{row.direction === 'credit' ? '+' : '−'}{money.exact.format(row.amount)}</strong></td>
@@ -234,7 +255,7 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
               </tbody>
             </table>
           </div>
-          <p className="wallet-import-footnote">Transactions you marked reimbursed or wrote a note on aren&apos;t removed unless you say so, and a category you have isn&apos;t replaced or dropped unless you say so. Rows you chose not to import stay out too. A backup is saved before anything is applied.</p>
+          <p className="wallet-import-footnote">Transactions you marked reimbursed or wrote a note on aren&apos;t removed unless you say so, and a category you have isn&apos;t dropped unless you say so. Rows you chose not to import stay out too. A backup is saved before anything is applied.</p>
         </div>}
 
         {review && (rows.length > 0
