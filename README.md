@@ -408,7 +408,10 @@ download the files from the run (that needs a GitHub login, and they expire afte
 Each push to `main` also publishes a beta pre-release, numbered after the next patch version
 (`v1.3.3-beta.<run number>`); the newest 5 are kept. Once you're happy with a beta, tag the commit
 named in its notes with the plain version (`git tag v1.3.3 <commit> && git push origin v1.3.3`).
-That builds the same code again with the clean version number, in about 3 minutes.
+That builds the same code again with the clean version number, in about 5 minutes.
+
+GitHub sometimes has no Mac machine free and gives up on the build after about 15 minutes. The
+**Retry desktop release** workflow then runs the unfinished part again, up to 5 times.
 
 Only an app built by the workflow (from a tag or `main`) knows its version; other builds report
 1.0.0 and always see the latest release as newer. If you build from a fork, change `RELEASES_REPO` in
