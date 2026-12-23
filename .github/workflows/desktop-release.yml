@@ -82,7 +82,7 @@ jobs:
             install-flags: --config.node-linker=hoisted
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 20 # A build takes about 5; this ends one that freezes. Queued time does not count.
     defaults:
       run:
         shell: bash # Git Bash on Windows
