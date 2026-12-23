@@ -1,0 +1,34 @@
+# Re-runs a Desktop release build when GitHub had no machine free for one of its jobs, which
+# happens mostly to Mac jobs: GitHub cancels a job that has waited about 15 minutes. It waits 10
+# minutes between tries and stops after 5, when the build passes or fails for a real reason, or
+# when a newer merge has replaced it. Jobs that already passed aren't built again.
+# GitHub always runs this file as it is on main.
+name: Retry desktop release
+
+on:
+  workflow_run:
+    workflows: [Desktop release]
+    types: [completed]
+
+# One at a time per build.
+concurrency:
+  group: retry-desktop-release-${{ github.event.workflow_run.id }}
+
+permissions:
+  actions: write # to re-run the build
+  checks: read # to see why a job stopped
+  contents: read
+
+jobs:
+  retry:
+    # The script follows its own re-runs, so those don't need another copy of it.
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.triggering_actor.login != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - run: scripts/retry-stuck-build.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
