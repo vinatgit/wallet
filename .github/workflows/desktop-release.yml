@@ -9,8 +9,7 @@
 #   notes) with the plain version, e.g. v1.3.3: that builds it again with the clean version number.
 # - Or run it by hand (Actions → Desktop release → Run workflow) to get both as downloadable
 #   workflow artifacts, kept 7 days, without making a release.
-# It doesn't run on pull requests: free macOS runners can queue for a long time, and the tests
-# workflow checks pull requests on Linux instead.
+# It doesn't run on pull requests: the tests workflow checks those on Linux, which is quicker.
 # Each run prints the files' SHA-256 in its summary (and in the release notes), so you can check
 # that the file you downloaded is the one this run built from the commit shown on the run page.
 # Neither is signed with a paid certificate: macOS asks you to allow the app once (System
@@ -66,8 +65,15 @@ jobs:
       matrix:
         include:
           - name: macOS
-            os: macos-latest # Apple silicon (arm64)
+            # An Intel runner builds the Apple silicon app. GitHub is short of Apple silicon runners
+            # (macos-latest, macos-26, macos-15) and cancels jobs that wait 15 minutes for one.
+            # GitHub plans to drop its Intel runners in fall 2027; then go back to macos-latest and
+            # remove the two flags below.
+            os: macos-26-intel
             image: '*.dmg'
+            # Native packages for the runner (x64), which builds the app, and for the app (arm64).
+            install-flags: --cpu=x64 --cpu=arm64
+            build-flags: --arm64
           - name: Windows
             os: windows-latest # x64
             image: '*.exe'
@@ -98,7 +104,23 @@ jobs:
           # A throwaway database in the runner's temp folder, as a file: URL on either system.
           DATABASE_URI="$(node -p "require('url').pathToFileURL(require('path').join(process.env.RUNNER_TEMP, 'build.db')).href")"
           export DATABASE_URI
-          pnpm desktop:build
+          pnpm desktop:build ${{ matrix.build-flags }}
+
+      # The runner can't open an Apple silicon app, so check its parts instead.
+      - name: Check the Mac app is all Apple silicon and signed
+        if: runner.os == 'macOS'
+        run: |
+          app=dist-desktop/mac-arm64/Wallet.app
+          codesign --verify --deep --strict "$app"
+          for package in @libsql/darwin-arm64 @img/sharp-darwin-arm64 @img/sharp-libvips-darwin-arm64; do
+            test -d "$app/Contents/Resources/server/node_modules/.pnpm/node_modules/$package" || { echo "$package is missing" >&2; exit 1; }
+          done
+          find "$app" -type f \( -name '*.node' -o -name '*.dylib' -o -path '*/MacOS/*' \) -print0 |
+            while IFS= read -r -d '' file; do
+              archs="$(lipo -archs "$file")"
+              echo "$archs  ${file#"$app"/}"
+              if [[ "$archs" != arm64 ]]; then echo "Not built for Apple silicon: $file" >&2; exit 1; fi
+            done
 
       - name: Record the SHA-256
         run: |
