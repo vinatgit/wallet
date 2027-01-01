@@ -49,6 +49,8 @@ type Dialog = { mode: 'add'; side: HoldingSide } | { mode: 'edit'; row: Row } | 
 type BalanceDraft = { rowKey: string; year: number; value: string; name: string; holdingType: HoldingType; institution: string }
 const NEW_ASSET = 'new:asset'
 const NEW_LIABILITY = 'new:liability'
+/** How long the "wasn't saved" note stays, like the app's other messages. */
+const UNSAVED_NOTE_MS = 6000
 
 const parseMoney = (text: string) => {
   const cleaned = stripMoney(text)
@@ -163,6 +165,27 @@ export default function NetWorth({
   const isLocked = (year: number) => year < currentYear && !pastUnlocked
   // Set when Enter saves, so the blur that follows doesn't cancel the edit.
   const saving = useRef(false)
+  // A past year's change dropped by clicking or tabbing away, offered back for a few seconds.
+  const [unsaved, setUnsaved] = useState<{ rowKey: string; year: number; value: number | null } | null>(null)
+  const [unsavedHeld, setUnsavedHeld] = useState(false)
+  useEffect(() => {
+    if (!unsaved || unsavedHeld) return
+    const timer = setTimeout(() => setUnsaved(null), UNSAVED_NOTE_MS)
+    return () => clearTimeout(timer)
+  }, [unsaved, unsavedHeld])
+  const pointerDown = useRef(false)
+  useEffect(() => {
+    const down = () => { pointerDown.current = true }
+    const up = () => { pointerDown.current = false }
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+    }
+  }, [])
   const [balance, setBalance] = useState<BalanceDraft>({ rowKey: '', year: currentYear, value: '', name: '', holdingType: 'brokerage', institution: '' })
 
   // Every holding, plus imported bank and card accounts that don't have one yet.
@@ -312,10 +335,30 @@ export default function NetWorth({
     if (!row || isLocked(year)) return
     const value = parseMoney(text)
     if (Number.isNaN(value)) return
-    const before = effective.get(rowKey)?.get(year) ?? null
+    saveCell(row, year, value)
+  }
+
+  function saveCell(row: Row, year: number, value: number | null) {
+    const before = effective.get(row.key)?.get(year) ?? null
     if (value === before) return
-    setOverrides(current => ({ ...current, [`${rowKey}|${year}`]: value }))
+    setOverrides(current => ({ ...current, [`${row.key}|${year}`]: value }))
     act(() => saveHoldingValue(row.ref, year, value))
+  }
+
+  /** Drops the edit of a past year, and says so if it would have changed anything. */
+  function dropEdit() {
+    if (!editing) return
+    const { rowKey, year, text } = editing
+    setEditing(null)
+    const value = parseMoney(text)
+    if (Number.isNaN(value) || value === (effective.get(rowKey)?.get(year) ?? null)) return
+    const show = () => {
+      setUnsavedHeld(false)
+      setUnsaved({ rowKey, year, value })
+    }
+    // Wait for the click that ended the edit, so the note can't appear under the pointer and swallow it.
+    if (pointerDown.current) window.addEventListener('pointerup', () => setTimeout(show), { once: true })
+    else show()
   }
 
   function openAdd(side: HoldingSide) {
@@ -360,7 +403,21 @@ export default function NetWorth({
           {tableYears.map(year => {
             const isEditing = editing?.rowKey === row.key && editing.year === year
             const { value, carriedFrom } = valueFor(row, year)
-            return <td key={year} className="nw-cell">
+            const dropped = unsaved?.rowKey === row.key && unsaved.year === year && !isEditing && !isLocked(year) ? unsaved : null
+            return <td key={year} className={`nw-cell ${dropped ? 'unsaved' : ''}`}>
+              {dropped && <div
+                className="nw-tip above"
+                role="status"
+                onMouseEnter={() => setUnsavedHeld(true)}
+                onMouseLeave={() => setUnsavedHeld(false)}
+                onFocus={() => setUnsavedHeld(true)}
+                onBlur={() => setUnsavedHeld(false)}
+              >
+                <span>{dropped.value === null ? 'Clearing this' : money.whole.format(dropped.value)} wasn’t saved</span>
+                <button type="button" className="save" onClick={() => { setUnsaved(null); saveCell(row, year, dropped.value) }}>Save it</button>
+                <button type="button" onClick={() => setUnsaved(null)}>Dismiss</button>
+              </div>}
+              {isEditing && year !== currentYear && <div className="nw-tip"><span><kbd>Enter</kbd> to save</span><span><kbd>Esc</kbd> to cancel</span></div>}
               {isEditing
                 ? <input
                   autoFocus
@@ -370,9 +427,9 @@ export default function NetWorth({
                   aria-label={`${row.name} value for ${year}`}
                   onChange={event => setEditing({ ...editing, text: event.target.value })}
                   onBlur={() => {
-                    // Past years save only on Enter; clicking or tabbing away drops the change.
+                    // Past years save only on Enter; clicking or tabbing away drops the change, and a note offers it back.
                     if (saving.current || year === currentYear) commit()
-                    else setEditing(null)
+                    else dropEdit()
                     saving.current = false
                   }}
                   onKeyDown={event => {
@@ -395,7 +452,10 @@ export default function NetWorth({
                   className={`nw-value ${carriedFrom !== null ? 'carried' : ''} ${value === null ? 'empty' : ''}`}
                   title={carriedFrom !== null ? `Carried from ${carriedFrom}. Click to enter the ${year === currentYear ? 'current' : 'year-end'} value.` : year === currentYear ? 'Click to edit the current value' : `Click to edit the Dec 31, ${year} value, then press Enter to save`}
                   disabled={pending && isEditing}
-                  onClick={() => setEditing({ rowKey: row.key, year, text: carriedFrom === null && value !== null ? String(value) : '' })}
+                  onClick={() => {
+                    if (dropped) setUnsaved(null)
+                    setEditing({ rowKey: row.key, year, text: carriedFrom === null && value !== null ? String(value) : '' })
+                  }}
                 >
                   {value === null ? '—' : row.side === 'liability' && value > 0 ? `−${money.whole.format(value)}` : money.whole.format(value)}
                 </button>}
@@ -462,6 +522,7 @@ export default function NetWorth({
             title={pastUnlocked ? 'Lock past years again' : 'Allow editing values from past years'}
             onClick={() => {
               setPastUnlocked(open => !open)
+              setUnsaved(null)
               if (editing && editing.year < currentYear) setEditing(null)
             }}
           >

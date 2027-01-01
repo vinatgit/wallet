@@ -1323,6 +1323,68 @@ td.amount.wallet-credit strong {
   outline: none;
 }
 
+/* Beside a past year's cell: how to save while editing (below it), or that the change was dropped (above it). */
+.nw-cell:has(.nw-tip) {
+  position: relative;
+}
+
+.nw-cell.unsaved .nw-value {
+  border-color: #d99163;
+}
+
+.nw-tip {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 2px);
+  right: 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: #26343a;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .18);
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  /* The editing tip covers the cell below, which should still take clicks. */
+  pointer-events: none;
+}
+
+.nw-tip.above {
+  pointer-events: auto;
+  top: auto;
+  bottom: calc(100% + 2px);
+}
+
+/* Over the general style for small text in table cells. */
+.nw-table .nw-cell .nw-tip span {
+  color: inherit;
+  font-size: inherit;
+}
+
+.nw-tip kbd {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .15);
+  font: inherit;
+  font-size: 11px;
+}
+
+.nw-tip button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #c9d0d2;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nw-tip button.save {
+  color: #f3b797;
+  font-weight: 700;
+}
+
 .nw-closed .nw-name strong {
   color: #8b9699;
 }
