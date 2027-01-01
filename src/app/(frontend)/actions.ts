@@ -21,6 +21,7 @@ import {
   type Database,
   admins,
 } from '@/db'
+import { resizeShares, sharesProblem, type MonthShare } from '@/lib/month-split'
 import { applyChoice, canReimburse, choiceOf, isValidChoice } from '@/lib/categorize'
 import { holderNamesFromText, parseStatementCSV, rowKey } from '@/lib/statement-import'
 import { editsByKey, learnFromHistory, resolveImportRow } from '@/lib/learning'
@@ -479,6 +480,7 @@ export async function applyRecheck(input: { statementId: number | null; token: s
           ...values,
           handSet: choice === undefined ? kept && item.handSet : choice !== '',
           reimbursed: item.reimbursed > 0 && canReimburse({ kind, direction }) ? Math.min(item.reimbursed, amount) : null,
+          countedIn: item.countedIn.length > 0 && canReimburse({ kind, direction }) ? JSON.stringify(resizeShares(item.countedIn, amount)) : null,
         }).where(eq(transactions.id, item.transactionId))
       }
 
@@ -519,9 +521,11 @@ export async function categorizeTransactions(transactionIds: number[], choice: s
     await db.transaction(async tx => {
       for (const row of rows) {
         const next = applyChoice({ kind: row.kind, direction: row.direction }, choice)
-        // A reimbursement only applies to spending, so it goes if the row becomes a transfer or income.
-        const reimbursed = canReimburse({ kind: next.kind, direction: row.direction }) ? row.reimbursed : null
-        await tx.update(transactions).set({ kind: next.kind, categoryId: next.categoryId, reimbursed, handSet: byHand && choice !== '' }).where(eq(transactions.id, row.id))
+        // A reimbursement or a move/split only applies to spending, so it goes if the row becomes a transfer or income.
+        const spending = canReimburse({ kind: next.kind, direction: row.direction })
+        const reimbursed = spending ? row.reimbursed : null
+        const countedIn = spending ? row.countedIn : null
+        await tx.update(transactions).set({ kind: next.kind, categoryId: next.categoryId, reimbursed, countedIn, handSet: byHand && choice !== '' }).where(eq(transactions.id, row.id))
       }
     })
     return ids.length > 1 ? { ok: true, message: `Updated ${rows.length} transactions.` } : { ok: true }
@@ -543,6 +547,25 @@ export async function setReimbursed(transactionId: number, amount: number | null
     if (!Number.isFinite(amount) || cents <= 0) throw new Error('Enter an amount above zero.')
     if (cents > Math.round(row.amount * 100)) throw new Error('The reimbursement can’t be more than the purchase.')
     await save(cents / 100)
+    return { ok: true }
+  })
+}
+
+/** Counts a purchase or fee in other months than the one it was paid in (or, with null, back in that one). Its date and amount stay. */
+export async function moveOrSplit(transactionId: number, shares: MonthShare[] | null): Promise<ActionResult> {
+  return run(async () => {
+    const { db } = await signedIn()
+    const row = found((await db.select().from(transactions).where(eq(transactions.id, transactionId)))[0])
+    const save = (countedIn: string | null) => db.update(transactions).set({ countedIn }).where(eq(transactions.id, row.id))
+    // All of it in the month it was paid is the same as not moving it.
+    if (shares === null || (shares.length === 1 && shares[0].month === row.date.slice(0, 7))) {
+      await save(null)
+      return { ok: true }
+    }
+    if (!canReimburse(row)) throw new Error('Only purchases and fees can be moved or split.')
+    const problem = sharesProblem(row.amount, shares)
+    if (problem) throw new Error(problem)
+    await save(JSON.stringify(shares.map(share => ({ month: share.month, amount: Math.round(share.amount * 100) / 100 })).sort((a, b) => a.month.localeCompare(b.month))))
     return { ok: true }
   })
 }

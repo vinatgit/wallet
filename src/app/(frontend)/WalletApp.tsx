@@ -19,6 +19,7 @@ import {
   renameCategory,
   categorizeTransactions,
   setReimbursed,
+  moveOrSplit,
   moveStatement,
   undoStatement,
   setAccountClosed,
@@ -32,11 +33,14 @@ import NetWorth from './NetWorth'
 import TaxReturns, { TaxChart } from './TaxReturns'
 import SimilarTransactionsDialog from './SimilarTransactionsDialog'
 import ReimburseDialog from './ReimburseDialog'
+import SplitDialog from './SplitDialog'
+import RowMenu from './RowMenu'
 import SpendingOverTime from './SpendingOverTime'
 import { buildGrids, fastestGrowing } from '@/lib/spending-chart'
 import { billsByYear, priceChanges, summarizeMerchants, topDriver, type MerchantFns } from '@/lib/merchants'
 import { cardValues, cardVerdict } from '@/lib/card-value'
 import { findSimilar, merchantKey, merchantLabel, type SimilarMatch } from '@/lib/similar'
+import { countedRows, sharesOf, splitLabel, type MonthShare, type ShareRow } from '@/lib/month-split'
 import { NON_SPENDING_CATEGORIES, applyChoice, canReimburse, choiceOf, isSpendingKind, reimbursedPart, spendValue } from '@/lib/categorize'
 import { Icon, KIND_LABELS, formatDay } from './ui'
 import { useMoney } from './money'
@@ -114,10 +118,11 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   // Transactions arrive newest first.
   const latestTransaction = data.transactions[0]
   const years = useMemo(() => {
-    const set = new Set(data.transactions.map(t => yearOf(t.date)))
+    // Years with transactions, and years a charge was moved or split into.
+    const set = new Set([...data.transactions, ...countedRows(data.transactions, today.slice(0, 7))].map(t => yearOf(t.date)))
     if (!set.size) set.add(new Date().getFullYear())
     return [...set].sort((a, b) => a - b)
-  }, [data.transactions])
+  }, [data.transactions, today])
 
   const [balanceRequest, setBalanceRequest] = useState(0)
   const [activeView, setActiveView] = useState<'overview' | 'transactions' | 'accounts' | 'networth'>('overview')
@@ -140,10 +145,11 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   const [merchantExcluded, setMerchantExcluded] = useState(false)
   const [reimbursedOnly, setReimbursedOnly] = useState(false)
   const [reimbursing, setReimbursing] = useState<TransactionData | null>(null)
+  const [splitting, setSplitting] = useState<TransactionData | null>(null)
   const [search, setSearch] = useState('')
   const [transactionPage, setTransactionPage] = useState(1)
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set())
-  const [bulkUndo, setBulkUndo] = useState<{ count: number; label: string; before: { id: number; choice: string; manual: boolean; reimbursed: number }[] } | null>(null)
+  const [bulkUndo, setBulkUndo] = useState<{ count: number; label: string; before: { id: number; choice: string; manual: boolean; reimbursed: number; countedIn: MonthShare[] }[] } | null>(null)
   const [overrides, setOverrides] = useState<Record<number, Pick<TransactionData, 'kind' | 'categoryId'>>>({})
   const [similarPrompt, setSimilarPrompt] = useState<{ source: TransactionData; choice: string; matches: SimilarMatch[] } | null>(null)
 
@@ -217,7 +223,9 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   // With the Reimbursed filter on, the Overview adds up what was paid back instead of what you spent.
   const valueOf = reimbursedOnly ? reimbursedPart : spendValue
   const measure = reimbursedOnly ? 'reimbursed' : 'expenditure'
-  const filteredSpending = transactions.filter(t => valueOf(t) !== 0 && matchesFilters(t))
+  // A moved or split charge counts in its chosen months, up to the current one.
+  const counted = useMemo(() => countedRows(transactions, today.slice(0, 7)), [transactions, today])
+  const filteredSpending = counted.filter(t => valueOf(t) !== 0 && matchesFilters(t))
   const chartRows = filteredSpending.map(t => ({ date: t.date, categoryId: t.categoryId, value: valueOf(t) }))
   const monthlyByYear = new Map<number, number[]>()
   for (const t of filteredSpending) {
@@ -238,12 +246,13 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   const monthsWithSpendingIn = (y: number) => monthlyFor(y).filter(value => value !== 0).length
   const allMonthsWithSpending = sum([...monthlyByYear.keys()].map(monthsWithSpendingIn))
   const firstSpending = filteredSpending.reduce<string>((min, t) => (!min || t.date < min ? t.date : min), '')
-  const latestYear = years[years.length - 1]
+  // The latest year with transactions; a charge can also be split into a year that has none yet.
+  const latestYear = latestTransaction ? yearOf(latestTransaction.date) : years[years.length - 1]
   // All time averages per year, over full calendar years only: a partial first or current year
   // would drag it down. The calendar year we're in is never full. With no full year yet, it estimates from the monthly average.
   const latestMonth = latestTransaction ? monthOf(latestTransaction.date) : 11
   const fullYears = firstSpending ? years.filter(y =>
-    (y > yearOf(firstSpending) || monthOf(firstSpending) === 0) && (y < latestYear || latestMonth === 11) && y < new Date().getFullYear()) : []
+    (y > yearOf(firstSpending) || monthOf(firstSpending) === 0) && (y < latestYear || (y === latestYear && latestMonth === 11)) && y < new Date().getFullYear()) : []
   const yearlyEstimated = fullYears.length === 0
   const yearlyAverage = yearlyEstimated ? (periodTotal / Math.max(1, allMonthsWithSpending)) * 12
     : sum(fullYears.map(yearTotal)) / fullYears.length
@@ -270,7 +279,12 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   const priorMonth = selectedMonth === 0 ? { year: year - 1, month: 11 } : { year, month: selectedMonth - 1 }
   const changeYear = period === 'all' ? latestYear : year
   // A year still in progress is compared with the same months of the previous year.
-  const lastMonthOf = (y: number) => (latestTransaction && yearOf(latestTransaction.date) === y ? monthOf(latestTransaction.date) : 11)
+  const lastMonthOf = (y: number) => {
+    if (!latestTransaction || y < latestYear) return 11
+    if (y === latestYear) return latestMonth
+    // Only charges moved or split into this year so far.
+    return Math.max(0, ...counted.filter(t => yearOf(t.date) === y).map(t => monthOf(t.date)))
+  }
   const lastMonthOfYear = lastMonthOf(year)
   const lastMonthOfChangeYear = lastMonthOf(changeYear)
   const inPriorPeriod = (t: TransactionData) => period !== 'month'
@@ -377,8 +391,9 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
       })(),
       bankKeys: [...new Set(rows.map(bankMerchantOf))],
       category: categoryOf(usual?.categoryId ?? null),
-      first: rows[0].date,
-      last: rows[rows.length - 1].date,
+      // When it was paid, for a charge that was moved or split.
+      first: rows.map(t => (t.original ?? t).date).sort()[0],
+      last: rows.map(t => (t.original ?? t).date).sort()[rows.length - 1],
       visits: inPeriodRows.length,
       average: average(inPeriodRows),
       // Same months as the change comparison.
@@ -408,19 +423,26 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   // ---------- Transaction table ----------
 
   const query = search.trim().toLowerCase()
-  const tableRows = transactions.filter(t => {
-    if (!inPeriod(t) || !matchesFilters(t)) return false
+  const matchesSearch = (t: TransactionData) => {
     if (!query) return true
     const account = t.accountId !== null ? accountsById.get(t.accountId)?.nickname ?? '' : ''
     return `${t.description} ${t.merchant} ${t.notes} ${labelOf(t).name} ${account}`.toLowerCase().includes(query)
-  })
+  }
+  // A month lists its shares of moved and split charges. A year lists only the shares of charges
+  // paid in another year: for the rest, the charge itself is there.
+  const shareRows = counted.filter(t => t.original && (period === 'month' || !inPeriod(t.original)))
+  const tableRows: ShareRow<TransactionData>[] = (shareRows.length ? [...transactions, ...shareRows].sort((a, b) => b.date.localeCompare(a.date)) : transactions)
+    .filter(t => inPeriod(t) && matchesFilters(t) && matchesSearch(t))
+  const tableReimbursed = reimbursedOnly ? sum(counted.filter(t => inPeriod(t) && matchesFilters(t) && matchesSearch(t)).map(reimbursedPart)) : 0
   const pageSize = 50
   const pageCount = Math.max(1, Math.ceil(tableRows.length / pageSize))
   const currentPage = Math.min(transactionPage, pageCount)
   const displayedTransactions = activeView === 'overview' ? tableRows.slice(0, 10) : tableRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
   const selecting = activeView === 'transactions'
-  const selectedRows = selecting ? displayedTransactions.filter(t => selectedIds.has(t.id)) : []
-  const allSelected = selectedRows.length > 0 && selectedRows.length === displayedTransactions.length
+  // A share follows its charge, so only charges can be selected.
+  const selectableRows = displayedTransactions.filter(t => !t.original)
+  const selectedRows = selecting ? selectableRows.filter(t => selectedIds.has(t.id)) : []
+  const allSelected = selectedRows.length > 0 && selectedRows.length === selectableRows.length
   const pageKey = `${activeView}:${currentPage}`
   // Moving to another page or view starts a fresh selection.
   useEffect(() => { setSelectedIds(new Set()); setBulkUndo(null) }, [pageKey])
@@ -430,14 +452,22 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
     else next.add(id)
     return next
   })
+  /** Under a share's name: "$100 of $1,200 · paid Jan 15", or "Paid Dec 30, 2026" when all of it moved here. */
+  const shareNote = (share: TransactionData, original: TransactionData) => {
+    const otherYear = yearOf(share.date) !== yearOf(original.date)
+    const paid = formatDay(original.date, otherYear ? undefined : { month: 'short', day: 'numeric' })
+    const short = (amount: number) => (Number.isInteger(amount) ? money.whole : money.exact).format(amount)
+    return share.amount === original.amount ? `Paid ${paid}` : `${short(share.amount)} of ${short(original.amount)} · paid ${paid}`
+  }
   const periodLabel = period === 'all' ? 'All time' : period === 'year' ? String(year) : `${fullMonthNames[selectedMonth]} ${year}`
 
   function exportTransactions() {
     const escape = (value: string) => (/[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
-    const lines = [['Date', 'Description', 'Kind', 'Category', 'Account', 'Direction', 'Amount', 'Reimbursed'].join(',')]
+    const lines = [['Date', 'Description', 'Kind', 'Category', 'Account', 'Direction', 'Amount', 'Reimbursed', 'Move/split'].join(',')]
     for (const t of tableRows) {
       const account = t.accountId !== null ? accountsById.get(t.accountId)?.nickname ?? '' : ''
-      lines.push([t.date, t.merchant || t.description, KIND_LABELS[t.kind], labelOf(t).name, account, t.direction, t.amount.toFixed(2), reimbursedPart(t) ? reimbursedPart(t).toFixed(2) : ''].map(escape).join(','))
+      lines.push([t.date, t.merchant || t.description, KIND_LABELS[t.kind], labelOf(t).name, account, t.direction, t.amount.toFixed(2), reimbursedPart(t) ? reimbursedPart(t).toFixed(2) : '',
+        t.original ? `Share of ${t.original.amount.toFixed(2)} paid ${t.original.date}` : sharesOf(t).length ? splitLabel(sharesOf(t), t.date) : ''].map(escape).join(','))
     }
     const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }))
     const link = document.createElement('a')
@@ -514,7 +544,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   function setSelectedCategory(choice: string) {
     const rows = selectedRows
     if (!rows.length) return
-    const before = rows.map(t => ({ id: t.id, choice: choiceOf(t), manual: t.manual, reimbursed: reimbursedPart(t) }))
+    const before = rows.map(t => ({ id: t.id, choice: choiceOf(t), manual: t.manual, reimbursed: reimbursedPart(t), countedIn: sharesOf(t) }))
     setOverrides(current => {
       const next = { ...current }
       for (const t of rows) next[t.id] = applyChoice(t, choice)
@@ -554,9 +584,13 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
         const result = await categorizeTransactions(ids, choice, manual)
         if (!result.ok) return result
       }
-      // Making a row a transfer or income drops its reimbursement, so put it back.
+      // Making a row a transfer or income drops its reimbursement and its move/split, so put them back.
       for (const row of before.filter(row => row.reimbursed > 0)) {
         const result = await setReimbursed(row.id, row.reimbursed)
+        if (!result.ok) return result
+      }
+      for (const row of before.filter(row => row.countedIn.length > 0)) {
+        const result = await moveOrSplit(row.id, row.countedIn)
         if (!result.ok) return result
       }
       return { ok: true }
@@ -882,23 +916,23 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
                 aria-label="Select all on this page"
                 checked={allSelected}
                 ref={el => { if (el) el.indeterminate = selectedRows.length > 0 && !allSelected }}
-                onChange={() => setSelectedIds(allSelected ? new Set() : new Set(displayedTransactions.map(t => t.id)))}
-                disabled={displayedTransactions.length === 0}
+                onChange={() => setSelectedIds(allSelected ? new Set() : new Set(selectableRows.map(t => t.id)))}
+                disabled={selectableRows.length === 0}
               /></th>}<th>Date</th><th>Description</th><th>Category</th><th>Account</th><th className="amount">Amount</th></tr></thead>
               <tbody>
                 {displayedTransactions.length === 0 && <tr><td colSpan={selecting ? 6 : 5} className="wallet-muted">No transactions match these filters.</td></tr>}
                 {displayedTransactions.map(t => {
                   const category = labelOf(t)
                   const account = t.accountId !== null ? accountsById.get(t.accountId) : undefined
-                  return <tr key={t.id} className={selectedIds.has(t.id) && selecting ? 'selected' : undefined}>
-                    {selecting && <td className="select-cell"><input
+                  return <tr key={t.original ? `${t.id}-${t.date}` : t.id} className={selectedIds.has(t.id) && selecting && !t.original ? 'selected' : undefined}>
+                    {selecting && <td className="select-cell">{!t.original && <input
                       type="checkbox"
                       aria-label={`Select ${t.merchant || t.description} on ${formatDay(t.date)}`}
                       checked={selectedIds.has(t.id)}
                       onChange={() => toggleSelected(t.id)}
-                    /></td>}
+                    />}</td>}
                     <td>{formatDay(t.date)}</td>
-                    <td><strong>{t.merchant || t.description}</strong><span>{t.notes || (t.merchant ? t.description : KIND_LABELS[t.kind])}</span></td>
+                    <td><strong>{t.merchant || t.description}</strong><span>{t.original ? shareNote(t, t.original) : t.notes || (t.merchant ? t.description : KIND_LABELS[t.kind])}</span></td>
                     <td>
                       <Dropdown
                         variant="pill"
@@ -906,31 +940,34 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
                         ariaLabel={`Category for ${t.merchant || t.description}`}
                         options={categoryOptions}
                         value={choiceOf(t)}
-                        onChange={value => changeCategory(t, value)}
+                        onChange={value => changeCategory(t.original ?? t, value)}
                       />
                     </td>
                     <td><strong>{account?.nickname ?? '—'}</strong><span>{account ? `${ACCOUNT_TYPE_LABELS[account.accountType]}${account.lastFour ? ` •• ${account.lastFour}` : ''}` : ''}</span></td>
                     <td className={`amount ${t.direction === 'credit' ? 'wallet-credit' : ''}`}>
                       {(() => {
                         const reimbursed = reimbursedPart(t)
+                        const shares = sharesOf(t)
                         const amount = <div className="amount-figures">
                           <div className="amount-line">
                             {reimbursed > 0 && <s className="amount-original">{money.exact.format(t.amount)}</s>}
-                            <strong>{t.direction === 'credit' ? '+' : ''}{money.exact.format(t.amount - reimbursed)}</strong>
+                            <strong className={shares.length ? 'amount-elsewhere' : undefined}>{t.direction === 'credit' ? '+' : ''}{money.exact.format(t.amount - reimbursed)}</strong>
                           </div>
                           {reimbursed > 0 && <span className="reimbursed-tag">Reimbursed {money.exact.format(reimbursed)}</span>}
+                          {shares.length > 0 && <span className="reimbursed-tag split-tag" title="Counts in these months instead of the month it was paid">{splitLabel(shares, t.date)}</span>}
                         </div>
                         // Rows without the ••• button keep its space, so every amount lines up.
                         if (!canReimburse(t)) return <div className="amount-cell">{amount}<span className="row-more-space" aria-hidden="true"/></div>
                         return <div className="amount-cell">
                           {amount}
-                          <button
-                            type="button"
-                            className={`row-more ${reimbursed > 0 ? 'on' : ''}`}
-                            onClick={() => setReimbursing(t)}
-                            aria-label={`${reimbursed > 0 ? 'Edit reimbursement for' : 'Mark as reimbursed:'} ${t.merchant || t.description}`}
-                            title={reimbursed > 0 ? 'Edit reimbursement' : 'Mark reimbursed'}
-                          >•••</button>
+                          <RowMenu
+                            label={`More for ${t.merchant || t.description}`}
+                            active={reimbursed > 0 || shares.length > 0 || Boolean(t.original)}
+                            items={[
+                              { label: reimbursedPart(t.original ?? t) > 0 ? 'Edit reimbursement' : 'Mark as reimbursed', onSelect: () => setReimbursing(t.original ?? t) },
+                              { label: 'Move/split charge', onSelect: () => setSplitting(t.original ?? t) },
+                            ]}
+                          />
                         </div>
                       })()}
                     </td>
@@ -940,7 +977,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
             </table>
           </div>
           <div className="table-footer">
-            <span>{reimbursedOnly && <><strong className="reimbursed-total">{money.exact.format(sum(tableRows.map(reimbursedPart)))} reimbursed</strong> · </>}{activeView === 'overview'
+            <span>{reimbursedOnly && <><strong className="reimbursed-total">{money.exact.format(tableReimbursed)} reimbursed</strong> · </>}{activeView === 'overview'
               ? `Showing the latest ${displayedTransactions.length} of ${tableRows.length} transactions`
               : tableRows.length ? `Showing ${(currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, tableRows.length)} of ${tableRows.length} transactions` : 'No transactions'}</span>
             {activeView === 'overview'
@@ -1006,7 +1043,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
           <NetWorth
             holdings={data.holdings}
             accounts={data.accounts}
-            firstYear={years[0]}
+            firstYear={data.transactions.length ? yearOf(data.transactions[data.transactions.length - 1].date) : years[0]}
             pending={pending}
             act={act}
             balanceRequest={balanceRequest}
@@ -1034,6 +1071,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
       </div>}
 
       {reimbursing && <ReimburseDialog transaction={reimbursing} onClose={() => setReimbursing(null)} act={act} pending={pending}/>}
+      {splitting && <SplitDialog transaction={splitting} onClose={() => setSplitting(null)} act={act} pending={pending}/>}
       {similarPrompt && <SimilarTransactionsDialog
         source={similarPrompt.source}
         category={labelOf(applyChoice(similarPrompt.source, similarPrompt.choice))}

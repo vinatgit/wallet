@@ -1,5 +1,6 @@
 'use client'
 
+import { splitLabel } from '@/lib/month-split'
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { NON_SPENDING_CATEGORIES, applyChoice, choiceOf, spendValue } from '@/lib/categorize'
@@ -227,6 +228,7 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
                   const was = !staying && item.before && after && choiceOf(item.before) !== choice ? optionOf(choiceOf(item.before))?.label : ''
                   const flags = [
                     item.reimbursed > 0 && `Reimbursed ${money.exact.format(item.reimbursed)}`,
+                    item.countedIn.length > 0 && splitLabel(item.countedIn, (item.before ?? item.after)!.date),
                     item.hasNotes && 'Has a note',
                   ].filter(Boolean)
                   return <tr key={item.id} className={`${selected.has(item.id) ? 'selected' : ''}`}>
@@ -255,7 +257,7 @@ export default function RecheckDialog({ statement, accounts, categories, platfor
               </tbody>
             </table>
           </div>
-          <p className="wallet-import-footnote">Transactions you marked reimbursed or wrote a note on aren&apos;t removed unless you say so, and a category you have isn&apos;t dropped unless you say so. Rows you chose not to import stay out too. A backup is saved before anything is applied.</p>
+          <p className="wallet-import-footnote">Transactions you marked reimbursed, moved or split, or wrote a note on aren&apos;t removed unless you say so, and a category you have isn&apos;t dropped unless you say so. Rows you chose not to import stay out too. A backup is saved before anything is applied.</p>
         </div>}
 
         {review && (rows.length > 0

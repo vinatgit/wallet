@@ -3,6 +3,7 @@
 // Nothing is typed in. Each rate is your own history blended with a typical figure, and the
 // typical figure fades as your history grows, so one unusual early year can't set the whole future.
 
+import { countedRows, type MonthShare } from './month-split'
 import { spendValue } from './categorize'
 import type { TaxReturnData, TransactionData } from './wallet-data'
 
@@ -67,11 +68,13 @@ const afterTax = (r: TaxReturnData) => r.wages + r.interestIncome + r.capitalGai
 
 const pad = (value: number) => String(value).padStart(2, '0')
 
+type SpendingRow = Pick<TransactionData, 'date' | 'kind' | 'direction' | 'amount' | 'reimbursed'> & { countedIn?: MonthShare[] }
+
 /**
  * Spending for each tax year your transactions cover from start to finish. `startMonth` is 0
  * for calendar years, 3 for India's April–March financial year (saved under the year it starts in).
  */
-export function fullYearSpending(transactions: Array<Pick<TransactionData, 'date' | 'kind' | 'direction' | 'amount' | 'reimbursed'>>, startMonth = 0): Map<number, number> {
+export function fullYearSpending(transactions: Array<SpendingRow>, startMonth = 0): Map<number, number> {
   const spent = new Map<number, number>()
   let first = ''
   let last = ''
@@ -79,6 +82,10 @@ export function fullYearSpending(transactions: Array<Pick<TransactionData, 'date
     if (!t.date) continue
     if (!first || t.date < first) first = t.date
     if (t.date > last) last = t.date
+  }
+  // Which years are covered goes by when things were paid; the amounts by the months they count in.
+  for (const t of countedRows(transactions)) {
+    if (!t.date) continue
     const [year, month] = [Number(t.date.slice(0, 4)), Number(t.date.slice(5, 7)) - 1]
     const taxYear = month >= startMonth ? year : year - 1
     spent.set(taxYear, (spent.get(taxYear) ?? 0) + spendValue(t))
@@ -127,7 +134,7 @@ export function project(input: {
   /** Net worth at each year-end, and today's for the current year. Only years you have balances for. */
   netWorth: Array<{ year: number; net: number }>
   taxReturns: TaxReturnData[]
-  transactions: Array<Pick<TransactionData, 'date' | 'kind' | 'direction' | 'amount' | 'reimbursed'>>
+  transactions: Array<SpendingRow>
   /** 0 for calendar tax years, 3 for April–March. */
   startMonth?: number
   today?: Date

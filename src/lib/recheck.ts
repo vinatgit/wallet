@@ -1,3 +1,4 @@
+import type { MonthShare } from './month-split'
 import { applyChoice, choiceOf, isSpendingKind } from './categorize'
 import { resolveImportRow, type LearnedRules, type LearnedSource, type ResolveOptions } from './learning'
 import { REVERSED_REASON, pairReversed } from './reversed'
@@ -48,6 +49,7 @@ export type RecheckItem = {
   /** Your own work on the transaction. */
   handSet: boolean
   reimbursed: number
+  countedIn: MonthShare[]
   hasNotes: boolean
   /** A new or newly changed row left without a category. */
   uncategorized: boolean
@@ -62,6 +64,7 @@ export type RecheckItem = {
 /** Your own work that a removal would throw away, or ''. */
 function workOn(t: TransactionData) {
   if (t.reimbursed > 0) return 'you marked it reimbursed'
+  if (t.countedIn.length > 0) return 'you moved or split it'
   return t.notes === '' ? '' : 'you wrote a note on it'
 }
 
@@ -215,7 +218,7 @@ export function planRecheck(
       items.push({
         id: `add:${accountId}|${rowKey(row)}|${expected.get(rowKey(row))!.indexOf(item)}`, type: 'add', accountId, statementId: statementId ?? statementIds[0], transactionId: null,
         before: null, after: rowOf(row, resolved), bankCategory: row.category, reason: 'Missing from Wallet', source: resolved.source, bankLabel: resolved.bankLabel ?? '', unknownStatus: row.unknownStatus ?? '',
-        handSet: false, reimbursed: 0, hasNotes: false, uncategorized: choiceOf(resolved) === '', heldBecause: leftOut ? 'you chose not to import it' : '',
+        handSet: false, reimbursed: 0, countedIn: [], hasNotes: false, uncategorized: choiceOf(resolved) === '', heldBecause: leftOut ? 'you chose not to import it' : '',
       })
     }
   }
@@ -230,8 +233,8 @@ export function planRecheck(
   }
 }
 
-/** You chose its category, marked it reimbursed or wrote a note. */
-const isYours = (t: TransactionData) => t.manual || t.reimbursed > 0 || t.notes !== ''
+/** You chose its category, marked it reimbursed, moved or split it, or wrote a note. */
+const isYours = (t: TransactionData) => t.manual || t.reimbursed > 0 || t.countedIn.length > 0 || t.notes !== ''
 
 /** What every item about an existing transaction has in common. */
 function base(t: TransactionData) {
@@ -239,6 +242,6 @@ function base(t: TransactionData) {
     accountId: t.accountId!, statementId: t.statementId!, transactionId: t.id,
     before: { date: t.date, description: t.description, amount: t.amount, direction: t.direction, kind: t.kind, categoryId: t.categoryId },
     bankCategory: t.bankCategory, reason: '', source: null, bankLabel: '', unknownStatus: '',
-    handSet: t.manual, reimbursed: t.reimbursed, hasNotes: t.notes !== '', uncategorized: false,
+    handSet: t.manual, reimbursed: t.reimbursed, countedIn: t.countedIn, hasNotes: t.notes !== '', uncategorized: false,
   }
 }
