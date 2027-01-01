@@ -1629,6 +1629,9 @@ td.amount.wallet-credit strong {
   .nw-table thead th:first-child, .nw-table tbody th[scope="row"] { min-width: 124px; max-width: 124px; }
   .nw-table thead th:not(:first-child), .nw-table tbody td { width: 96px; min-width: 96px; }
   .nw-name { padding: 6px 8px 6px 0; }
+  /* Two lines, so the note fits beside the account names instead of being cut off. */
+  .nw-tip.above { flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; width: max-content; max-width: 205px; box-sizing: border-box; }
+  .nw-tip.above span { flex-basis: 100%; }
   .nw-name strong { white-space: normal; overflow-wrap: anywhere; }
   .panel-heading { flex-wrap: wrap; }
   .nw-heading-actions { width: 100%; justify-content: space-between; }
