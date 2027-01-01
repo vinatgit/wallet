@@ -187,7 +187,7 @@ undone.
   the end of each year (Dec 31) and today. Click a value to edit it, or use **+ Add balance**,
   which can also create a new account. A year left blank carries the previous value forward, and
   **+ Earlier year** adds years before your first import. Past years are locked until you choose
-  **Unlock past years**. Credit cards are left out, since they're paid off in full; add one as a
+  **Unlock past years**, and then save only when you press Enter. Credit cards are left out, since they're paid off in full; add one as a
   liability if you carry a balance. Closed items move to a collapsed **Closed** group, and their
   past values still count.
 - **Tax returns**: one column per tax year with W-2 wages, interest income, capital gains, any
