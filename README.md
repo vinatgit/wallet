@@ -23,6 +23,8 @@ sign up for and no bank login to share. Your data stays in a folder on your disk
 - **Handles the things that aren't spending**: card payments and moves between your own accounts
   are recognised as transfers, refunds reduce spending, and expenses someone paid you back for
   can be marked reimbursed, in full or in part.
+- **Counts a charge in the months it belongs to**: move rent paid on Dec 30 to January, or split a
+  yearly insurance bill over 12 months.
 - **Spots new recurring charges** when you import: a subscription or bill that just started
   repeating, or a subscription whose price went up, with one tap to say you've seen it.
 - **Points out accounts that need a look**: one whose data stops well before today
@@ -107,8 +109,15 @@ the rows you're looking at as a CSV file.
 
 - When you categorize a transaction, Wallet offers to apply the same category to similar ones.
 - Tick several rows on a page to set their category together, with **Undo**.
-- The **•••** button on an expense marks it **reimbursed**, in full or for a custom amount.
+- The **•••** menu on an expense has **Mark as reimbursed**, in full or for a custom amount.
   Totals then count only what you paid, and a **Reimbursed** filter shows what was paid back.
+- **Move/split charge**, in the same menu, changes the months an expense counts in: move it to
+  another month, split it evenly over several, or choose the amount for each. Totals, averages and
+  charts use those months, with each share on the 1st. The transaction keeps its real date and
+  amount, with a tag such as "Split Jan–Dec", and each month lists its share. Shares for later
+  months count once those months arrive.
+
+![A month with a split charge and its share](docs/screenshots/move-split/5-january-list.png)
 
 **Transfer** and **Income** aren't spending: card payments, moves between your own accounts,
 investing and tax payments are recognised as transfers on import and left out of totals. Refunds
@@ -264,9 +273,9 @@ saved until you apply it:
   rules, and each shows where it came from. **Uncategorized** lists the ones left without.
 - Each row says what will happen to it (**Will be removed**, **Will be added**, **Will change**), with
   a button to keep things as they are. Declined charges are removed even if you categorized them.
-- A few start under **Not changing**, with the reason: removing something you marked reimbursed or
-  wrote a note on, and changes that would drop a category. They show what they are now, with the
-  suggested change beneath. A type that differs only because of a category you chose isn't listed.
+- A few start under **Not changing**, with the reason: removing something you marked reimbursed,
+  moved or split, or wrote a note on, and changes that would drop a category. They show what they
+  are now, with the suggested change beneath. A type that differs only because of a category you chose isn't listed.
   Rows you chose not to import start there too.
 - The database is copied to `backups/` first. If a file is missing or can't be read, its
   transactions stay as they are.

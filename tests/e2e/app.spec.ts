@@ -162,7 +162,8 @@ test('a purchase can be marked reimbursed, in full or in part, and spending coun
   // Nothing is reimbursed yet, so there's no filter for it.
   await expect(page.getByRole('button', { name: 'Reimbursed', exact: true })).toHaveCount(0)
 
-  await page.getByRole('button', { name: 'Mark as reimbursed: SHELL OIL 12345' }).click()
+  await page.getByRole('button', { name: 'More for SHELL OIL 12345' }).click()
+  await page.getByRole('menuitem', { name: 'Mark as reimbursed' }).click()
   const dialog = page.getByRole('dialog', { name: 'Reimbursement' })
   await expect(dialog.getByRole('radio', { name: /Full reimbursement/ })).toBeChecked()
   await expect(dialog).toContainText('Counts as $0.00 in spending instead of $41.10.')
@@ -172,7 +173,8 @@ test('a purchase can be marked reimbursed, in full or in part, and spending coun
   const row = page.locator('tr', { hasText: 'SHELL OIL 12345' })
   await expect(row.locator('.reimbursed-tag')).toHaveText('Reimbursed $41.10')
 
-  await page.getByRole('button', { name: 'Edit reimbursement for SHELL OIL 12345' }).click()
+  await page.getByRole('button', { name: 'More for SHELL OIL 12345' }).click()
+  await page.getByRole('menuitem', { name: 'Edit reimbursement' }).click()
   await dialog.getByRole('radio', { name: /Custom amount/ }).check()
   await dialog.getByLabel('Amount reimbursed').fill('50')
   await expect(dialog).toContainText('That’s more than the $41.10 purchase.')
@@ -198,10 +200,88 @@ test('a purchase can be marked reimbursed, in full or in part, and spending coun
   await page.getByRole('button', { name: 'Transactions', exact: true }).click()
 
   // Removing it puts the whole purchase back in spending.
-  await page.getByRole('button', { name: 'Edit reimbursement for SHELL OIL 12345' }).click()
+  await page.getByRole('button', { name: 'More for SHELL OIL 12345' }).click()
+  await page.getByRole('menuitem', { name: 'Edit reimbursement' }).click()
   await dialog.getByRole('button', { name: 'Remove reimbursement' }).click()
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('button', { name: 'Reimbursed', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Overview', exact: true }).click()
+  await expect(spending).toHaveText('$87')
+})
+
+test('a charge can be moved to another month or split over several, and counts only there', async ({ page }) => {
+  await signIn(page)
+  const spending = page.locator('.metric-card.featured h2')
+  const reporting = page.locator('[aria-label="Reporting period"]')
+  const rows = page.locator('.transaction-panel tbody tr', { hasText: 'SHELL OIL 12345' })
+  const dialog = page.getByRole('dialog', { name: 'Move/split charge' })
+  const pick = async (label: string, option: RegExp | string) => {
+    // These menus close when the page scrolls, so start from the top, where the filters are.
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(async () => {
+      if (!(await page.getByRole('listbox').isVisible())) await page.locator(`.wallet-dropdown-trigger[aria-label="${label}"]`).click({ timeout: 1000 })
+      await page.getByRole('option').filter({ hasText: option }).click({ timeout: 1000 })
+    }).toPass()
+  }
+  const open = async () => {
+    await rows.first().getByRole('button', { name: 'More for SHELL OIL 12345' }).click()
+    await page.getByRole('menuitem', { name: 'Move/split charge' }).click()
+  }
+
+  // Paid on Feb 9 and moved to March: February goes down by 41.10, and the year stays the same.
+  await open()
+  await expect(dialog.getByRole('radio', { name: /Move to another month/ })).toBeChecked()
+  await expect(dialog).toContainText('Counts as $41.10 in March 2026, instead of in February 2026.')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(rows).toHaveCount(1)
+  await expect(rows.locator('.split-tag')).toHaveText('Moved to Mar')
+  await expect(spending).toHaveText('$87')
+  await reporting.getByRole('button', { name: 'Month' }).click()
+  await pick('Month', 'February')
+  await expect(spending).toHaveText('$45')
+  await pick('Month', 'March')
+  await expect(spending).toHaveText('$41')
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('Mar 1, 2026')
+  await expect(rows).toContainText('Paid Feb 9')
+  await expect(page.locator('.spend-panel').getByRole('img', { name: 'Day 1: $41' })).toBeVisible()
+
+  // Split evenly, from the share's own menu: each month lists its share, and the charge itself stays in February.
+  await open()
+  await dialog.getByRole('radio', { name: /Split evenly/ }).check()
+  await dialog.getByLabel('Number of months').fill('3')
+  await expect(dialog).toContainText('Counts as $13.70 a month from February 2026 to April 2026')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(spending).toHaveText('$14')
+  await expect(rows).toContainText('$13.70 of $41.10 · paid Feb 9')
+  await pick('Month', 'February')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.locator('.split-tag')).toHaveText('Split Feb–Apr')
+  await expect(spending).toHaveText('$59')
+  // Only the charge itself can be selected.
+  await page.getByRole('button', { name: 'Transactions', exact: true }).click()
+  await expect(rows.getByRole('checkbox')).toHaveCount(1)
+
+  // Custom amounts can be saved once they add up.
+  await open()
+  await expect(dialog.getByRole('radio', { name: /Split evenly/ })).toBeChecked()
+  await dialog.getByRole('radio', { name: /custom amounts/ }).check()
+  await dialog.getByLabel('Amount 1').fill('40')
+  await expect(dialog).toContainText('$1.10 left to place')
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await dialog.getByLabel('Amount 2').fill('2')
+  await expect(dialog).toContainText('$0.90 too much')
+  await dialog.getByLabel('Amount 2').fill('1.10')
+  await expect(dialog).toContainText('Adds up to $41.10')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(rows.locator('.split-tag')).toHaveText('Split Feb–Mar')
+
+  await open()
+  await dialog.getByRole('button', { name: 'Undo move/split' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(rows).toHaveCount(1)
+  await expect(page.locator('.split-tag')).toHaveCount(0)
   await page.getByRole('button', { name: 'Overview', exact: true }).click()
   await expect(spending).toHaveText('$87')
 })

@@ -16,7 +16,7 @@ const CARD = 4
 
 let nextId = 1
 function t(date: string, description: string, amount: number, direction: 'debit' | 'credit', kind: TransactionData['kind'], categoryId: number | null, extra: Partial<TransactionData> = {}): TransactionData {
-  return { id: nextId++, date, description, merchant: '', amount, direction, kind, categoryId, accountId: CARD, statementId: null, notes: '', manual: false, bankCategory: '', reimbursed: 0, ...extra }
+  return { id: nextId++, date, description, merchant: '', amount, direction, kind, categoryId, accountId: CARD, statementId: null, notes: '', manual: false, bankCategory: '', reimbursed: 0, countedIn: [], ...extra }
 }
 
 const whole = (amount: number) => `$${Math.round(amount)}`

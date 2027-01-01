@@ -12,7 +12,7 @@ const declined = (row: ParsedTransaction): SkippedRow => ({ line: 1, values: [],
 let nextId = 1
 const saved = (row: ParsedTransaction, over: Partial<TransactionData> = {}): TransactionData => ({
   id: nextId++, date: row.date, description: row.description, merchant: '', amount: row.amount, direction: row.direction, kind: row.kind,
-  categoryId: null, accountId: 1, statementId: 1, notes: '', manual: false, bankCategory: '', reimbursed: 0, ...over,
+  categoryId: null, accountId: 1, statementId: 1, notes: '', manual: false, bankCategory: '', reimbursed: 0, countedIn: [], ...over,
 })
 const file = (id: number, transactions: ParsedTransaction[], skipped: SkippedRow[] = [], accountId = 1): SavedStatement => ({ id, accountId, name: `${id}.csv`, parsed: { transactions, skipped } })
 const plan = (transactions: TransactionData[], files: SavedStatement[], statementId: number | null = null) =>
@@ -29,15 +29,16 @@ describe('planRecheck', () => {
     expect(plan(rows, [file(1, rows.map(t => parsed('LOCAL DINER', { date: t.date })))]).items).toEqual([])
   })
 
-  it('removes declined charges even if you categorized them, but holds back reimbursed ones and notes', () => {
-    const [tickets, hotel, taxi, shoes] = ['TICKETS', 'HOTEL', 'TAXI', 'SHOES'].map(name => parsed(name))
-    const rows = [saved(tickets, { categoryId: 2 }), saved(hotel, { categoryId: 2, manual: true }), saved(taxi, { reimbursed: 5 }), saved(shoes, { notes: 'Returned?' })]
-    const { items } = plan(rows, [file(1, [], [tickets, hotel, taxi, shoes].map(declined))])
+  it('removes declined charges even if you categorized them, but holds back reimbursed, split and noted ones', () => {
+    const [tickets, hotel, taxi, shoes, rent] = ['TICKETS', 'HOTEL', 'TAXI', 'SHOES', 'RENT'].map(name => parsed(name))
+    const rows = [saved(tickets, { categoryId: 2 }), saved(hotel, { categoryId: 2, manual: true }), saved(taxi, { reimbursed: 5 }), saved(shoes, { notes: 'Returned?' }), saved(rent, { countedIn: [{ month: '2026-06', amount: 20 }] })]
+    const { items } = plan(rows, [file(1, [], [tickets, hotel, taxi, shoes, rent].map(declined))])
     expect(items.map(item => [item.before!.description, item.type, item.reason, item.heldBecause])).toEqual([
       ['TICKETS', 'remove', 'Declined, never charged', ''],
       ['HOTEL', 'remove', 'Declined, never charged', ''],
       ['TAXI', 'remove', 'Declined, never charged', 'you marked it reimbursed'],
       ['SHOES', 'remove', 'Declined, never charged', 'you wrote a note on it'],
+      ['RENT', 'remove', 'Declined, never charged', 'you moved or split it'],
     ])
   })
 

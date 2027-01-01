@@ -92,6 +92,8 @@ export const transactions = sqliteTable('transactions', {
   notes: text('notes'),
   /** How much of a purchase or fee was paid back to you (e.g. by your employer); null if none. Spending counts only the rest. */
   reimbursed: real('reimbursed'),
+  /** The months a moved or split charge counts in, as JSON (MonthShare[] in src/lib/month-split.ts); null counts it when it was paid. */
+  countedIn: text('counted_in'),
   /** true when you chose this row's category yourself. Only these rows teach the app how to categorize imports. */
   handSet: integer('hand_set', { mode: 'boolean' }),
   ...timestamps,

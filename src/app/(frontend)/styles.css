@@ -2095,3 +2095,15 @@ tr.selected td { background: #f4f7f5; }
   .not-importing-table td:nth-child(4) { grid-area: 2 / 2; }
   .not-importing-table td:nth-child(5) { grid-area: 1 / 2; text-align: right; }
 }
+
+/* Move/split charge: the charge's amount is greyed where it was paid, and tagged with where it counts. */
+.row-menu.wallet-dropdown-menu { left: auto; min-width: 180px; }
+.amount-line strong.amount-elsewhere { color: #8b9699; font-weight: 500; }
+td span.reimbursed-tag.split-tag { background: #e9eef3; color: #47647a; }
+.liability-form.split-fields { margin: 12px 0 0; }
+.split-fields .wallet-dropdown-trigger.filter, .split-row .wallet-dropdown-trigger.filter { width: 100%; }
+.split-rows { display: grid; gap: 8px; margin-top: 12px; max-height: 260px; overflow-y: auto; }
+.liability-form.split-row { grid-template-columns: minmax(0, 1fr) 120px 24px; gap: 8px; margin: 0; align-items: center; }
+.split-foot { display: flex; justify-content: space-between; align-items: center; color: #758287; font-size: 11px; }
+.split-ok { color: #3f7a6c; font-weight: 600; }
+@media (max-width: 760px) { .liability-form.split-fields { grid-template-columns: 1fr 1fr; } .liability-form.split-fields label.wide { grid-column: 1 / 3; } }

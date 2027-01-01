@@ -1,4 +1,5 @@
 import { asc, desc, eq, max } from 'drizzle-orm'
+import { parseShares, type MonthShare } from './month-split'
 import { admins, categoryRules, merchantGroups, expenseCategories, financialAccounts, holdingBalances, holdings, settings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
 import { defaultPlatformLimit, type RuleEdit } from './learning'
 import { readStatusLabel, type StatusLabelData } from './status-labels'
@@ -45,6 +46,8 @@ export type TransactionData = {
   bankCategory: string
   /** How much of a purchase or fee was paid back to you (0 if none). */
   reimbursed: number
+  /** The months a moved or split charge counts in (empty: the month it was paid). See src/lib/month-split.ts. */
+  countedIn: MonthShare[]
 }
 
 export type StatementData = {
@@ -214,6 +217,7 @@ export function toTransactionData(row: typeof transactions.$inferSelect): Transa
     manual: Boolean(row.handSet),
     bankCategory: row.bankCategory ?? '',
     reimbursed: row.reimbursed ?? 0,
+    countedIn: parseShares(row.countedIn),
   }
 }
 

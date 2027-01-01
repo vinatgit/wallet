@@ -521,6 +521,39 @@ describe('reimbursements', () => {
   })
 })
 
+describe('moving and splitting charges', () => {
+  const saved = async (id: number) => JSON.parse((await transactions()).find(t => t.id === id)?.countedIn ?? 'null')
+
+  it('saves the months a charge counts in, and puts it back', async () => {
+    await actions.importStatement(csvForm('chase-card.csv', newCard))
+    const rows = await transactions()
+    const coffee = rows.find(t => t.description.startsWith('STARBUCKS'))!
+    const payment = rows.find(t => t.kind === 'transfer')!
+
+    expect(await actions.moveOrSplit(coffee.id, [{ month: '2030-02', amount: coffee.amount - 1 }, { month: '2030-01', amount: 1 }])).toEqual({ ok: true })
+    expect(await saved(coffee.id)).toEqual([{ month: '2030-01', amount: 1 }, { month: '2030-02', amount: Math.round((coffee.amount - 1) * 100) / 100 }])
+    expect((await transactions()).find(t => t.id === coffee.id)).toMatchObject({ date: coffee.date, amount: coffee.amount, handSet: false })
+
+    expect(await actions.moveOrSplit(coffee.id, [{ month: '2030-01', amount: 1 }])).toEqual({ ok: false, error: 'The amounts must add up to the charge.' })
+    expect(await actions.moveOrSplit(payment.id, [{ month: '2030-01', amount: payment.amount }])).toEqual({ ok: false, error: 'Only purchases and fees can be moved or split.' })
+    expect(await saved(coffee.id)).toHaveLength(2)
+
+    // All of it in the month it was paid is the same as undoing it.
+    expect(await actions.moveOrSplit(coffee.id, [{ month: coffee.date.slice(0, 7), amount: coffee.amount }])).toEqual({ ok: true })
+    expect(await saved(coffee.id)).toBeNull()
+  })
+
+  it('goes when the charge becomes a transfer', async () => {
+    await actions.importStatement(csvForm('chase-card.csv', newCard))
+    const coffee = (await transactions()).find(t => t.description.startsWith('STARBUCKS'))!
+    await actions.moveOrSplit(coffee.id, [{ month: '2030-01', amount: coffee.amount }])
+    await actions.categorizeTransactions([coffee.id], '')
+    expect(await saved(coffee.id)).toHaveLength(1)
+    await actions.categorizeTransactions([coffee.id], 'kind:transfer')
+    expect(await saved(coffee.id)).toBeNull()
+  })
+})
+
 describe('net worth', () => {
   const lastYear = new Date().getFullYear() - 1
 

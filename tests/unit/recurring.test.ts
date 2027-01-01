@@ -4,7 +4,7 @@ import type { TransactionData } from '@/lib/wallet-data'
 
 let nextId = 1
 function t(date: string, description: string, amount: number, extra: Partial<TransactionData> = {}): TransactionData {
-  return { id: nextId++, date, description, merchant: '', amount, direction: 'debit', kind: 'expense', categoryId: null, accountId: 1, statementId: null, notes: '', manual: false, bankCategory: '', reimbursed: 0, ...extra }
+  return { id: nextId++, date, description, merchant: '', amount, direction: 'debit', kind: 'expense', categoryId: null, accountId: 1, statementId: null, notes: '', manual: false, bankCategory: '', reimbursed: 0, countedIn: [], ...extra }
 }
 
 /** One charge on the given day of each month in a range, e.g. monthly('2026-04', 6, 25, ...). */
