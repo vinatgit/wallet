@@ -27,6 +27,28 @@ test('every view fits the phone screen without sideways scrolling', async ({ pag
   expect(await overflow()).toBeLessThanOrEqual(1)
 })
 
+test('a transaction is a two-line card: name and amount, then date, account and category', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('button', { name: 'Transactions', exact: true }).click()
+  const row = page.locator('.transaction-panel tbody tr').first()
+  const box = async (locator: import('@playwright/test').Locator) => (await locator.boundingBox())!
+  const checkbox = await box(row.getByRole('checkbox'))
+  const name = await box(row.locator('td').nth(2).locator('strong'))
+  const date = await box(row.locator('td').nth(1))
+  const category = await box(row.locator('.wallet-dropdown-label'))
+  const amount = await box(row.locator('.amount strong'))
+
+  // The name leads the first line, after the checkbox, and the amount ends it.
+  expect(checkbox.x + checkbox.width).toBeLessThanOrEqual(name.x)
+  expect(amount.x).toBeGreaterThanOrEqual(name.x + name.width)
+  expect(Math.abs(amount.y - name.y)).toBeLessThan(8)
+  // The date and the category, readable, share the second line.
+  expect(date.y).toBeGreaterThan(name.y + name.height)
+  expect(category.y).toBeGreaterThan(name.y + name.height)
+  expect(category.x).toBeGreaterThan(date.x + date.width)
+  expect(category.width).toBeGreaterThan(20)
+})
+
 test('the page can be added to the home screen', async ({ page }) => {
   await page.goto('/login')
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', /manifest\.webmanifest/)
