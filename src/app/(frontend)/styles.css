@@ -1545,18 +1545,21 @@ td.amount.wallet-credit strong {
     column-gap: 10px; row-gap: 6px; padding: 12px 2px; border-bottom: 1px solid #edebe6;
   }
   .transaction-panel tbody td { padding: 0; border: 0; min-width: 0; }
-  .transaction-panel tbody td[colspan] { grid-column: 1 / -1; }
-  .transaction-panel tbody td:nth-child(1) { grid-area: date; font-size: 10px; color: #8b9699; white-space: nowrap; }
-  .transaction-panel tbody td:nth-child(2) { grid-area: desc; }
-  .transaction-panel tbody td:nth-child(3) { grid-area: category; justify-self: end; }
-  .transaction-panel tbody td:nth-child(4) { grid-area: account; }
-  .transaction-panel tbody td:nth-child(5) { grid-area: amount; align-self: start; }
-  .transaction-panel tbody td:nth-child(2) strong { font-size: 13px; }
-  .transaction-panel tbody td:nth-child(2) strong,
-  .transaction-panel tbody td:nth-child(2) span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .transaction-panel tbody td:nth-child(4) strong { font-weight: 500; color: #68787e; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .transaction-panel tbody td:nth-child(4) span { display: none; }
-  .transaction-panel tbody td:nth-child(5) strong { font-size: 13px; }
+  .transaction-panel tbody td:nth-last-child(5) { grid-area: date; font-size: 10px; color: #8b9699; white-space: nowrap; }
+  .transaction-panel tbody td:nth-last-child(4) { grid-area: desc; }
+  .transaction-panel tbody td:nth-last-child(3) { grid-area: category; justify-self: end; }
+  .transaction-panel tbody td:nth-last-child(2) { grid-area: account; }
+  .transaction-panel tbody td:nth-last-child(1) { grid-area: amount; align-self: start; }
+  .transaction-panel tbody td[colspan] { grid-area: auto / 1 / auto / -1; }
+  /* The checkbox for selecting rows sits in its own gutter. The cells above count from the end because it comes first. */
+  .transaction-panel tbody tr:has(.select-cell) { position: relative; padding-left: 28px; }
+  .transaction-panel tbody td.select-cell { position: absolute; left: 2px; top: 14px; width: auto; }
+  .transaction-panel tbody td:nth-last-child(4) strong { font-size: 13px; }
+  .transaction-panel tbody td:nth-last-child(4) strong,
+  .transaction-panel tbody td:nth-last-child(4) span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .transaction-panel tbody td:nth-last-child(2) strong { font-weight: 500; color: #68787e; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .transaction-panel tbody td:nth-last-child(2) span { display: none; }
+  .transaction-panel tbody td:nth-last-child(1) strong { font-size: 13px; }
   .transaction-panel .wallet-dropdown-trigger.pill { max-width: 130px; }
   .table-footer { padding-left: 2px; padding-right: 2px; }
 
@@ -1577,7 +1580,7 @@ td.amount.wallet-credit strong {
 @media (max-width: 380px) {
   .nav-item { font-size: 10px; }
   .transaction-panel tbody tr { grid-template-areas: "desc desc amount" "date account account" "category category category"; }
-  .transaction-panel tbody td:nth-child(3) { justify-self: start; }
+  .transaction-panel tbody td:nth-last-child(3) { justify-self: start; }
 }
 
 /* Pull to refresh (Home Screen app on a phone) */
