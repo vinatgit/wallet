@@ -17,6 +17,8 @@ export type FreshnessAccount = {
   statementThrough: string
   /** YYYY-MM-DD: you said there was no new activity up to this day ('' if never). */
   noActivityThrough: string
+  /** YYYY-MM-DD: how far a bank sync has brought it up to date. */
+  syncedThrough?: string
 }
 
 export type FreshnessTransaction = {
@@ -89,7 +91,7 @@ export function accountFreshness(accounts: FreshnessAccount[], transactions: Fre
 
   const covered = new Map(accounts.map(account => [
     account.id,
-    [account.statementThrough, account.noActivityThrough, lastTransaction.get(account.id) ?? ''].reduce(later, ''),
+    [account.statementThrough, account.noActivityThrough, account.syncedThrough ?? '', lastTransaction.get(account.id) ?? ''].reduce(later, ''),
   ]))
 
   const yearStart = addDays(today, -UNUSED_DAYS)

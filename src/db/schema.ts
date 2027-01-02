@@ -96,6 +96,60 @@ export const transactions = sqliteTable('transactions', {
   countedIn: text('counted_in'),
   /** true when you chose this row's category yourself. Only these rows teach the app how to categorize imports. */
   handSet: integer('hand_set', { mode: 'boolean' }),
+  /** 'plaid' when a bank sync brought it in, even after that bank is disconnected; null for statement imports. */
+  source: text('source', { enum: ['plaid'] }),
+  /** Plaid's id for it, while its account is synced. */
+  plaidId: text('plaid_id'),
+  ...timestamps,
+})
+
+/** A bank login connected through Plaid (Plaid calls it an Item). See src/lib/bank-sync.ts. */
+export const plaidBanks = sqliteTable('plaid_banks', {
+  id: integer('id').primaryKey(),
+  itemId: text('item_id').notNull(),
+  institutionId: text('institution_id'),
+  name: text('name').notNull(),
+  /** Encrypted (see src/lib/secrets.ts). */
+  accessToken: text('access_token').notNull(),
+  /** How far Plaid's list of changes has been read; null starts from the beginning. */
+  cursor: text('cursor'),
+  /** 'active', or why it stopped (see BankStatus in src/lib/bank-sync.ts). */
+  status: text('status', { enum: ['active', 'login', 'gone', 'keys', 'unreadable', 'stale'] }).notNull().default('active'),
+  /** false while Plaid is still collecting older transactions. */
+  historyReady: integer('history_ready', { mode: 'boolean' }).notNull().default(false),
+  attemptedAt: text('attempted_at'),
+  syncedAt: text('synced_at'),
+  /** When Plaid last got new data from the bank, which can be earlier than the last sync. */
+  dataThrough: text('data_through'),
+  consentExpiresAt: text('consent_expires_at'),
+  ...timestamps,
+})
+
+/** An account at a connected bank, and the Wallet account it syncs into (null: not synced). */
+export const plaidAccounts = sqliteTable('plaid_accounts', {
+  id: integer('id').primaryKey(),
+  bankId: integer('bank_id').notNull(),
+  plaidAccountId: text('plaid_account_id').notNull(),
+  name: text('name').notNull(),
+  lastFour: text('last_four'),
+  accountType: text('account_type', { enum: ACCOUNT_TYPES }).notNull(),
+  currency: text('currency'),
+  accountId: integer('account_id'),
+  /** YYYY-MM-DD: only transactions posted from this day on are brought in; null for all of them. */
+  startDate: text('start_date'),
+  ...timestamps,
+})
+
+/** A transaction Plaid sent that matches one already in Wallet, so it isn't added. */
+export const plaidHeld = sqliteTable('plaid_held', {
+  plaidId: text('plaid_id').primaryKey(),
+  accountId: integer('account_id').notNull(),
+  /** The transaction it matches. */
+  transactionId: integer('transaction_id').notNull(),
+  /** 'review' until you've looked at it; 'skipped' when it's the same one. */
+  status: text('status', { enum: ['review', 'skipped'] }).notNull(),
+  /** What Plaid sent (PlaidRow in src/lib/plaid-rows.ts), as JSON. */
+  data: text('data').notNull(),
   ...timestamps,
 })
 

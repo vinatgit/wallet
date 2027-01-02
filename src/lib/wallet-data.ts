@@ -1,6 +1,7 @@
 import { asc, desc, eq, max } from 'drizzle-orm'
 import { parseShares, type MonthShare } from './month-split'
 import { admins, categoryRules, merchantGroups, expenseCategories, financialAccounts, holdingBalances, holdings, settings, statements, taxReturns, taxReturnsOtherIncome, transactions, type Database } from '@/db'
+import { loadBanks, type BanksData } from './bank-sync'
 import { defaultPlatformLimit, type RuleEdit } from './learning'
 import { readStatusLabel, type StatusLabelData } from './status-labels'
 import { KEPT_SEPARATE_PREFIX, type MerchantGroupEdit } from './merchant-groups'
@@ -22,6 +23,10 @@ export type AccountData = {
   statementThrough: string
   /** YYYY-MM-DD: you said there was no new activity up to this day ('' if never). */
   noActivityThrough: string
+  /** Filled by a bank sync: 'on' while it works (statements can't be imported then), 'stopped' when its bank needs you. */
+  sync?: 'on' | 'stopped'
+  /** YYYY-MM-DD: how far the bank sync has brought it up to date. */
+  syncedThrough?: string
 }
 
 export type CategoryData = { id: Id; name: string; color: string }
@@ -48,6 +53,8 @@ export type TransactionData = {
   reimbursed: number
   /** The months a moved or split charge counts in (empty: the month it was paid). See src/lib/month-split.ts. */
   countedIn: MonthShare[]
+  /** A bank sync brought it in, rather than a statement. */
+  fromPlaid?: true
 }
 
 export type StatementData = {
@@ -115,6 +122,8 @@ export type WalletData = {
   statusLabels: StatusLabelData[]
   /** Rows you left out of an import, as "<account id>|<rowKey>", so they start left out next time too. */
   leftOutRows: string[]
+  /** Banks connected through Plaid (see src/lib/bank-sync.ts). */
+  banks: BanksData
 }
 
 export type SettingsData = {
@@ -218,11 +227,12 @@ export function toTransactionData(row: typeof transactions.$inferSelect): Transa
     bankCategory: row.bankCategory ?? '',
     reimbursed: row.reimbursed ?? 0,
     countedIn: parseShares(row.countedIn),
+    ...(row.source === 'plaid' ? { fromPlaid: true as const } : {}),
   }
 }
 
 export async function loadWalletData(db: Database): Promise<WalletData> {
-  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData, ruleEdits, cardBenefits, reviewedCharges, groups, statusLabels, leftOut] = await Promise.all([
+  const [accountRows, categoryRows, transactionRows, statementRows, holdingRows, balanceRows, taxReturnRows, otherIncomeRows, settingsData, ruleEdits, cardBenefits, reviewedCharges, groups, statusLabels, leftOut, { syncedThrough, ...banks }] = await Promise.all([
     db.select().from(financialAccounts).orderBy(asc(financialAccounts.nickname)),
     db.select().from(expenseCategories).orderBy(asc(expenseCategories.name)),
     db.select().from(transactions).orderBy(desc(transactions.date), desc(transactions.id)),
@@ -238,7 +248,9 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     loadMerchantGroups(db),
     loadStatusLabels(db),
     loadLeftOut(db),
+    loadBanks(db),
   ])
+  const syncOf = new Map(banks.list.flatMap(bank => bank.accounts.map(account => [account.accountId, bank.status === 'active' ? 'on' as const : 'stopped' as const])))
   // Every imported statement counts here, not just the 50 latest listed above.
   const statementEnds = await db
     .select({ accountId: statements.accountId, periodEnd: max(statements.periodEnd) })
@@ -265,6 +277,7 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
       closed: row.active === false,
       statementThrough: statementThrough.get(row.id) ?? '',
       noActivityThrough: day(row.noActivityThrough),
+      ...(syncOf.has(row.id) ? { sync: syncOf.get(row.id), syncedThrough: syncedThrough.get(row.id) ?? '' } : {}),
     })),
     categories: categoryRows.map(row => ({ id: row.id, name: row.name, color: row.color })),
     transactions: transactionData,
@@ -308,5 +321,6 @@ export async function loadWalletData(db: Database): Promise<WalletData> {
     ...groups,
     statusLabels,
     leftOutRows: statementAccounts.flatMap(row => (leftOut.get(row.id) ?? []).map(key => `${row.accountId}|${key}`)),
+    banks,
   }
 }

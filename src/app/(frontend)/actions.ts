@@ -27,7 +27,9 @@ import { holderNamesFromText, parseStatementCSV, rowKey } from '@/lib/statement-
 import { editsByKey, learnFromHistory, resolveImportRow } from '@/lib/learning'
 import { merchantKey, platformOf } from '@/lib/similar'
 import { checkPassword, hashPassword, normalizeEmail, verifyPassword } from '@/lib/auth'
-import { currentAccount, startSession } from '@/lib/session'
+import { run, signedIn } from '@/lib/action-helpers'
+import { isSynced, stopSyncingAccount } from '@/lib/bank-sync'
+import { startSession } from '@/lib/session'
 import { taxFormsFor } from '@/lib/tax-forms'
 import { deleteUpload, readUpload, saveUpload } from '@/lib/uploads'
 import { planRecheck, type RecheckPlan, type SavedStatement } from '@/lib/recheck'
@@ -40,22 +42,9 @@ import { KEPT_SEPARATE_PREFIX, builtInGroup } from '@/lib/merchant-groups'
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string }
 
+const SYNCED_ACCOUNT = 'This account is synced by Plaid, so it can’t take statements. You can import into it again if its connection stops working.'
+
 const CATEGORY_COLORS = ['#314b5c', '#4e7980', '#d88d5b', '#8c76a3', '#c5a14d', '#6f8f5b', '#b5677a', '#5b7fa8', '#a9b2b5']
-
-// Every action checks the session first. Reads and writes then go straight to the database.
-async function signedIn() {
-  const account = await currentAccount()
-  if (!account) throw new Error('Your session has expired. Reload the page to sign in again.')
-  return { db: getDb(), userName: account.name, account }
-}
-
-async function run<T extends ActionResult>(action: () => Promise<T>): Promise<T | { ok: false; error: string }> {
-  try {
-    return await action()
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : 'Something went wrong.' }
-  }
-}
 
 /** A row that must exist, e.g. the statement being undone. */
 function found<T>(row: T | undefined): T {
@@ -134,6 +123,7 @@ export async function importStatement(form: FormData): Promise<ImportResult> {
       accountId = account.id
     } else {
       found((await db.select({ id: financialAccounts.id }).from(financialAccounts).where(eq(financialAccounts.id, accountId)))[0])
+      if (await isSynced(db, accountId)) throw new Error(SYNCED_ACCOUNT)
     }
 
     // Keep the original file in the uploads folder for your records.
@@ -199,6 +189,9 @@ export async function importStatement(form: FormData): Promise<ImportResult> {
     // Rows you left out in the preview, and rows whose status you always skip.
     const leftOut = leftOutRows(text(form, 'leftOut'))
     const leftOutKeys: string[] = []
+    // Of those, rows the preview left out because a bank sync already brought them in.
+    const syncedRows = leftOutRows(text(form, 'synced'))
+    let syncedSkipped = 0
     // Reversed charges stay out by themselves, so they aren't remembered as your choice: a later
     // file may have the refund too. Ones you import anyway are, so a re-check doesn't remove them.
     let reversedSkipped = 0
@@ -216,7 +209,10 @@ export async function importStatement(form: FormData): Promise<ImportResult> {
       }
       if (leftOut.has(index)) {
         if (isLoneReversal(row)) reversedSkipped += 1
-        else leftOutKeys.push(rowKey(row))
+        else {
+          leftOutKeys.push(rowKey(row))
+          if (syncedRows.has(index)) syncedSkipped += 1
+        }
         continue
       }
       // Identical rows within one file are legitimate (two coffees, same day), so number them.
@@ -274,7 +270,8 @@ export async function importStatement(form: FormData): Promise<ImportResult> {
     const parts = [`Imported ${imported} transaction${imported === 1 ? '' : 's'}`]
     if (learnedCount) parts.push(`${learnedCount} categorized from your past choices`)
     if (duplicates) parts.push(`skipped ${duplicates} already imported`)
-    if (leftOutKeys.length) parts.push(`skipped ${leftOutKeys.length} you chose not to import`)
+    if (syncedSkipped) parts.push(`skipped ${syncedSkipped} possible duplicate${syncedSkipped === 1 ? '' : 's'} from Plaid`)
+    if (leftOutKeys.length > syncedSkipped) parts.push(`skipped ${leftOutKeys.length - syncedSkipped} you chose not to import`)
     if (reversedSkipped) parts.push(`skipped ${reversedSkipped} reversed`)
     const wallet = await loadWalletData(db)
     return { ok: true, message: `${parts.join(', ')}.${stillBehind(wallet, accountId)}`, review: recurringReview(wallet.transactions, wallet.reviewedCharges) }
@@ -347,6 +344,8 @@ export async function moveStatement(statementId: number, accountId: number): Pro
     const statement = found((await db.select().from(statements).where(eq(statements.id, statementId)))[0])
     if (statement.accountId === accountId) return { ok: true }
     const target = found((await db.select().from(financialAccounts).where(eq(financialAccounts.id, accountId)))[0])
+
+    if (await isSynced(db, accountId)) throw new Error(SYNCED_ACCOUNT)
 
     const rows = await db.select().from(transactions).where(eq(transactions.statementId, statementId))
     const existing = await db.select({ externalId: transactions.externalId }).from(transactions).where(eq(transactions.accountId, accountId))
@@ -842,6 +841,7 @@ async function resolveHolding(db: Database, ref: HoldingRef): Promise<number> {
 /** Closing an imported account also closes its net-worth holding, and the reverse, so every view agrees. */
 async function syncClosed(db: Database, link: { accountId?: number | null; holdingId?: number }, closed: boolean) {
   if (!link.accountId) return
+  if (closed) await stopSyncingAccount(db, link.accountId)
   await db.update(financialAccounts).set({ active: !closed }).where(eq(financialAccounts.id, link.accountId))
   const linked = await db.select().from(holdings).where(eq(holdings.accountId, link.accountId))
   for (const holding of linked) {

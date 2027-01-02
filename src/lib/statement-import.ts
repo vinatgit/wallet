@@ -207,6 +207,55 @@ const TAX_PAYMENT = /\b(irs|usataxpymt|tax ?pymt|tax ?payment|dept (of )?revenue
 // Pet-insurance payouts reimburse vet bills, so they're credits that offset Pet spending.
 const PET_INSURANCE = /\b(fetch ins|trupanion|healthy ?paws|pumpkin (pet|ins)|embrace (pet|ins)|nationwide pet|petplan|figo pet|spot pet)\b/
 
+/** Recognizes "Zelle payment to/from <you>", money moving between your own accounts, given your name(s). */
+export function zelleToSelf(holderNames: string[]): (description: string) => boolean {
+  const holderNameSets: Array<Set<string>> = []
+  for (const name of holderNames) {
+    const words = nameWords(name)
+    if (words.length && !holderNameSets.some(set => set.size === words.length && words.every(word => set.has(word)))) holderNameSets.push(new Set(words))
+  }
+  return description => {
+    const zelle = description.match(/\bzelle (?:payment|transfer) (?:to|from) (.+?)(?:\s+conf#|\s+on\s|$)/i)
+    if (!zelle) return false
+    const words = nameWords(zelle[1])
+    return holderNameSets.some(holder =>
+      // Your full name appears ("VINAYAK AGGARWAL BACwjtr22qh3"), or every name word is yours ("VINAYAK").
+      (holder.size >= 2 && [...holder].every(word => words.includes(word))) || (words.length > 0 && words.every(word => holder.has(word))))
+  }
+}
+
+/** What a transaction is (spending, a transfer, income…), from how the bank describes it. Used by imports and bank sync. */
+export function classify({ style, type = '', description, searchable = description.toLowerCase(), category = '', direction, toSelf }: {
+  /** 'card' for a credit card, 'bank' for any other account. */
+  style: Style
+  /** The file's Type column, in capitals. */
+  type?: string
+  description: string
+  /** Everything the bank says about it, in lower case. */
+  searchable?: string
+  category?: string
+  direction: ParsedTransaction['direction']
+  /** A Zelle payment between your own accounts. */
+  toSelf: boolean
+}): { kind: TransactionKind; category: string } {
+  const is = (kind: TransactionKind) => ({ kind, category })
+  if (toSelf) return is('transfer')
+  if (style === 'card') {
+    // A card's own statement: payments to it are transfers; credits are money back.
+    // Citi labels automatic payments "AUTOPAY ... AUTO-PMT".
+    if (type === 'PAYMENT' || CARD_PAYMENT_RECEIVED.test(searchable) || /^payment\b/.test(searchable) || /\bbalance transfer\b/.test(searchable) || (direction === 'credit' && /\b(autopay|auto-pmt)\b/.test(searchable))) return is('transfer')
+    if (type === 'RETURN' || type === 'REFUND') return is('refund')
+    if (type === 'FEE' || (direction === 'debit' && (FEE.test(searchable) || category.toLowerCase().includes('fees & adjustments')))) return is('fee')
+    return is(direction === 'credit' ? 'refund' : 'expense')
+  }
+  // A bank account: card payments, moves between your accounts and investing are transfers.
+  if (type === 'LOAN_PMT' || type === 'ACCT_XFER' || CARD_PAYMENT_SENT.test(searchable) || CARD_PAYMENT_RECEIVED.test(searchable) || OWN_TRANSFER.test(searchable) || INVESTING.test(searchable) || TAX_PAYMENT.test(searchable)) return is('transfer')
+  if (direction === 'credit' && PET_INSURANCE.test(searchable)) return { kind: 'refund', category: 'Pet' }
+  if (type === 'FEE_TRANSACTION' || (direction === 'debit' && FEE.test(searchable))) return is('fee')
+  if (direction === 'credit') return is(/\brefund\b/.test(searchable) ? 'refund' : 'income')
+  return is('expense')
+}
+
 /**
  * Parses a bank or card CSV export into normalized transactions.
  * Runs in both the browser (for the preview) and the server (for the actual import).
@@ -272,25 +321,12 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
   const accountType: StatementPreview['accountType'] = style === 'card' ? 'Credit card' : 'Bank account'
 
   // Whose accounts these are: from ACH details ("INDN:AGGARWAL,VINAYAK"), cardholder columns, and the caller.
-  const holderNameSets: Array<Set<string>> = []
-  const addHolder = (name: string) => {
-    const words = nameWords(name)
-    if (words.length && !holderNameSets.some(set => set.size === words.length && words.every(word => set.has(word)))) holderNameSets.push(new Set(words))
-  }
-  for (const name of options.holderNames ?? []) addHolder(name)
-  for (const name of holderNamesFromText(dataRows.map(({ cells }) => cells.join(' ')))) addHolder(name)
-  for (const column of ['member name', 'cardholder', 'name on card']) {
-    if (headerKeys.includes(column)) for (const { cells } of dataRows) if (get(cells, column)) addHolder(get(cells, column))
-  }
-  /** "Zelle payment to/from <you>": money moving between your own accounts. */
-  const isZelleToSelf = (description: string) => {
-    const zelle = description.match(/\bzelle (?:payment|transfer) (?:to|from) (.+?)(?:\s+conf#|\s+on\s|$)/i)
-    if (!zelle) return false
-    const words = nameWords(zelle[1])
-    return holderNameSets.some(holder =>
-      // Your full name appears ("VINAYAK AGGARWAL BACwjtr22qh3"), or every name word is yours ("VINAYAK").
-      (holder.size >= 2 && [...holder].every(word => words.includes(word))) || (words.length > 0 && words.every(word => holder.has(word))))
-  }
+  const cardholders = ['member name', 'cardholder', 'name on card'].filter(column => headerKeys.includes(column))
+  const isZelleToSelf = zelleToSelf([
+    ...(options.holderNames ?? []),
+    ...holderNamesFromText(dataRows.map(({ cells }) => cells.join(' '))),
+    ...cardholders.flatMap(column => dataRows.map(({ cells }) => get(cells, column)).filter(Boolean)),
+  ])
 
   const transactions: ParsedTransaction[] = []
   const skipped: SkippedRow[] = []
@@ -326,31 +362,7 @@ export function parseStatementCSV(source: string, fileName: string, options: Par
     const category = get(row, 'Category')
     const type = get(row, 'Type').toUpperCase()
     const searchable = `${description} ${get(row, 'Extended Details')} ${get(row, 'Memo')}`.toLowerCase()
-    let kind: TransactionKind
-    let rowCategory = category
-
-    if (isZelleToSelf(description)) {
-      kind = 'transfer'
-    } else if (style === 'card') {
-      // A card's own statement: payments to it are transfers; credits are money back.
-      // Citi labels automatic payments "AUTOPAY ... AUTO-PMT".
-      if (type === 'PAYMENT' || CARD_PAYMENT_RECEIVED.test(searchable) || /^payment\b/.test(searchable) || /\bbalance transfer\b/.test(searchable) || (direction === 'credit' && /\b(autopay|auto-pmt)\b/.test(searchable))) kind = 'transfer'
-      else if (type === 'RETURN' || type === 'REFUND') kind = 'refund'
-      else if (type === 'FEE' || (direction === 'debit' && (FEE.test(searchable) || category.toLowerCase().includes('fees & adjustments')))) kind = 'fee'
-      else if (direction === 'credit') kind = 'refund'
-      else kind = 'expense'
-    } else {
-      // A bank account: card payments, moves between your accounts and investing are transfers.
-      if (type === 'LOAN_PMT' || type === 'ACCT_XFER' || CARD_PAYMENT_SENT.test(searchable) || CARD_PAYMENT_RECEIVED.test(searchable) || OWN_TRANSFER.test(searchable) || INVESTING.test(searchable) || TAX_PAYMENT.test(searchable)) kind = 'transfer'
-      else if (direction === 'credit' && PET_INSURANCE.test(searchable)) {
-        kind = 'refund'
-        rowCategory = 'Pet'
-      }
-      else if (type === 'FEE_TRANSACTION' || (direction === 'debit' && FEE.test(searchable))) kind = 'fee'
-      else if (direction === 'credit' && /\brefund\b/.test(searchable)) kind = 'refund'
-      else if (direction === 'credit') kind = 'income'
-      else kind = 'expense'
-    }
+    const { kind, category: rowCategory } = classify({ style, type, description, searchable, category, direction, toSelf: isZelleToSelf(description) })
 
     transactions.push({ date: isoDay(date), description, amount: Math.abs(amount), direction, kind, category: rowCategory, ...(isReversedStatus(status) ? { reversed: { cancelledOn: null } } : status && !SETTLED.test(status) ? { unknownStatus: status } : {}) })
   })

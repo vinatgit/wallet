@@ -24,7 +24,8 @@ export default defineConfig({
   webServer: {
     command: 'node scripts/e2e-server.mjs',
     url: `${baseURL}/api/health`,
-    env: { PORT: String(port) },
+    // Bank sync talks to a stand-in for Plaid that bank-sync.spec.ts runs on this port.
+    env: { PORT: String(port), WALLET_PLAID_URL: 'http://127.0.0.1:3124', WALLET_SECRETS_KEY: 'ab'.repeat(32) },
     timeout: 120_000,
     reuseExistingServer: false,
   },

@@ -429,12 +429,56 @@ function startServer(paths, port) {
   })
   child.stdout?.pipe(log, { end: false })
   child.stderr?.pipe(log, { end: false })
+  child.on('message', message => answerServer(child, message))
   child.on('exit', code => {
     log.end(`--- Wallet server exited with code ${code} ---\n`)
     if (server === child) server = null
     if (!quitting) serverStopped(paths, code)
   })
   return { child, url }
+}
+
+// Bank sync encrypts your Plaid keys and bank access with a key of its own (src/lib/secrets.ts).
+// That key is kept here, encrypted with safeStorage (as for Touch ID below), which only this
+// computer can undo. So a copy of your data, wherever it ends up, can't be used to reach your banks.
+// It's made the first time the server needs it, so the Keychain isn't touched before that.
+const secretsKeyFile = () => path.join(app.getPath('userData'), 'bank-key')
+
+function secretsKey(create) {
+  // On Linux without a keyring, Electron would only pretend to encrypt.
+  if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text')) {
+    throw new Error('This computer has no keychain that Wallet can use to keep your keys safe.')
+  }
+  const file = secretsKeyFile()
+  const exists = fs.existsSync(file)
+  if (exists) {
+    let key = ''
+    try {
+      key = safeStorage.decryptString(fs.readFileSync(file))
+    } catch {
+      // Reported below. The file is kept: it may be readable again once the Keychain allows it.
+    }
+    if (/^[0-9a-f]{64}$/.test(key)) return key
+    if (!create) throw new Error('This computer can’t read your saved Plaid keys. If its keychain asked about Wallet, restart Wallet and choose Always Allow.')
+    // You're entering your keys again. The old key is set aside, in case the keychain had only refused.
+    fs.renameSync(file, `${file}-old`)
+  }
+  if (!create) throw new Error('Your Plaid keys were saved on another computer, so this one can’t read them.')
+  const key = crypto.randomBytes(32).toString('hex')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, safeStorage.encryptString(key), { mode: 0o600 })
+  return key
+}
+
+/** Answers the server's request for that key. Only the server process can ask. */
+function answerServer(child, message) {
+  if (message?.type !== 'secrets-key') return
+  const answer = { type: 'secrets-key', id: message.id }
+  try {
+    child.postMessage({ ...answer, key: secretsKey(message.create === true) })
+  } catch (error) {
+    child.postMessage({ ...answer, error: error.message })
+  }
 }
 
 function stopServer() {

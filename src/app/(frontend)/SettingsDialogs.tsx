@@ -10,9 +10,9 @@ import { Icon } from './ui'
 
 type Act = (action: () => Promise<ActionResult>, onSuccess?: () => void) => void
 
-function Dialog({ label, title, onClose, pending, children }: { label: string; title: string; onClose: () => void; pending: boolean; children: React.ReactNode }) {
+export function Dialog({ label, title, onClose, pending, className = '', children }: { label: string; title: string; onClose: () => void; pending: boolean; className?: string; children: React.ReactNode }) {
   return <div className="modal-backdrop" onMouseDown={() => !pending && onClose()}>
-    <section className="import-modal" role="dialog" aria-label={title} onMouseDown={event => event.stopPropagation()}>
+    <section className={`import-modal ${className}`} role="dialog" aria-label={title} onMouseDown={event => event.stopPropagation()}>
       <button className="modal-close" onClick={onClose} aria-label="Close"><Icon name="x"/></button>
       <p className="section-label">{label}</p>
       <h2>{title}</h2>

@@ -3,7 +3,9 @@
 import ProfileMenu from './ProfileMenu'
 import { EditAccountDialog, ProfileDialog } from './SettingsDialogs'
 import CategoryRules from './CategoryRules'
-import AccountCheck from './AccountCheck'
+import AccountCheck, { behindAccounts } from './AccountCheck'
+import { BankDialog, ConnectedBanks, DuplicatesDialog, bankChecks, type BankTask } from './BankSync'
+import { useBankSync } from './useBankSync'
 import { accountFreshness, localToday } from '@/lib/account-freshness'
 import CardValues from './CardValues'
 import { MerchantPanel, TopMerchants } from './Merchants'
@@ -103,7 +105,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   const today = localToday()
   const freshness = useMemo(() => accountFreshness(data.accounts, data.transactions, today), [data.accounts, data.transactions, today])
   /** Shown as a badge on the Accounts tab, so accounts that need a look aren't missed. */
-  const accountsToCheck = data.accounts.filter(account => !account.closed && freshness.byAccount.get(account.id)?.behind).length
+  const accountsToCheck = behindAccounts(data.accounts, freshness).length + bankChecks(data.banks)
   const accountLabel = (account: { nickname: string; lastFour: string }) => (account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname)
   const categoryOf = (id: number | null) => (id === null ? UNCATEGORIZED : categoriesById.get(id) ?? UNCATEGORIZED)
   const categoryOptions: DropdownOption[] = [
@@ -184,6 +186,13 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   // Income, tax and capital-gain records
   const [addDataOpen, setAddDataOpen] = useState(false)
   const [taxReturnRequest, setTaxReturnRequest] = useState(0)
+
+  // Bank sync: only for dollars, as Plaid doesn't cover India.
+  const canConnect = money.currency === 'USD'
+  const [bankTask, setBankTask] = useState<BankTask | null>(null)
+  const [duplicatesOpen, setDuplicatesOpen] = useState(false)
+  const { syncing, syncNow } = useBankSync(data.banks, setNotice)
+  const lastSync = data.banks.list.reduce((latest, bank) => (bank.syncedAt > latest ? bank.syncedAt : latest), '')
 
   function act(action: () => Promise<ActionResult>, onSuccess?: () => void) {
     setNotice(null)
@@ -486,9 +495,10 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
     <p>{account.institution}</p>
     <h3>{account.nickname}</h3>
     <span>{ACCOUNT_TYPE_LABELS[account.accountType]}{account.lastFour ? ` •• ${account.lastFour}` : ''}{account.closed ? ' · Closed' : ''}</span>
-    {!account.closed && freshness.byAccount.get(account.id)?.behind && <span className="account-flag behind">Behind</span>}
+    {!account.closed && account.sync !== 'stopped' && freshness.byAccount.get(account.id)?.behind && <span className="account-flag behind">Behind</span>}
+    {!account.closed && account.sync && <span className={`account-flag ${account.sync === 'on' ? 'synced' : 'broken'}`}>{account.sync === 'on' ? 'Synced by Plaid' : 'Sync stopped'}</span>}
     {!account.closed && freshness.byAccount.get(account.id)?.unused && <span className="account-flag unused">Unused</span>}
-    <div className="account-stat"><span>Imported transactions</span><strong>{account.transactionCount.toLocaleString('en-US')}</strong></div>
+    <div className="account-stat"><span>{account.sync ? 'Transactions' : 'Imported transactions'}</span><strong>{account.transactionCount.toLocaleString('en-US')}</strong></div>
     {freshness.byAccount.get(account.id)?.coveredThrough && <div className="account-stat"><span>Data through</span><strong>{formatDay(freshness.byAccount.get(account.id)!.coveredThrough)}</strong></div>}
     {cardsById.has(account.id) && (() => {
       const verdict = cardVerdict(cardsById.get(account.id)!, amount => money.whole.format(amount))
@@ -624,7 +634,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
   }, [data.transactions])
 
   function openImportAction(statement: StatementData, mode: 'move' | 'undo') {
-    setMoveTarget(String(openAccounts.find(account => account.id !== statement.accountId)?.id ?? ''))
+    setMoveTarget(String(openAccounts.find(account => account.id !== statement.accountId && account.sync !== 'on')?.id ?? ''))
     setImportAction({ statement, mode })
   }
 
@@ -644,8 +654,12 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
     setImportOpen(true)
   }
 
-  function chooseDataFlow(type: 'statement' | 'networth' | 'tax') {
+  function chooseDataFlow(type: 'statement' | 'bank' | 'networth' | 'tax') {
     setAddDataOpen(false)
+    if (type === 'bank') {
+      setActiveView('accounts')
+      return setBankTask({ type: 'connect' })
+    }
     if (type === 'statement') openImport()
     else if (type === 'networth') {
       setActiveView('networth')
@@ -683,7 +697,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
         <nav>
           <button className={`nav-item ${activeView === 'overview' ? 'active' : ''}`} onClick={() => { setActiveView('overview'); setSearch('') }}><Icon name="trend"/>Overview</button>
           <button className={`nav-item ${activeView === 'transactions' ? 'active' : ''}`} onClick={() => { setActiveView('transactions'); setTransactionPage(1) }}><Icon name="receipt"/>Transactions</button>
-          <button className={`nav-item ${activeView === 'accounts' ? 'active' : ''}`} onClick={() => setActiveView('accounts')} title={accountsToCheck ? `${accountsToCheck} account${accountsToCheck === 1 ? '' : 's'} to check` : undefined}><span className="nav-icon"><Icon name="wallet"/>{accountsToCheck > 0 && <span className="nav-badge" aria-hidden="true">{accountsToCheck}</span>}</span>Accounts</button>
+          <button className={`nav-item ${activeView === 'accounts' ? 'active' : ''}`} onClick={() => setActiveView('accounts')} title={accountsToCheck ? `${accountsToCheck} ${bankChecks(data.banks) ? 'thing' : 'account'}${accountsToCheck === 1 ? '' : 's'} to check` : undefined}><span className="nav-icon"><Icon name="wallet"/>{accountsToCheck > 0 && <span className="nav-badge" aria-hidden="true">{accountsToCheck}</span>}</span>Accounts</button>
           <button className={`nav-item ${activeView === 'networth' ? 'active' : ''}`} onClick={() => setActiveView('networth')}><Icon name="trend"/>Net worth</button>
         </nav>
         <div className="sidebar-bottom">
@@ -992,10 +1006,14 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
 
         {activeView === 'accounts' && <section className="accounts-view">
           <div className="accounts-summary">
-            <article className="account-total"><p className="section-label">ACCOUNTS</p><h2>{openAccounts.length} open account{openAccounts.length === 1 ? '' : 's'}</h2><span>{data.statements[0] ? `Last import ${formatDay(data.statements[0].createdAt.slice(0, 10))}` : 'Accounts are created when you import a statement'}{closedAccounts.length ? ` · ${closedAccounts.length} closed` : ''}</span></article>
-            <button className="btn primary" onClick={() => openImport()}><Icon name="upload"/>Import a statement</button>
+            <article className="account-total"><p className="section-label">ACCOUNTS</p><h2>{openAccounts.length} open account{openAccounts.length === 1 ? '' : 's'}</h2><span>{[lastSync && `Last sync ${formatDay(localToday(new Date(lastSync)))}`, data.statements[0] && `Last import ${formatDay(data.statements[0].createdAt.slice(0, 10))}`].filter(Boolean).join(' · ') || `Accounts are created when you import a statement${canConnect ? ' or connect a bank' : ''}`}{closedAccounts.length ? ` · ${closedAccounts.length} closed` : ''}</span></article>
+            <div className="accounts-summary-actions">
+              <button className={`btn ${canConnect ? 'secondary' : 'primary'}`} onClick={() => openImport()}><Icon name="upload"/>Import a statement</button>
+              {canConnect && <button className="btn primary" onClick={() => setBankTask({ type: 'connect' })}><Icon name="link"/>Connect a bank</button>}
+            </div>
           </div>
-          <AccountCheck accounts={data.accounts} report={freshness} act={act} pending={pending} onImport={openImport}/>
+          <AccountCheck accounts={data.accounts} report={freshness} banks={data.banks} act={act} pending={pending} onImport={openImport} onTask={setBankTask} onSync={syncNow} onReview={() => setDuplicatesOpen(true)}/>
+          <ConnectedBanks banks={data.banks} accounts={data.accounts} syncing={syncing} onSync={syncNow} onTask={setBankTask} act={act} pending={pending}/>
           {data.accounts.length === 0
             ? <p className="wallet-muted">No accounts yet. Import a statement and you can create the account as part of the import.</p>
             : <>
@@ -1031,7 +1049,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
                 </span>
                 <div className="wallet-import-actions">
                   {statement.status === 'imported' && <button className="text-button" onClick={() => setRecheck({ statement })}>Re-check</button>}
-                  {openAccounts.some(item => item.id !== statement.accountId) && <button className="text-button" onClick={() => openImportAction(statement, 'move')}>Move</button>}
+                  {openAccounts.some(item => item.id !== statement.accountId && item.sync !== 'on') && <button className="text-button" onClick={() => openImportAction(statement, 'move')}>Move</button>}
                   <button className="text-button wallet-danger-text" onClick={() => openImportAction(statement, 'undo')}>Undo</button>
                 </div>
               </div>
@@ -1064,6 +1082,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
           <p>Choose a source. Each record will be attached to the relevant reporting period.</p>
           <div className="data-flow-grid">
             <button onClick={() => chooseDataFlow('statement')}><span><Icon name="upload"/></span><div><strong>Bank statement</strong><small>Import bank or credit-card transactions</small></div><b>→</b></button>
+            {canConnect && <button onClick={() => chooseDataFlow('bank')}><span><Icon name="link"/></span><div><strong>Connect a bank</strong><small>New transactions come in by themselves, through your own Plaid account</small></div><b>→</b></button>}
             <button onClick={() => chooseDataFlow('networth')}><span><Icon name="wallet"/></span><div><strong>Account balances</strong><small>Bank, investment and loan balances for net worth</small></div><b>→</b></button>
             <button onClick={() => chooseDataFlow('tax')}><span><Icon name="receipt"/></span><div><strong>Tax return details</strong><small>{taxFormsFor(money.currency).cardSummary}</small></div><b>→</b></button>
           </div>
@@ -1099,7 +1118,7 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
                 <label className="wide"><span>Move to</span>
                   <Dropdown
                     ariaLabel="Account to move to"
-                    options={openAccounts.filter(account => account.id !== statement.accountId).map(account => ({ value: String(account.id), label: account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname }))}
+                    options={openAccounts.filter(account => account.id !== statement.accountId && account.sync !== 'on').map(account => ({ value: String(account.id), label: account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname }))}
                     value={moveTarget}
                     onChange={setMoveTarget}
                   />
@@ -1125,6 +1144,9 @@ export default function WalletApp({ data, userName, userEmail, version = null }:
         onClose={() => setRecheck(null)}
         onFinished={message => setNotice({ type: 'ok', text: message })}
       />}
+
+      {bankTask && <BankDialog task={bankTask} banks={data.banks} accounts={data.accounts} transactions={data.transactions} onClose={() => setBankTask(null)} onSync={syncNow}/>}
+      {duplicatesOpen && data.banks.held.length > 0 && <DuplicatesDialog held={data.banks.held} accounts={data.accounts} act={act} pending={pending} onClose={() => setDuplicatesOpen(false)}/>}
 
       {importOpen && <ImportDialog
         accounts={openAccounts}
