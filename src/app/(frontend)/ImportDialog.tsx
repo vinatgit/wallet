@@ -7,6 +7,7 @@ import { likelyAccounts } from '@/lib/account-match'
 import { NON_SPENDING_CATEGORIES, applyChoice, choiceOf, isSpendingKind } from '@/lib/categorize'
 import { editsByKey, learnFromHistory, resolveImportRow, type LearnedSource, type RuleEdit } from '@/lib/learning'
 import type { AccountData, CategoryData, TransactionData } from '@/lib/wallet-data'
+import { pairDuplicates } from '@/lib/duplicates'
 import { merchantKey } from '@/lib/similar'
 import type { RecurringReview } from '@/lib/recurring'
 import { countGroups, explainSkipped, statusEvidence, type NotImported } from '@/lib/import-reasons'
@@ -89,7 +90,7 @@ export default function ImportDialog({
   const [selected, setSelected] = useState<Set<number>>(() => new Set())
   const [undo, setUndo] = useState<{ count: number; label: string; before: { picked: Record<number, string>; leftOut: Record<number, boolean> } } | null>(null)
   // Never guessed: '' until you choose. With no accounts yet, a new one is the only choice.
-  const startAccount = accounts.some(item => item.id === initialAccountId) ? String(initialAccountId) : accounts.length ? '' : 'new'
+  const startAccount = accounts.some(item => item.id === initialAccountId && item.sync !== 'on') ? String(initialAccountId) : accounts.length ? '' : 'new'
   const [account, setAccount] = useState(startAccount)
   // After the import: recurring charges to look at, shown in place of the form.
   const [review, setReview] = useState<RecurringReview | null>(null)
@@ -163,6 +164,23 @@ export default function ImportDialog({
         existing.set(key, (existing.get(key) ?? 0) + 1)
       }
     }
+    // Rows a bank sync already brought in, worded differently (see src/lib/duplicates.ts). They start left out.
+    const numbered = new Map<string, number>()
+    const fresh = rows.flatMap((row, index) => {
+      const key = rowKey(row)
+      const occurrence = (numbered.get(key) ?? 0) + 1
+      numbered.set(key, occurrence)
+      return occurrence > (existing.get(key) ?? 0) ? [index] : []
+    })
+    const unmatched = new Map(numbered)
+    const synced = transactions.filter(t => {
+      if (!t.fromPlaid || String(t.accountId) !== account) return false
+      const left = unmatched.get(rowKey(t)) ?? 0
+      if (left > 0) unmatched.set(rowKey(t), left - 1)
+      return left <= 0
+    })
+    const pairs = pairDuplicates(fresh.map(index => ({ ...rows[index], dates: [rows[index].date] })), synced.map(t => ({ ...t, dates: [t.date] })))
+    const syncedMatch = new Map([...pairs].map(([position, match]) => [fresh[position], synced[match.index]]))
     const seen = new Map<string, number>()
     const earlier = new Set(leftOutRows)
     return rows.map((row, index) => {
@@ -171,14 +189,14 @@ export default function ImportDialog({
       const statusSkipped = label === 'skip'
       const occurrence = (seen.get(key) ?? 0) + 1
       const duplicate = !statusSkipped && occurrence <= (existing.get(key) ?? 0)
-      const out = !statusSkipped && !duplicate && (leftOut[index] ?? (isLoneReversal(row) || earlier.has(`${account}|${key}`)))
+      const out = !statusSkipped && !duplicate && (leftOut[index] ?? (isLoneReversal(row) || syncedMatch.has(index) || earlier.has(`${account}|${key}`)))
       // Rows that won't be imported don't count towards repeats, as on the server.
       if (!statusSkipped && !out) seen.set(key, occurrence)
       const suggested = resolveImportRow({ ...row, accountId: account && account !== 'new' ? Number(account) : null }, rules, { categoryIds, platformLimit, edits })
       // A category you pick here replaces whatever the app would have filled in.
       const choice = picked[index]
       const resolved = choice === undefined ? suggested : { ...applyChoice(row, choice), source: null, bankLabel: suggested.bankLabel }
-      return { row, index, duplicate, statusSkipped, out, adding: !duplicate && !statusSkipped && !out, unlabelled: Boolean(row.unknownStatus) && !label, resolved, choice: choiceOf(resolved), hint: resolved.source ? hintFor(resolved.source, money.whole.format(platformLimit)) : null }
+      return { row, index, duplicate, syncedMatch: syncedMatch.get(index), statusSkipped, out, adding: !duplicate && !statusSkipped && !out, unlabelled: Boolean(row.unknownStatus) && !label, resolved, choice: choiceOf(resolved), hint: resolved.source ? hintFor(resolved.source, money.whole.format(platformLimit)) : null }
     })
   }, [rows, account, transactions, rules, categoryIds, platformLimit, edits, picked, money, leftOut, leftOutRows, labels, source])
 
@@ -230,9 +248,10 @@ export default function ImportDialog({
     return [...found].map(([key, item]) => ({ key, ...item, label: labels.get(key) }))
   }, [annotated, labels, source])
   /** Why a row Wallet could read isn't imported. */
-  function whyNot({ row, index, statusSkipped }: Pick<(typeof annotated)[number], 'row' | 'index' | 'statusSkipped'>): NotImported {
+  function whyNot({ row, index, statusSkipped, syncedMatch }: Pick<(typeof annotated)[number], 'row' | 'index' | 'statusSkipped' | 'syncedMatch'>): NotImported {
     if (statusSkipped) return { group: `marked “${statusName(row.unknownStatus!)}”`, reason: skipReason(row.unknownStatus!), detail: 'You can change this under Category rules.' }
     if (isLoneReversal(row)) return { group: 'reversed', reason: 'Reversed', detail: row.direction === 'debit' ? 'The bank says this charge was undone, so the money came back.' : 'The bank says this credit was undone, so it was taken back.' }
+    if (syncedMatch && leftOut[index] === undefined) return { group: `possible duplicate${annotated.filter(item => item.out && item.syncedMatch && leftOut[item.index] === undefined).length === 1 ? '' : 's'}`, reason: 'Possible duplicate', detail: `Plaid brought in “${syncedMatch.description}” for the same amount on ${formatDay(syncedMatch.date)}. Include it if it’s a separate transaction.` }
     return { group: 'you chose not to import', reason: leftOut[index] ? 'You chose not to import this' : 'You chose not to import this last time', detail: 'If another statement has it too, it won’t be imported from there either, unless you include it.' }
   }
   // Every row that won't be imported, with the reason. Rows already in Wallet have their own list.
@@ -314,7 +333,7 @@ export default function ImportDialog({
     setUndo(null)
   }
 
-  const suggestions = useMemo(() => (preview ? likelyAccounts(preview, accounts) : []), [preview, accounts])
+  const suggestions = useMemo(() => (preview ? likelyAccounts(preview, accounts.filter(item => item.sync !== 'on')) : []), [preview, accounts])
   // The file fits other accounts of yours, but not the chosen one.
   const otherBank = account && account !== 'new' && suggestions.length > 0 && !suggestions.some(item => String(item.id) === account)
   const missingAccountDetails = account === 'new' && (!newAccount.nickname.trim() || !newAccount.institution.trim())
@@ -325,6 +344,7 @@ export default function ImportDialog({
     form.set('file', file)
     form.set('choices', JSON.stringify(picked))
     form.set('leftOut', JSON.stringify(annotated.filter(item => item.out).map(item => item.index)))
+    form.set('synced', JSON.stringify(annotated.filter(item => item.out && item.syncedMatch && leftOut[item.index] === undefined).map(item => item.index)))
     if (account === 'new') {
       form.set('accountNickname', newAccount.nickname)
       form.set('accountInstitution', newAccount.institution)
@@ -367,7 +387,7 @@ export default function ImportDialog({
           <label htmlFor="import-account">{account ? 'Importing into' : 'Which account is this statement for?'}</label>
           <select id="import-account" value={account} onChange={e => setAccount(e.target.value)}>
             <option value="" disabled>Choose an account</option>
-            {accounts.map(option => <option key={option.id} value={option.id}>{accountLabel(option)}</option>)}
+            {accounts.map(option => <option key={option.id} value={option.id} disabled={option.sync === 'on'}>{accountLabel(option)}{option.sync === 'on' ? ' (synced by Plaid)' : option.sync === 'stopped' ? ' (Plaid sync stopped, import allowed)' : ''}</option>)}
             <option value="new">+ New account</option>
           </select>
           {otherBank && <p>This looks like a {preview.institution} {preview.accountType.toLowerCase()} statement. Check that the account is right.</p>}

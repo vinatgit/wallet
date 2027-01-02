@@ -456,6 +456,44 @@ describe('Touch ID sign-in', () => {
   })
 })
 
+describe('the key for your Plaid keys', () => {
+  const keyFile = () => path.join(layout.userData, 'bank-key')
+  const ask = (child: Awaited<ReturnType<typeof launched>>['child'], create: boolean) => {
+    child.emit('message', { type: 'secrets-key', id: 'x', create })
+    return child.postMessage.mock.calls.at(-1)![0] as { key?: string; error?: string }
+  }
+
+  it('is made when first needed, kept encrypted, and the same from then on', async () => {
+    const { child } = await launched()
+    expect(ask(child, false)).toMatchObject({ type: 'secrets-key', id: 'x', error: expect.stringContaining('another computer') })
+    expect(fs.existsSync(keyFile())).toBe(false)
+    const { key } = ask(child, true)
+    expect(key).toMatch(/^[0-9a-f]{64}$/)
+    expect(fs.readFileSync(keyFile(), 'utf8')).not.toContain(key)
+    if (process.platform !== 'win32') expect(fs.statSync(keyFile()).mode & 0o777).toBe(0o600)
+    expect(ask(child, false).key).toBe(key)
+    expect(ask(child, true).key).toBe(key)
+  })
+
+  it('from another computer is never used, and only replaced when you enter your keys again', async () => {
+    const { child } = await launched()
+    fs.writeFileSync(keyFile(), 'from another computer')
+    expect(ask(child, false).error).toContain('can’t read')
+    expect(fs.readFileSync(keyFile(), 'utf8')).toBe('from another computer')
+    expect(ask(child, true).key).toMatch(/^[0-9a-f]{64}$/)
+    expect(fs.readFileSync(`${keyFile()}-old`, 'utf8')).toBe('from another computer')
+  })
+
+  it('is refused without a keychain, and other messages get no answer', async () => {
+    const { child } = await launched({ touchId: { canPrompt: false, encryption: false } })
+    expect(ask(child, true)).toMatchObject({ error: expect.stringContaining('no keychain') })
+    child.postMessage.mockClear()
+    child.emit('message', { type: 'something-else' })
+    child.emit('message', null)
+    expect(child.postMessage).not.toHaveBeenCalled()
+  })
+})
+
 describe('updates', () => {
   let releases: http.Server
   let latest: { status: number; body: unknown }

@@ -1,38 +1,53 @@
 'use client'
 
 import type { FreshnessReport } from '@/lib/account-freshness'
+import type { BanksData } from '@/lib/bank-sync'
 import type { AccountData } from '@/lib/wallet-data'
 import { markNoNewActivity, type ActionResult } from './actions'
+import { BankCheckRows, bankChecks, type BankTask } from './BankSync'
 import { useMoney } from './money'
 import { formatDay } from './ui'
 
 type Act = (action: () => Promise<ActionResult>, onSuccess?: () => void) => void
 
+/** Open accounts whose data stops well before today. One a bank stopped syncing is covered by that bank's row. */
+export const behindAccounts = (accounts: AccountData[], report: FreshnessReport) =>
+  accounts.filter(account => !account.closed && account.sync !== 'stopped' && report.byAccount.get(account.id)?.behind)
+
 /**
  * Accounts that need a look: ones whose data stops well before today (import the statement, or say
  * there was no new activity). One you haven't used for a year says so on its row, with what it
- * still costs, but being unused never lists an account by itself. Shows nothing when all is well.
+ * still costs, but being unused never lists an account by itself. Banks that stopped syncing and
+ * possible duplicates come first. Shows nothing when all is well.
  */
-export default function AccountCheck({ accounts, report, act, pending, onImport }: {
+export default function AccountCheck({ accounts, report, banks, act, pending, onImport, onTask, onSync, onReview }: {
   accounts: AccountData[]
   report: FreshnessReport
+  banks: BanksData
   act: Act
   pending: boolean
   /** Opens the import dialog with this account chosen. */
-  onImport: (accountId: number) => void
+  onImport: (accountId?: number) => void
+  onTask: (task: BankTask) => void
+  onSync: () => void
+  /** Opens the possible duplicates. */
+  onReview: () => void
 }) {
   const money = useMoney()
   const label = (account: AccountData) => (account.lastFour ? `${account.nickname} •• ${account.lastFour}` : account.nickname)
-  const behind = accounts.filter(account => !account.closed && report.byAccount.get(account.id)?.behind)
-  if (!behind.length) return null
-  const count = behind.length
+  const behind = behindAccounts(accounts, report)
+  const fromBanks = bankChecks(banks)
+  const count = behind.length + fromBanks
+  if (!count) return null
+  const noun = fromBanks ? 'thing' : 'account'
 
   return <section className="panel account-check" aria-label="Accounts to check">
     <div className="account-check-heading">
       <p className="section-label">ACCOUNTS TO CHECK</p>
-      <h3>{count} account{count === 1 ? ' needs' : 's need'} a look</h3>
+      <h3>{count} {noun}{count === 1 ? ' needs' : 's need'} a look</h3>
     </div>
     <ul>
+      <BankCheckRows banks={banks} accounts={accounts} onTask={onTask} onSync={onSync} onReview={onReview} onImport={onImport}/>
       {behind.map(account => {
         const info = report.byAccount.get(account.id)!
         const noun = account.accountType === 'credit-card' ? 'purchases' : 'activity'

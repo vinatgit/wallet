@@ -22,7 +22,7 @@ export type FakeWindow = {
   emit: (event: string) => void
 }
 
-export type FakeChild = EventEmitter & { env: Record<string, string>; entry: string; killed: boolean; crash: (code: number) => void }
+export type FakeChild = EventEmitter & { env: Record<string, string>; entry: string; killed: boolean; crash: (code: number) => void; postMessage: ReturnType<typeof vi.fn> }
 
 export type Answers = { messageBox?: number[]; openDialog?: string[]; touchId?: boolean[] }
 
@@ -141,6 +141,7 @@ export function fakeElectron({ userData, resources, singleInstance = true, answe
         env: options.env,
         entry,
         killed: false,
+        postMessage: vi.fn(),
         stdout: new PassThrough(),
         stderr: new PassThrough(),
         kill: () => {

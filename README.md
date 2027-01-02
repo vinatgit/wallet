@@ -1,9 +1,10 @@
 # Wallet
 
 A private desktop app for tracking your spending and net worth. You import the statement files
-your banks and cards already give you, and Wallet shows where the money goes, year by year and
-month by month. It runs entirely on your own computer: there is no cloud service, no account to
-sign up for and no bank login to share. Your data stays in a folder on your disk.
+your banks and cards already give you, or connect US banks through your own Plaid account, and
+Wallet shows where the money goes, year by year and month by month. It runs entirely on your own
+computer: there is no Wallet cloud service and no Wallet account to sign up for. Your data stays in
+a folder on your disk.
 
 ![Overview of a year: totals, spending by month and by category](docs/screenshots/spending-chart/3-year-total.png)
 
@@ -12,6 +13,9 @@ sign up for and no bank login to share. Your data stays in a folder on your disk
 - **Imports bank and card statements** (CSV) from Chase, American Express, Bank of America,
   Wells Fargo, Citi, Bilt, Robinhood and any file with date, description and amount columns.
   Overlapping statements are safe: rows already imported are skipped.
+- **Syncs US banks, if you want it to**, with your own free [Plaid](https://plaid.com) keys: new
+  transactions come in by themselves, account by account, next to the ones you import. See
+  [Bank sync](#bank-sync).
 - **Shows your spending** for all time, a year or a month: totals, averages, the biggest change,
   the fastest-growing category, and one chart you can view in total or per category against the
   previous period.
@@ -150,7 +154,8 @@ update the existing transactions it covers, showing them first.
 
 ### Accounts
 
-Bank accounts and credit cards, in separate sections, created as you import statements. Each
+Bank accounts and credit cards, in separate sections, created as you import statements or connect
+banks. Each
 account has **View transactions** and **Close account**. Closed accounts move to a **Closed
 accounts** section and drop out of filters and import choices; their transactions still count.
 Each card also shows **Data through**: the last day its statements or transactions cover.
@@ -160,7 +165,8 @@ more than 45 days before today. The Accounts tab then shows a count badge, in th
 the phone's tab bar, so you see it from any tab. Each account is measured on its own, so importing
 one never flags another. **Import statement** opens the import with that account chosen. If nothing
 happened on the account, **No new activity** marks it up to date through today, and it stays quiet
-for 45 days. An import also names any other accounts still behind.
+for 45 days. An import also names any other accounts still behind. Banks that stopped syncing and
+possible duplicates from [bank sync](#bank-sync) are listed here too.
 
 An account whose data shows a year without any activity of your own (interest, fees and card
 payments don't count) is tagged **Unused** on its card. That alone never puts it in the list, but
@@ -298,6 +304,73 @@ look at. It works from what you've imported, with nothing to set up:
   anything you leave comes back at your next import.
 
 ![Recurring charges to review](docs/screenshots/recurring-charges/1-after-import.png)
+
+## Bank sync
+
+Wallet can bring in transactions from US banks by itself, through [Plaid](https://plaid.com). It's
+optional, and for Wallets in US dollars. There is no Wallet server in between, so you use your own
+Plaid account and keys ("bring your own keys"): this computer talks to Plaid directly. Plaid sees
+the transactions it fetches for you. You can sync some accounts and import statements for the rest.
+
+### Setting it up
+
+1. **Create a Plaid account** at [dashboard.plaid.com/signup](https://dashboard.plaid.com/signup)
+   and confirm your email.
+2. **Apply for the free Trial plan** with [Plaid's Trial form](https://dashboard.plaid.com/trial-plan).
+   Describe it as a personal finance app for yourself. Plaid checks your identity, which can take a
+   few days. The plan is for new Plaid accounts in the US and Canada, and covers 10 bank connections.
+3. **Copy your keys** from [Developers → Keys](https://dashboard.plaid.com/developers/keys): the
+   **client_id** and the **Production** secret, not the Sandbox one.
+4. In Wallet, choose **Accounts → Connect a bank** and paste them. Wallet checks them with Plaid
+   before saving.
+
+![Setting up Plaid](docs/screenshots/bank-sync/1-plaid-keys.png)
+
+### Connecting a bank
+
+**Connect a bank** opens Plaid's page in your browser. Choose your bank, sign in and pick the accounts
+to share; your bank password never reaches Wallet. Back in Wallet, match each one to an account:
+
+- An account you already have starts **the day after its latest transaction**.
+- An empty or new account gets all the history Plaid has, up to 24 months.
+- **Not synced** leaves an account out.
+
+![Matching a bank's accounts](docs/screenshots/bank-sync/2-match-accounts.png)
+
+One connection covers every account under the same bank login. To add a card later, use **Accounts**
+beside the bank under **Connected banks**, which doesn't use another connection. Disconnecting a bank
+doesn't give its connection back.
+
+### Syncing
+
+Wallet syncs when it opens, every 4 hours while it's open, and when you choose **Sync now**. Plaid
+itself checks most banks one to four times a day. Only posted transactions come in, never pending
+ones. They get their type and category the same way imported rows do, and keep the category you set
+even when the bank corrects an amount.
+
+Nothing is counted twice:
+
+- While an account is synced, statements can't be imported into it.
+- A transaction with the same amount as one you already have, within 2 days, isn't brought in. Unless
+  it's certainly the same one, it's listed under **Accounts to check** as a possible duplicate, where
+  you can choose **Import anyway**.
+
+When a bank stops sharing, **Accounts to check** says so. **Sign in again** repairs the connection
+without using another one; most US banks ask for this about once a year. Until then you can import
+statements for its accounts, and rows Plaid already brought in start left out as possible duplicates.
+
+![Connected banks, one needing a new sign-in](docs/screenshots/bank-sync/3-accounts.png)
+
+### Where your keys are kept
+
+Your Plaid keys and the access each bank gave are saved in `wallet.db`, encrypted. What unlocks them
+(`bank-key`, in this computer's app folder) is itself encrypted by the operating system: the login
+Keychain on a Mac, your Windows sign-in, or a keyring on Linux. So a copy of your data can't be used
+to reach your banks. After moving Wallet to another computer, enter your keys and connect your banks
+again there; your transactions move with the data folder.
+
+**Connected banks → Disconnect** ends Plaid's access to a bank. Its transactions stay unless you
+choose to delete the ones Plaid brought in.
 
 ## Your data
 
@@ -453,5 +526,7 @@ pnpm build && pnpm test:e2e   # the built app in a real browser, on a fresh data
 
 The tests never touch your data: each run makes its own temporary database and folders. Bank
 exports used by the tests are small made-up files in `tests/fixtures/statements/`, one per
-supported format. GitHub Actions runs all of the above on every pull request (`.github/workflows/tests.yml`).
+supported format. Bank sync is tested against a stand-in for Plaid (`tests/helpers/fake-plaid.ts`);
+to try Plaid's own sandbox, set `WALLET_PLAID_URL=https://sandbox.plaid.com` and use your Sandbox
+secret. Outside the desktop app, such as with `pnpm dev`, also set `WALLET_SECRETS_KEY` to 64 hex digits. GitHub Actions runs all of the above on every pull request (`.github/workflows/tests.yml`).
 For the browser tests, run `pnpm exec playwright install chromium` once.
